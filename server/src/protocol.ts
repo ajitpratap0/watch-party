@@ -78,6 +78,8 @@ export const HEARTBEAT_TOLERANCE_S = 0.5;
 export const MAX_LAG_MS = 5000;
 /** How long a disconnected host keeps the role before a guest takes over. */
 export const HOST_GRACE_MS = 20_000;
+/** WebSocket close code a client sends when it leaves on purpose (no grace period). */
+export const LEAVE_CLOSE_CODE = 4000;
 
 export function initialState(now: number): PlaybackState {
   return { mediaId: null, playing: false, position: 0, refTime: now, rate: 1, version: 0 };

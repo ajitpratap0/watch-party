@@ -1,7 +1,7 @@
 // End-to-end check of the Dart client against a running server.
 //   npx firebase-tools emulators:start --only auth --project demo-watch-party
 //   cd server && npx wrangler d1 migrations apply watch-party --local
-//   npx wrangler dev --var HOST_GRACE_MS:2000
+//   npx wrangler dev --var HOST_GRACE_MS:4000
 //   cd app && WP_API=http://127.0.0.1:8787 WP_AUTH_EMULATOR=127.0.0.1:9099 flutter test integration_server_test
 @Tags(['e2e'])
 library;
@@ -101,15 +101,18 @@ void main() {
     await until(() => h.chat.isNotEmpty);
     expect(h.chat.single.from.name, 'Ben');
 
-    // Host left: it keeps the role for the grace period (2 s on the test
-    // server), then the guest is promoted.
+    // A network drop: the host reconnects inside the grace period (4 s on
+    // the test server) and keeps the role, even after the grace is over.
+    await h.client.debugDropConnection();
+    await until(() => h.client.currentStatus != ConnectionStatus.connected);
+    await until(() => h.client.currentStatus == ConnectionStatus.connected);
+    await Future<void>.delayed(const Duration(seconds: 5));
+    expect(h.isHost, isTrue);
+    expect(g.isHost, isFalse);
+
+    // Leaving on purpose hands over at once, well inside the grace period.
     h.dispose();
-    final left = DateTime.now();
-    await until(() => g.isHost, timeout: const Duration(seconds: 15));
-    expect(
-      DateTime.now().difference(left),
-      greaterThan(const Duration(milliseconds: 1500)),
-    );
+    await until(() => g.isHost, timeout: const Duration(seconds: 3));
     g.dispose();
     expect(ConnectionStatus.values, isNotEmpty);
     expect(PlaybackState.empty.version, 0);

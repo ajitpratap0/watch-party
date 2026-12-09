@@ -32,6 +32,10 @@ class PlayerSync {
   String? _localMediaId;
   bool _busy = false;
 
+  /// A correction was skipped (no clock yet, e.g. right after a reconnect);
+  /// the next tick runs it, for the host too, before anything else.
+  bool _needsCorrect = true;
+
   bool get _suppressed => DateTime.now().isBefore(_suppressUntil);
   void _suppress([Duration d = const Duration(milliseconds: 1500)]) =>
       _suppressUntil = DateTime.now().add(d);
@@ -57,7 +61,16 @@ class PlayerSync {
     // Until the clock is synced, the room position is a guess: comparing
     // against it would make guests jump and the host report a false seek.
     if (session.state.mediaId == null || !session.clockReady) return;
-    if (session.isHost && !_suppressed && !_localBuffering) {
+    if (_needsCorrect) {
+      // Catch up with the room first. A host who just rejoined must not
+      // report a stale or empty player as a seek for everyone.
+      await _correct();
+      return;
+    }
+    if (session.isHost &&
+        !_suppressed &&
+        !_localBuffering &&
+        _localMediaId == session.state.mediaId) {
       final local = await player.currentTime;
       // Host scrubbed the timeline: tell the room.
       if ((local - _roomPosition).abs() > hostSeekThreshold) {
@@ -74,8 +87,13 @@ class PlayerSync {
   }
 
   Future<void> _correct() async {
-    // The 1 s tick retries once the first pong has set the clock.
-    if (_busy || !session.clockReady) return;
+    if (_busy) return;
+    if (!session.clockReady) {
+      // The 1 s tick retries once the first pong has set the clock.
+      _needsCorrect = true;
+      return;
+    }
+    _needsCorrect = false;
     _busy = true;
     try {
       final s = session.state;
