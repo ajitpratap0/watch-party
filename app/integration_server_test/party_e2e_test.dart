@@ -21,11 +21,12 @@ import 'package:watch_party/sync/protocol.dart';
 Future<void> until(
   bool Function() cond, {
   Duration timeout = const Duration(seconds: 5),
+  String what = 'condition',
 }) async {
   final end = DateTime.now().add(timeout);
   while (!cond()) {
     if (DateTime.now().isAfter(end)) {
-      throw TimeoutException('condition not met');
+      throw TimeoutException('$what not met');
     }
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
@@ -103,16 +104,31 @@ void main() {
 
     // A network drop: the host reconnects inside the grace period (4 s on
     // the test server) and keeps the role, even after the grace is over.
+    // Watch the status stream: the reconnect can finish before the drop's
+    // close handshake does, so polling the current status could miss it.
+    final seen = <ConnectionStatus>[];
+    final watch = h.client.status.listen(seen.add);
     await h.client.debugDropConnection();
-    await until(() => h.client.currentStatus != ConnectionStatus.connected);
-    await until(() => h.client.currentStatus == ConnectionStatus.connected);
+    await until(
+      () => seen.contains(ConnectionStatus.reconnecting),
+      what: 'host noticed the drop',
+    );
+    await until(
+      () => h.client.currentStatus == ConnectionStatus.connected,
+      what: 'host reconnected',
+    );
+    await watch.cancel();
     await Future<void>.delayed(const Duration(seconds: 5));
     expect(h.isHost, isTrue);
     expect(g.isHost, isFalse);
 
     // Leaving on purpose hands over at once, well inside the grace period.
     h.dispose();
-    await until(() => g.isHost, timeout: const Duration(seconds: 3));
+    await until(
+      () => g.isHost,
+      timeout: const Duration(seconds: 3),
+      what: 'guest promoted after the host left',
+    );
     g.dispose();
     expect(ConnectionStatus.values, isNotEmpty);
     expect(PlaybackState.empty.version, 0);
