@@ -624,9 +624,8 @@ class _StatsSheetState extends State<_StatsSheet> {
       stats.toCsv(),
     ].join('\n');
     Clipboard.setData(ClipboardData(text: report));
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Sync report copied')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Sync report copied')));
   }
 
   @override
