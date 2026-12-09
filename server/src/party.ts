@@ -14,6 +14,7 @@ import {
   type Member,
   type PlaybackState,
   type ServerMessage,
+  type VoicePeer,
 } from "./protocol";
 import type { Env } from "./env";
 
@@ -28,6 +29,8 @@ interface ConnState {
   msgs: Bucket;
   /** When we last told this connection to slow down (one notice a second). */
   warnedAt?: number;
+  /** Where this connection's mic is published, while in voice. */
+  voice?: { session: string; track: string };
 }
 
 /** Per-connection message budget: bursts of 40, then 10 a second. */
@@ -108,6 +111,8 @@ export class PartyRoom extends Server<Env> {
       now,
     });
     this.broadcastMembers(conn.id);
+    const peers = this.voicePeers();
+    if (peers.length) this.send(conn, { t: "voice", peers });
   }
 
   onClose(conn: Connection, code: number) {
@@ -115,6 +120,9 @@ export class PartyRoom extends Server<Env> {
     // A host who leaves on purpose hands over at once; a dropped one gets the grace period.
     this.refreshHost(conn.id, code === LEAVE_CLOSE_CODE);
     this.broadcastMembers(undefined, conn.id);
+    if ((conn.state as ConnState | null)?.voice) {
+      this.broadcastMsg({ t: "voice", peers: this.voicePeers(conn.id) }, [conn.id]);
+    }
   }
 
   async onMessage(conn: Connection, raw: WSMessage) {
@@ -163,6 +171,13 @@ export class PartyRoom extends Server<Env> {
         return;
       }
 
+      case "voice": {
+        const voice = msg.session && msg.track ? { session: msg.session, track: msg.track } : undefined;
+        conn.setState({ ...me, voice });
+        this.broadcastMsg({ t: "voice", peers: this.voicePeers() });
+        return;
+      }
+
       case "host": {
         if (!this.isHost(me.user.id)) return this.send(conn, { t: "err", code: "not_host", msg: "only the host can hand over" });
         if (!this.presentUserIds().includes(msg.to)) return;
@@ -193,6 +208,16 @@ export class PartyRoom extends Server<Env> {
       .filter((c) => c.id !== excludeConn && c.state)
       .sort((a, b) => a.state!.joinedAt - b.state!.joinedAt);
     return [...new Set(conns.map((c) => c.state!.user.id))];
+  }
+
+  /** Everyone in voice, one entry per connection that published a mic. */
+  private voicePeers(excludeConn?: string): VoicePeer[] {
+    const peers: VoicePeer[] = [];
+    for (const c of this.getConnections<ConnState>()) {
+      if (c.id === excludeConn || !c.state?.voice) continue;
+      peers.push({ userId: c.state.user.id, ...c.state.voice });
+    }
+    return peers;
   }
 
   private members(excludeConn?: string): Member[] {

@@ -48,7 +48,16 @@ export type ClientMessage =
   | ({ t: "ctl" } & ControlOp)
   | { t: "hb"; pos: number; playing: boolean; at?: number }
   | { t: "chat"; text: string }
-  | { t: "host"; to: string };
+  | { t: "host"; to: string }
+  /** Voice: "my mic is published as `track` in Realtime session `session`" (null: left voice). */
+  | { t: "voice"; session: string | null; track: string | null };
+
+/** A member who is in voice, and where to pull their mic track from. */
+export interface VoicePeer {
+  userId: string;
+  session: string;
+  track: string;
+}
 
 /** Server → client */
 export type ServerMessage =
@@ -65,6 +74,7 @@ export type ServerMessage =
   | { t: "state"; state: PlaybackState; by: string }
   | { t: "members"; members: Member[]; host: string | null }
   | { t: "chat"; id: string; from: Member; text: string; at: number }
+  | { t: "voice"; peers: VoicePeer[] }
   | { t: "err"; code: ErrorCode; msg: string };
 
 export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long";
@@ -158,6 +168,8 @@ const optAt = (m: any): { at?: number } | null =>
   m.at === undefined ? {} : isNum(m.at) ? { at: m.at } : null;
 /** YouTube ids are 11 chars of [A-Za-z0-9_-]; companion ids are prefixed, e.g. "nf:80100172". */
 const MEDIA_ID = /^[A-Za-z0-9_:\-]{1,64}$/;
+/** Realtime session ids and track names. */
+const VOICE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** Validate untrusted input. Returns null for anything malformed. */
 export function parseClientMessage(raw: unknown): ClientMessage | null {
@@ -181,6 +193,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return isStr(m.text) ? { t: "chat", text: m.text } : null;
     case "host":
       return isStr(m.to) ? { t: "host", to: m.to } : null;
+    case "voice": {
+      const id = (x: unknown) => isStr(x) && VOICE_ID.test(x);
+      if (m.session === null && m.track === null) return { t: "voice", session: null, track: null };
+      return id(m.session) && id(m.track) ? { t: "voice", session: m.session, track: m.track } : null;
+    }
     case "ctl":
       switch (m.op) {
         case "play":

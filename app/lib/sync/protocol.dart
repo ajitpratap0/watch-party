@@ -117,6 +117,12 @@ sealed class ServerMessage {
         );
       case 'err':
         return ServerError(j['code'] as String, j['msg'] as String);
+      case 'voice':
+        return VoiceUpdate(
+          (j['peers'] as List)
+              .map((p) => VoicePeer.fromJson(p as Map<String, dynamic>))
+              .toList(),
+        );
     }
     return null;
   }
@@ -158,6 +164,29 @@ class MembersUpdate extends ServerMessage {
 class ChatReceived extends ServerMessage {
   const ChatReceived(this.message);
   final ChatMessage message;
+}
+
+/// A member in voice, and where to pull their mic from.
+class VoicePeer {
+  const VoicePeer({
+    required this.userId,
+    required this.session,
+    required this.track,
+  });
+  final String userId;
+  final String session;
+  final String track;
+
+  factory VoicePeer.fromJson(Map<String, dynamic> j) => VoicePeer(
+    userId: j['userId'] as String,
+    session: j['session'] as String,
+    track: j['track'] as String,
+  );
+}
+
+class VoiceUpdate extends ServerMessage {
+  const VoiceUpdate(this.peers);
+  final List<VoicePeer> peers;
 }
 
 class ServerError extends ServerMessage {
@@ -210,6 +239,12 @@ abstract final class Outgoing {
     'at': ?at,
   };
   static Map<String, Object?> chat(String text) => {'t': 'chat', 'text': text};
+  /// Announce where this member's mic is published; nulls mean "left voice".
+  static Map<String, Object?> voice(String? session, String? track) => {
+    't': 'voice',
+    'session': session,
+    'track': track,
+  };
   static Map<String, Object?> handOver(String userId) => {
     't': 'host',
     'to': userId,

@@ -31,6 +31,9 @@ class PartySession extends ChangeNotifier {
   /// Who made the last playback change (user id).
   String? lastChangeBy;
   final List<ChatMessage> chat = [];
+
+  /// Members in voice (including this one, once it has joined).
+  List<VoicePeer> voicePeers = const [];
   String? lastError;
 
   final _stateChanges = StreamController<PlaybackState>.broadcast();
@@ -65,6 +68,8 @@ class PartySession extends ChangeNotifier {
         if (chat.length > 200) chat.removeAt(0);
       case ServerError():
         lastError = m.message;
+      case VoiceUpdate():
+        voicePeers = m.peers;
       case Pong():
         return; // handled by the client's clock
     }
@@ -87,6 +92,8 @@ class PartySession extends ChangeNotifier {
   void heartbeat(double pos, bool playing) =>
       client.send(Outgoing.heartbeat(pos, playing, _at));
   void handOver(String userId) => client.send(Outgoing.handOver(userId));
+  void announceVoice(String? session, String? track) =>
+      client.send(Outgoing.voice(session, track));
 
   void sendChat(String text) {
     final t = text.trim();

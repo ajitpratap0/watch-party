@@ -116,6 +116,8 @@ describe("parseClientMessage", () => {
     expect(parseClientMessage('{"t":"ctl","op":"load","mediaId":"dQw4w9WgXcQ"}')).toEqual({ t: "ctl", op: "load", mediaId: "dQw4w9WgXcQ" });
     expect(parseClientMessage('{"t":"ctl","op":"play","pos":4,"at":9}')).toEqual({ t: "ctl", op: "play", pos: 4, at: 9 });
     expect(parseClientMessage('{"t":"hb","pos":4,"playing":true,"at":9}')).toEqual({ t: "hb", pos: 4, playing: true, at: 9 });
+    expect(parseClientMessage('{"t":"voice","session":"s1","track":"mic-a"}')).toEqual({ t: "voice", session: "s1", track: "mic-a" });
+    expect(parseClientMessage('{"t":"voice","session":null,"track":null}')).toEqual({ t: "voice", session: null, track: null });
   });
 
   it("rejects malformed or hostile input", () => {
@@ -128,6 +130,8 @@ describe("parseClientMessage", () => {
       '{"t":"chat","text":5}',
       '{"t":"ctl","op":"seek","pos":3,"at":"soon"}',
       '{"t":"hb","pos":3,"playing":true,"at":null}',
+      '{"t":"voice","session":"s1"}',
+      '{"t":"voice","session":"s 1","track":"mic"}',
       '{"t":"nope"}',
     ]) {
       expect(parseClientMessage(bad)).toBeNull();

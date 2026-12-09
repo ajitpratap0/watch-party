@@ -6,4 +6,8 @@ export type Env = Cloudflare.Env & {
   FIREBASE_AUTH_EMULATOR_HOST?: string;
   /** Optional override (ms) of how long a disconnected host keeps the role. Tests set "0". */
   HOST_GRACE_MS?: string;
+  /** Cloudflare Realtime app id (var). Voice is off until this and the secret are set. */
+  CF_REALTIME_APP_ID?: string;
+  /** Cloudflare Realtime app secret (`wrangler secret put CF_REALTIME_APP_SECRET`). */
+  CF_REALTIME_APP_SECRET?: string;
 };

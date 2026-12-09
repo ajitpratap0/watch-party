@@ -1,5 +1,5 @@
 import { env, exports } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerMessage } from "../src/protocol";
 
 const BASE = "http://localhost";
@@ -196,6 +196,90 @@ describe("party API", () => {
       const m = await b.next("members");
       if (m.host === "bob") break;
     }
+    b.ws.close();
+  });
+});
+
+describe("voice (prototype)", () => {
+  let alice: string;
+  let bob: string;
+  let party: string;
+  const calls: Array<{ url: string; method: string; body: unknown }> = [];
+
+  beforeEach(async () => {
+    alice = emulatorToken("alice", { name: "Alice", firebase: { sign_in_provider: "google.com" } });
+    bob = emulatorToken("bob");
+    party = (await (await api("/api/parties", alice, { method: "POST", body: "{}" })).json<{ id: string }>()).id;
+    calls.length = 0;
+    // Stand-in for the Cloudflare Realtime API.
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (!url.startsWith("https://rtc.live.cloudflare.com/")) return realFetch(input, init);
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      calls.push({ url, method: init?.method ?? "GET", body });
+      if (url.endsWith("/sessions/new")) return Response.json({ sessionId: `sess${calls.length}` });
+      return Response.json({ sessionDescription: { type: "answer", sdp: "v=0" }, tracks: [] });
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("reports that voice is configured", async () => {
+    expect(await (await exports.default.fetch(`${BASE}/api/voice`)).json()).toEqual({ enabled: true });
+  });
+
+  it("opens a session and forwards track requests with the secret", async () => {
+    const res = await api(`/api/parties/${party}/voice/sessions`, alice, { method: "POST" });
+    expect(res.status).toBe(201);
+    const { sessionId } = await res.json<{ sessionId: string }>();
+    const push = await api(`/api/parties/${party}/voice/sessions/${sessionId}/tracks`, alice, {
+      method: "POST",
+      body: JSON.stringify({
+        sessionDescription: { type: "offer", sdp: "v=0" },
+        tracks: [{ location: "local", mid: "0", trackName: "mic-alice" }],
+      }),
+    });
+    expect(push.status).toBe(200);
+    expect(await push.json()).toMatchObject({ sessionDescription: { type: "answer" } });
+    expect(calls.at(-1)).toMatchObject({
+      url: `https://rtc.live.cloudflare.com/v1/apps/test-app/sessions/${sessionId}/tracks/new`,
+      method: "POST",
+      body: { tracks: [{ location: "local", trackName: "mic-alice" }] },
+    });
+  });
+
+  it("only lets the owner use a session, and checks the request", async () => {
+    const { sessionId } = await (await api(`/api/parties/${party}/voice/sessions`, alice, { method: "POST" })).json<{
+      sessionId: string;
+    }>();
+    const pull = { tracks: [{ location: "remote", sessionId: "other", trackName: "mic-x" }] };
+    const asBob = await api(`/api/parties/${party}/voice/sessions/${sessionId}/tracks`, bob, {
+      method: "POST",
+      body: JSON.stringify(pull),
+    });
+    expect(asBob.status).toBe(404);
+    const bad = await api(`/api/parties/${party}/voice/sessions/${sessionId}/tracks`, alice, {
+      method: "POST",
+      body: JSON.stringify({ tracks: [{ location: "remote", trackName: "mic-x" }] }),
+    });
+    expect(bad.status).toBe(400);
+    const offer = await api(`/api/parties/${party}/voice/sessions/${sessionId}/renegotiate`, alice, {
+      method: "PUT",
+      body: JSON.stringify({ sessionDescription: { type: "offer", sdp: "v=0" } }),
+    });
+    expect(offer.status).toBe(400);
+  });
+
+  it("shares who is in voice with the room", async () => {
+    const a = await join(party, alice);
+    await a.next("welcome");
+    const b = await join(party, bob);
+    await b.next("welcome");
+    a.send({ t: "voice", session: "sessA", track: "mic-alice" });
+    expect((await b.next("voice")).peers).toEqual([{ userId: "alice", session: "sessA", track: "mic-alice" }]);
+    a.send({ t: "voice", session: null, track: null });
+    expect((await b.next("voice")).peers).toEqual([]);
+    a.ws.close();
     b.ws.close();
   });
 });

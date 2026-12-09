@@ -90,6 +90,26 @@ to `app.watchparty.watch_party` plus its SHA-1 once a signing key exists.
 App Check (Play Integrity / App Attest) is the next layer, before launch.
 Real secrets (Cloudflare tokens, service accounts) never go in the repo.
 
+### Voice (prototype): Cloudflare Realtime
+
+Voice is off until the Worker has Cloudflare Realtime credentials; the app
+only shows the voice capsule when `GET /api/voice` says it is on.
+
+1. Cloudflare dashboard → Realtime → SFU → create an application. Copy its
+   App ID and App Token.
+2. Put the App ID in `server/wrangler.jsonc` under `vars` as
+   `CF_REALTIME_APP_ID`, and store the token as a secret:
+   `cd server && npx wrangler secret put CF_REALTIME_APP_SECRET`.
+   For `wrangler dev`, put both in `server/.dev.vars` instead.
+3. Deploy (with `npm run db:migrate:remote` first, for the `voice_session`
+   table).
+
+How it works: each member publishes one mic track to their own Realtime
+session and pulls everyone else's into the same peer connection. The Worker
+holds the secret, opens sessions, and only lets a member change their own
+session; who is in voice travels over the party socket. Not tested yet:
+echo and audio routing on real phones (the "voice echo test" below).
+
 ### Real-device drift test
 
 The gate for Phase 0 is drift under 0.25 s between phones, including one in

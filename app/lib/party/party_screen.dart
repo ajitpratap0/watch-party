@@ -8,6 +8,7 @@ import '../api/api_client.dart';
 import '../sync/party_client.dart';
 import '../sync/protocol.dart';
 import '../theme/syncroom.dart';
+import '../voice/voice_service.dart';
 import 'party_session.dart';
 import 'player_sync.dart';
 
@@ -31,6 +32,8 @@ class _PartyScreenState extends State<PartyScreen> {
   late final PartySession session;
   late final YoutubePlayerController player;
   late final PlayerSync sync;
+  late final VoiceService voice;
+  bool _voiceAvailable = false;
   final _chatInput = TextEditingController();
   final _videoInput = TextEditingController();
 
@@ -50,11 +53,19 @@ class _PartyScreenState extends State<PartyScreen> {
       ),
     );
     sync = PlayerSync(session, player);
+    voice = VoiceService(api: widget.api, session: session);
+    widget.api
+        .voiceEnabled()
+        .catchError((Object _) => false)
+        .then((on) {
+          if (mounted) setState(() => _voiceAvailable = on);
+        });
   }
 
   @override
   void dispose() {
     sync.dispose();
+    voice.dispose();
     session.dispose();
     player.close();
     _chatInput.dispose();
@@ -147,6 +158,7 @@ class _PartyScreenState extends State<PartyScreen> {
                 ),
               ),
               _CrewBar(session: session, onPassRemote: _showRemote),
+              if (_voiceAvailable) _VoiceCapsule(voice: voice),
               if (session.isHost)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
@@ -706,6 +718,81 @@ class _StatsSheetState extends State<_StatsSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The design's voice capsule: join, mute and leave the room's voice call.
+class _VoiceCapsule extends StatelessWidget {
+  const _VoiceCapsule({required this.voice});
+  final VoiceService voice;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: voice,
+      builder: (context, _) {
+        final theme = Theme.of(context);
+        final scheme = theme.colorScheme;
+        final inCall = voice.joined;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(
+            SyncRoom.pageMargin,
+            0,
+            SyncRoom.pageMargin,
+            SyncRoom.gutterSm,
+          ),
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: SyncRoom.gutterLg,
+              vertical: 6,
+            ),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.graphic_eq,
+                  size: 18,
+                  color: inCall ? scheme.secondary : scheme.outline,
+                ),
+                const SizedBox(width: SyncRoom.gutterSm),
+                Expanded(
+                  child: Text(
+                    voice.error ??
+                        'VOICE • ${voice.othersInVoice + (inCall ? 1 : 0)}',
+                    overflow: TextOverflow.ellipsis,
+                    style: voice.error == null
+                        ? SyncRoom.monoSmall(scheme.onSurfaceVariant)
+                        : theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.error,
+                          ),
+                  ),
+                ),
+                if (inCall) ...[
+                  IconButton(
+                    tooltip: voice.muted ? 'Unmute' : 'Mute',
+                    onPressed: voice.toggleMute,
+                    icon: Icon(voice.muted ? Icons.mic_off : Icons.mic),
+                  ),
+                  IconButton(
+                    tooltip: 'Leave voice',
+                    onPressed: voice.leave,
+                    icon: Icon(Icons.call_end, color: scheme.error),
+                  ),
+                ] else
+                  TextButton.icon(
+                    onPressed: voice.busy ? null : voice.join,
+                    icon: const Icon(Icons.mic, size: 18),
+                    label: const Text('Join voice'),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -151,6 +151,98 @@ app.post("/api/parties/:id/ticket", async (c) => {
   return c.json({ ticket, expiresAt: now + TICKET_TTL_MS }, 201);
 });
 
+// --- Voice (prototype): Cloudflare Realtime SFU behind the Worker ------------
+// The app never sees the Realtime secret. It asks the Worker to open a session
+// and to push/pull audio tracks; the Worker forwards to the Realtime API after
+// checking the caller owns the session. Off until CF_REALTIME_APP_ID and
+// CF_REALTIME_APP_SECRET are set.
+
+const REALTIME_API = "https://rtc.live.cloudflare.com/v1/apps";
+const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+const voiceEnabled = (env: Env) => !!(env.CF_REALTIME_APP_ID && env.CF_REALTIME_APP_SECRET);
+
+async function realtime(env: Env, path: string, method: string, body?: unknown): Promise<Response> {
+  const res = await fetch(`${REALTIME_API}/${env.CF_REALTIME_APP_ID}${path}`, {
+    method,
+    headers: { authorization: `Bearer ${env.CF_REALTIME_APP_SECRET}`, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  // Pass through the API's JSON (session descriptions, track status) as is.
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+}
+
+app.get("/api/voice", (c) => c.json({ enabled: voiceEnabled(c.env) }));
+
+app.post("/api/parties/:id/voice/sessions", async (c) => {
+  if (!voiceEnabled(c.env)) return c.json({ error: "voice_not_configured" }, 503);
+  const id = c.req.param("id").toUpperCase();
+  const exists = await c.env.DB.prepare("SELECT 1 FROM party WHERE id = ?").bind(id).first();
+  if (!exists) return c.json({ error: "not_found" }, 404);
+  const res = await fetch(`${REALTIME_API}/${c.env.CF_REALTIME_APP_ID}/sessions/new`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${c.env.CF_REALTIME_APP_SECRET}` },
+  });
+  if (!res.ok) return c.json({ error: "realtime_error", status: res.status }, 502);
+  const { sessionId } = await res.json<{ sessionId?: string }>();
+  if (!sessionId || !SESSION_ID.test(sessionId)) return c.json({ error: "realtime_error" }, 502);
+  await c.env.DB.prepare("INSERT INTO voice_session (id, user_id, party_id, created_at) VALUES (?, ?, ?, ?)")
+    .bind(sessionId, c.get("user").id, id, Date.now())
+    .run();
+  return c.json({ sessionId }, 201);
+});
+
+/** The caller's own session in this party, or a response to return instead. */
+async function ownVoiceSession(c: Ctx): Promise<string | Response> {
+  if (!voiceEnabled(c.env)) return c.json({ error: "voice_not_configured" }, 503);
+  const sid = c.req.param("sid") ?? "";
+  if (!SESSION_ID.test(sid)) return c.json({ error: "not_found" }, 404);
+  const row = await c.env.DB.prepare("SELECT 1 FROM voice_session WHERE id = ? AND user_id = ? AND party_id = ?")
+    .bind(sid, c.get("user").id, (c.req.param("id") ?? "").toUpperCase())
+    .first();
+  return row ? sid : c.json({ error: "not_found" }, 404);
+}
+
+interface TrackRequest {
+  sessionDescription?: { type: "offer" | "answer"; sdp: string };
+  tracks: Array<{ location: "local" | "remote"; mid?: string; trackName: string; sessionId?: string }>;
+}
+
+/** Push this member's mic track, or pull others' tracks (by session + track name). */
+app.post("/api/parties/:id/voice/sessions/:sid/tracks", async (c) => {
+  const sid = await ownVoiceSession(c);
+  if (sid instanceof Response) return sid;
+  const body = await c.req.json<TrackRequest>().catch(() => null);
+  const ok =
+    body &&
+    Array.isArray(body.tracks) &&
+    body.tracks.length > 0 &&
+    body.tracks.length <= 32 &&
+    body.tracks.every(
+      (t) =>
+        (t.location === "local" || t.location === "remote") &&
+        typeof t.trackName === "string" &&
+        SESSION_ID.test(t.trackName) &&
+        (t.location === "local" || (typeof t.sessionId === "string" && SESSION_ID.test(t.sessionId))),
+    );
+  if (!ok || !body) return c.json({ error: "bad_request" }, 400);
+  return realtime(c.env, `/sessions/${sid}/tracks/new`, "POST", {
+    sessionDescription: body.sessionDescription,
+    tracks: body.tracks,
+  });
+});
+
+/** Answer the SFU's offer after a pull that needs renegotiation. */
+app.put("/api/parties/:id/voice/sessions/:sid/renegotiate", async (c) => {
+  const sid = await ownVoiceSession(c);
+  if (sid instanceof Response) return sid;
+  const body = await c.req.json<{ sessionDescription?: { type: string; sdp: string } }>().catch(() => null);
+  if (body?.sessionDescription?.type !== "answer" || typeof body.sessionDescription.sdp !== "string") {
+    return c.json({ error: "bad_request" }, 400);
+  }
+  return realtime(c.env, `/sessions/${sid}/renegotiate`, "PUT", { sessionDescription: body.sessionDescription });
+});
+
 /** Redeem a socket ticket once; returns the member it was issued to. */
 async function redeemTicket(ticket: string, partyId: string, env: Env): Promise<Member | null> {
   const used = await env.DB.prepare("DELETE FROM socket_ticket WHERE id = ? AND party_id = ? AND expires_at > ? RETURNING user_id")
