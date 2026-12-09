@@ -113,3 +113,18 @@ describe("pickHost", () => {
     expect(pickHost(null, [], "a")).toBeNull();
   });
 });
+
+describe("voice messages", () => {
+  it("accepts announce and leave, rejects junk", () => {
+    expect(parseClientMessage(JSON.stringify({ t: "voice", sessionId: "s1", track: "mic", muted: false }))).toEqual({
+      t: "voice",
+      sessionId: "s1",
+      track: "mic",
+      muted: false,
+    });
+    expect(parseClientMessage(JSON.stringify({ t: "voice", leave: true }))).toEqual({ t: "voice", leave: true });
+    expect(parseClientMessage(JSON.stringify({ t: "voice", sessionId: "s1", track: "mic" }))).toBeNull();
+    expect(parseClientMessage(JSON.stringify({ t: "voice", sessionId: "s1", track: "bad name!", muted: false }))).toBeNull();
+    expect(parseClientMessage(JSON.stringify({ t: "voice", sessionId: "x".repeat(200), track: "mic", muted: false }))).toBeNull();
+  });
+});

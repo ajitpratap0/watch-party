@@ -61,6 +61,22 @@ class ApiClient {
     return PartyInfo.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
+  /// One voice signalling call, proxied by the party server to the SFU.
+  /// [op] is ice, session, tracks, renegotiate or close.
+  Future<Map<String, dynamic>> voice(
+    String code,
+    String op, [
+    Map<String, Object?> body = const {},
+  ]) async {
+    final res = await _send(
+      'POST',
+      '/api/parties/${code.toUpperCase()}/voice/$op',
+      body,
+    );
+    if (res.statusCode >= 300) throw ApiException(res.statusCode, res.body);
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
   /// WebSocket URL for a party, built fresh on every (re)connect so the
   /// token is never stale. Mobile sockets can't always set headers, so the
   /// token rides in the query string over TLS.

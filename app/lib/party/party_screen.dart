@@ -1,11 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../api/api_client.dart';
 import '../sync/party_client.dart';
+import '../voice/voice_service.dart';
 import 'party_session.dart';
 import 'player_sync.dart';
+
+/// Shows sync and voice numbers under the player for spike-week phone tests.
+/// Turn off with --dart-define=DIAGNOSTICS=false.
+const kDiagnostics = bool.fromEnvironment('DIAGNOSTICS', defaultValue: true);
 
 class PartyScreen extends StatefulWidget {
   const PartyScreen({
@@ -26,6 +33,7 @@ class _PartyScreenState extends State<PartyScreen> {
   late final PartySession session;
   late final YoutubePlayerController player;
   late final PlayerSync sync;
+  late final CloudflareVoice voice;
   final _chatInput = TextEditingController();
   final _videoInput = TextEditingController();
 
@@ -45,10 +53,35 @@ class _PartyScreenState extends State<PartyScreen> {
       ),
     );
     sync = PlayerSync(session, player);
+    voice = CloudflareVoice(
+      api: widget.api,
+      code: widget.code,
+      announce: session.sendRaw,
+    );
+    session.voice = voice;
+  }
+
+  Future<void> _toggleVoice() async {
+    try {
+      switch (voice.status.value) {
+        case VoiceStatus.off || VoiceStatus.failed:
+          await voice.join();
+        case VoiceStatus.live:
+          await voice.setMuted(!voice.muted.value);
+        case VoiceStatus.joining:
+          return;
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Voice didn’t connect: $e')));
+    }
   }
 
   @override
   void dispose() {
+    session.voice = null;
+    unawaited(voice.dispose());
     sync.dispose();
     session.dispose();
     player.close();
@@ -82,6 +115,11 @@ class _PartyScreenState extends State<PartyScreen> {
           appBar: AppBar(
             title: Text(widget.title),
             actions: [
+              _MicButton(
+                voice: voice,
+                onTap: _toggleVoice,
+                onLongPress: () => voice.leave(),
+              ),
               TextButton.icon(
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: widget.code));
@@ -99,6 +137,8 @@ class _PartyScreenState extends State<PartyScreen> {
               if (session.status != ConnectionStatus.connected)
                 const LinearProgressIndicator(minHeight: 2),
               YoutubePlayer(controller: player),
+              if (kDiagnostics)
+                _Diagnostics(session: session, sync: sync, voice: voice),
               _MembersBar(session: session),
               if (session.isHost)
                 Padding(
@@ -154,6 +194,86 @@ class _PartyScreenState extends State<PartyScreen> {
                 ),
               ),
             ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Tap: join voice, then mute/unmute. Long press: leave voice.
+class _MicButton extends StatelessWidget {
+  const _MicButton({
+    required this.voice,
+    required this.onTap,
+    required this.onLongPress,
+  });
+  final VoiceService voice;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([voice.status, voice.muted]),
+      builder: (context, _) {
+        final (icon, tip) = switch (voice.status.value) {
+          VoiceStatus.off => (Icons.headset_mic_outlined, 'Join voice'),
+          VoiceStatus.joining => (Icons.more_horiz, 'Joining voice'),
+          VoiceStatus.failed => (
+            Icons.error_outline,
+            'Voice failed, tap to retry',
+          ),
+          VoiceStatus.live =>
+            voice.muted.value
+                ? (Icons.mic_off, 'Unmute (hold to leave voice)')
+                : (Icons.mic, 'Mute (hold to leave voice)'),
+        };
+        return GestureDetector(
+          onLongPress: onLongPress,
+          child: IconButton(tooltip: tip, icon: Icon(icon), onPressed: onTap),
+        );
+      },
+    );
+  }
+}
+
+/// One line of numbers for the phone test: drift, round trip, voice.
+class _Diagnostics extends StatelessWidget {
+  const _Diagnostics({
+    required this.session,
+    required this.sync,
+    required this.voice,
+  });
+  final PartySession session;
+  final PlayerSync sync;
+  final VoiceService voice;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([sync.stats, voice.status]),
+      builder: (context, _) {
+        final s = sync.stats.value;
+        final rtt = session.client.clock.bestRttMs;
+        final speaking = session.voicePeers.where((p) => !p.muted).length;
+        final parts = [
+          s.lastMs == null
+              ? 'drift –'
+              : 'drift ${s.lastMs} ms (p50 ${s.p50Ms}, p95 ${s.p95Ms}, n=${s.samples})',
+          'rtt ${rtt ?? '–'} ms',
+          'voice ${voice.status.value.name}'
+              '${voice.lastJoinMs == null ? '' : ' in ${voice.lastJoinMs} ms'}'
+              ' · ${session.voicePeers.length} on mic, $speaking unmuted',
+        ];
+        return Container(
+          width: double.infinity,
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Text(
+            parts.join('  ·  '),
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
           ),
         );
       },

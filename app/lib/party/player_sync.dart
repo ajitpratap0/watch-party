@@ -1,9 +1,33 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../sync/drift.dart';
 import 'party_session.dart';
+
+/// Measured sync quality over the last minute, for the phone test.
+class SyncStats {
+  const SyncStats({this.lastMs, this.p50Ms, this.p95Ms, this.samples = 0});
+
+  /// This phone minus the room, in ms (positive = ahead).
+  final int? lastMs;
+  final int? p50Ms;
+  final int? p95Ms;
+  final int samples;
+
+  static SyncStats from(List<int> window) {
+    if (window.isEmpty) return const SyncStats();
+    final abs = window.map((d) => d.abs()).toList()..sort();
+    int pct(double p) => abs[((abs.length - 1) * p).round()];
+    return SyncStats(
+      lastMs: window.last,
+      p50Ms: pct(0.5),
+      p95Ms: pct(0.95),
+      samples: window.length,
+    );
+  }
+}
 
 /// Keeps a [YoutubePlayerController] in step with a [PartySession].
 ///
@@ -27,6 +51,10 @@ class PlayerSync {
 
   final _subs = <StreamSubscription<dynamic>>[];
   late final Timer _tick;
+
+  /// Drift readout, updated every second while playing.
+  final stats = ValueNotifier(const SyncStats());
+  final _window = <int>[];
   DateTime _suppressUntil = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastHeartbeat = DateTime.fromMillisecondsSinceEpoch(0);
   String? _localMediaId;
@@ -53,8 +81,17 @@ class PlayerSync {
     }
   }
 
+  Future<void> _measure() async {
+    if (!session.state.playing || !_localPlaying || _suppressed) return;
+    final local = await player.currentTime;
+    _window.add(((local - _roomPosition) * 1000).round());
+    if (_window.length > 60) _window.removeAt(0);
+    stats.value = SyncStats.from(_window);
+  }
+
   Future<void> _onTick() async {
     if (session.state.mediaId == null) return;
+    await _measure();
     if (session.isHost && !_suppressed && !_localBuffering) {
       final local = await player.currentTime;
       // Host scrubbed the timeline: tell the room.
@@ -116,6 +153,7 @@ class PlayerSync {
 
   void dispose() {
     _tick.cancel();
+    stats.dispose();
     for (final s in _subs) {
       s.cancel();
     }

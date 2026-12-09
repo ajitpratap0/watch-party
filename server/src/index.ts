@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { getServerByName, routePartykitRequest } from "partyserver";
 import type { Env } from "./env";
 import { AuthError, isLocalRequest, verifyEmulatorIdToken, verifyFirebaseIdToken, type FirebaseUser } from "./firebase";
-import { PartyRoom, USER_HEADER } from "./party";
+import { PartyRoom, USER_HEADER, type VoiceOp } from "./party";
 import type { Member } from "./protocol";
 
 export { PartyRoom };
@@ -109,6 +109,22 @@ app.get("/api/parties/:id", async (c) => {
   if (!row) return c.json({ error: "not_found" }, 404);
   const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
   return c.json({ ...row, live: await room.snapshot() });
+});
+
+const VOICE_OPS = new Set(["ice", "session", "tracks", "renegotiate", "close"]);
+
+/** Voice signalling: the party server proxies the SFU so its secret stays here. */
+app.post("/api/parties/:id/voice/:op", async (c) => {
+  const id = c.req.param("id").toUpperCase();
+  const op = c.req.param("op");
+  if (!VOICE_OPS.has(op)) return c.json({ error: "unknown_op" }, 404);
+  const exists = await c.env.DB.prepare("SELECT 1 FROM party WHERE id = ?").bind(id).first();
+  if (!exists) return c.json({ error: "not_found" }, 404);
+  const body = await c.req.text();
+  if (body.length > 100_000) return c.json({ error: "too_large" }, 413);
+  const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
+  const res = await room.voice(c.get("user").id, op as VoiceOp, body);
+  return c.body(res.json, res.status as 200, { "content-type": "application/json" });
 });
 
 export default {

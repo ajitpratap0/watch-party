@@ -18,6 +18,8 @@
   ],
   "vars": { "FIREBASE_PROJECT_ID": "watch-party-f3678" },
   "observability": { "enabled": true }
-  // No secrets needed: Firebase ID tokens are verified with Google's public keys.
+  // Firebase ID tokens are verified with Google's public keys (no secret).
+  // Voice: REALTIME_APP_ID (var) plus REALTIME_APP_TOKEN (secret, `wrangler secret put`);
+  // optional REALTIME_TURN_KEY_ID / REALTIME_TURN_TOKEN. Voice answers 503 until set.
   // Local dev / CI only: FIREBASE_AUTH_EMULATOR_HOST in .dev.vars accepts emulator tokens on localhost.
 }

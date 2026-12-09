@@ -31,6 +31,15 @@ export interface Member {
   image?: string | null;
 }
 
+/** One phone publishing its mic to the SFU. Keyed by connection: one user may join from two devices. */
+export interface VoicePeer {
+  conn: string;
+  userId: string;
+  sessionId: string;
+  track: string;
+  muted: boolean;
+}
+
 export type ControlOp =
   | { op: "play"; pos?: number }
   | { op: "pause"; pos?: number }
@@ -44,7 +53,9 @@ export type ClientMessage =
   | ({ t: "ctl" } & ControlOp)
   | { t: "hb"; pos: number; playing: boolean }
   | { t: "chat"; text: string }
-  | { t: "host"; to: string };
+  | { t: "host"; to: string }
+  | { t: "voice"; sessionId: string; track: string; muted: boolean }
+  | { t: "voice"; leave: true };
 
 /** Server → client */
 export type ServerMessage =
@@ -55,15 +66,17 @@ export type ServerMessage =
       host: string | null;
       state: PlaybackState;
       members: Member[];
+      voice: VoicePeer[];
       now: number;
     }
   | { t: "pong"; c: number; s: number }
   | { t: "state"; state: PlaybackState; by: string }
   | { t: "members"; members: Member[]; host: string | null }
   | { t: "chat"; id: string; from: Member; text: string; at: number }
+  | { t: "voice"; peers: VoicePeer[] }
   | { t: "err"; code: ErrorCode; msg: string };
 
-export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long";
+export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long" | "not_your_session";
 
 export const MAX_CHAT_LENGTH = 500;
 export const MIN_RATE = 0.25;
@@ -131,6 +144,7 @@ const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFin
 const isStr = (x: unknown): x is string => typeof x === "string";
 /** YouTube ids are 11 chars of [A-Za-z0-9_-]; companion ids are prefixed, e.g. "nf:80100172". */
 const MEDIA_ID = /^[A-Za-z0-9_:\-]{1,64}$/;
+const TRACK_NAME = /^[A-Za-z0-9_\-]{1,64}$/;
 
 /** Validate untrusted input. Returns null for anything malformed. */
 export function parseClientMessage(raw: unknown): ClientMessage | null {
@@ -150,6 +164,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return isStr(m.text) ? { t: "chat", text: m.text } : null;
     case "host":
       return isStr(m.to) ? { t: "host", to: m.to } : null;
+    case "voice":
+      if (m.leave === true) return { t: "voice", leave: true };
+      if (!isStr(m.sessionId) || !isStr(m.track) || typeof m.muted !== "boolean") return null;
+      if (m.sessionId.length > 128 || !TRACK_NAME.test(m.track)) return null;
+      return { t: "voice", sessionId: m.sessionId, track: m.track, muted: m.muted };
     case "ctl":
       switch (m.op) {
         case "play":

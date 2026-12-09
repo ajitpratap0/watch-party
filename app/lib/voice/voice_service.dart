@@ -1,0 +1,285 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+
+import '../api/api_client.dart';
+import '../sync/protocol.dart';
+import 'voice_plan.dart';
+
+enum VoiceStatus { off, joining, live, failed }
+
+/// Voice in a party, independent of the provider behind it. Cloudflare
+/// Realtime is the day-one implementation; LiveKit would be another.
+abstract class VoiceService {
+  ValueListenable<VoiceStatus> get status;
+  ValueListenable<bool> get muted;
+
+  /// Milliseconds from tapping join to our mic being live on the SFU.
+  int? get lastJoinMs;
+
+  Future<void> join();
+  Future<void> leave();
+  Future<void> setMuted(bool muted);
+
+  /// Who is publishing right now (from the party server).
+  void updatePeers(List<VoicePeer> peers);
+  Future<void> dispose();
+}
+
+/// Sends a voice presence message over the party socket.
+typedef Announce = void Function(Map<String, Object?> message);
+
+/// Audio-only voice over Cloudflare Realtime's SFU, with one peer connection:
+/// our mic is pushed as track "mic", everyone else's mics are pulled into the
+/// same connection. The party server proxies every SFU call.
+class CloudflareVoice implements VoiceService {
+  CloudflareVoice({
+    required this.api,
+    required this.code,
+    required this.announce,
+  });
+
+  final ApiClient api;
+  final String code;
+  final Announce announce;
+
+  static const trackName = 'mic';
+
+  @override
+  final ValueNotifier<VoiceStatus> status = ValueNotifier(VoiceStatus.off);
+  @override
+  final ValueNotifier<bool> muted = ValueNotifier(false);
+  @override
+  int? lastJoinMs;
+
+  RTCPeerConnection? _pc;
+  MediaStream? _mic;
+  String? _sessionId;
+  List<VoicePeer> _peers = const [];
+
+  /// Pulled tracks: "session/track" → transceiver mid.
+  final _pulling = <String, String>{};
+
+  /// SDP negotiations must not overlap; everything goes through this chain.
+  Future<void> _queue = Future.value();
+  Future<void> _serial(Future<void> Function() step) {
+    final next = _queue.then((_) => step());
+    _queue = next.catchError((Object e, StackTrace st) {
+      debugPrint('voice: $e\n$st');
+    });
+    return next;
+  }
+
+  @override
+  Future<void> join() => _serial(() async {
+    if (status.value == VoiceStatus.live ||
+        status.value == VoiceStatus.joining) {
+      return;
+    }
+    final started = DateTime.now();
+    status.value = VoiceStatus.joining;
+    try {
+      await _configureAudio();
+      final ice = await api.voice(code, 'ice');
+      final pc = await createPeerConnection({
+        'iceServers': ice['iceServers'],
+        'bundlePolicy': 'max-bundle',
+        'sdpSemantics': 'unified-plan',
+      });
+      _pc = pc;
+      pc.onConnectionState = (s) {
+        if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+          unawaited(_restart());
+        }
+      };
+
+      _mic = await navigator.mediaDevices.getUserMedia({
+        'audio': {
+          'echoCancellation': true,
+          'noiseSuppression': true,
+          'autoGainControl': true,
+        },
+        'video': false,
+      });
+      final track = _mic!.getAudioTracks().first;
+      track.enabled = !muted.value;
+      final tx = await pc.addTransceiver(
+        track: track,
+        kind: RTCRtpMediaType.RTCRtpMediaTypeAudio,
+        init: RTCRtpTransceiverInit(
+          direction: TransceiverDirection.SendOnly,
+          streams: [_mic!],
+        ),
+      );
+
+      _sessionId = (await api.voice(code, 'session'))['sessionId'] as String;
+      final offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      final res = await api.voice(code, 'tracks', {
+        'sessionId': _sessionId,
+        'sessionDescription': {'type': 'offer', 'sdp': offer.sdp},
+        'tracks': [
+          {'location': 'local', 'mid': tx.mid, 'trackName': trackName},
+        ],
+      });
+      final answer = res['sessionDescription'] as Map<String, dynamic>;
+      await pc.setRemoteDescription(
+        RTCSessionDescription(answer['sdp'] as String, 'answer'),
+      );
+
+      lastJoinMs = DateTime.now().difference(started).inMilliseconds;
+      status.value = VoiceStatus.live;
+      _announce();
+      await _syncPulls();
+    } catch (e) {
+      status.value = VoiceStatus.failed;
+      await _teardown();
+      rethrow;
+    }
+  });
+
+  @override
+  Future<void> leave() => _serial(() async {
+    if (status.value == VoiceStatus.off) return;
+    announce(Outgoing.voiceLeave());
+    await _teardown();
+    status.value = VoiceStatus.off;
+  });
+
+  @override
+  Future<void> setMuted(bool value) async {
+    muted.value = value;
+    _mic?.getAudioTracks().forEach((t) => t.enabled = !value);
+    if (status.value == VoiceStatus.live) _announce();
+  }
+
+  @override
+  void updatePeers(List<VoicePeer> peers) {
+    _peers = peers;
+    if (status.value == VoiceStatus.live) unawaited(_serial(_syncPulls));
+  }
+
+  /// After a socket reconnect the server has forgotten us; say it again.
+  void reannounce() {
+    if (status.value == VoiceStatus.live) _announce();
+  }
+
+  void _announce() => announce(
+    Outgoing.voice(
+      sessionId: _sessionId!,
+      track: trackName,
+      muted: muted.value,
+    ),
+  );
+
+  Future<void> _syncPulls() async {
+    final pc = _pc;
+    if (pc == null) return;
+    final plan = planPulls(
+      pulling: _pulling.keys,
+      peers: _peers,
+      mySessionId: _sessionId,
+    );
+    if (plan.isEmpty) return;
+
+    if (plan.close.isNotEmpty) {
+      final mids = [for (final k in plan.close) _pulling.remove(k)!];
+      for (final t in await pc.getTransceivers()) {
+        if (mids.contains(t.mid)) {
+          await t.setDirection(TransceiverDirection.Inactive);
+        }
+      }
+      final offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      final res = await api.voice(code, 'close', {
+        'sessionId': _sessionId,
+        'mids': mids,
+        'force': false,
+        'sessionDescription': {'type': 'offer', 'sdp': offer.sdp},
+      });
+      final answer = res['sessionDescription'] as Map<String, dynamic>?;
+      if (answer != null) {
+        await pc.setRemoteDescription(
+          RTCSessionDescription(answer['sdp'] as String, 'answer'),
+        );
+      }
+    }
+
+    if (plan.pull.isNotEmpty) {
+      final res = await api.voice(code, 'tracks', {
+        'sessionId': _sessionId,
+        'tracks': [
+          for (final p in plan.pull)
+            {
+              'location': 'remote',
+              'sessionId': p.sessionId,
+              'trackName': p.track,
+            },
+        ],
+      });
+      for (final t in (res['tracks'] as List? ?? const [])) {
+        final m = t as Map<String, dynamic>;
+        if (m['errorCode'] != null || m['mid'] == null) continue;
+        _pulling['${m['sessionId']}/${m['trackName']}'] = m['mid'] as String;
+      }
+      if (res['requiresImmediateRenegotiation'] == true) {
+        final offer = res['sessionDescription'] as Map<String, dynamic>;
+        await pc.setRemoteDescription(
+          RTCSessionDescription(offer['sdp'] as String, 'offer'),
+        );
+        final answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await api.voice(code, 'renegotiate', {
+          'sessionId': _sessionId,
+          'sessionDescription': {'type': 'answer', 'sdp': answer.sdp},
+        });
+      }
+    }
+  }
+
+  /// The connection died (e.g. Wi-Fi to 4G): start a fresh session.
+  Future<void> _restart() async {
+    await _serial(() async {
+      await _teardown();
+      status.value = VoiceStatus.off;
+    });
+    await join();
+  }
+
+  Future<void> _configureAudio() async {
+    if (WebRTC.platformIsIOS) {
+      await Helper.setAppleAudioIOMode(
+        AppleAudioIOMode.localAndRemote,
+        preferSpeakerOutput: true,
+      );
+    } else if (WebRTC.platformIsAndroid) {
+      await Helper.setAndroidAudioConfiguration(
+        AndroidAudioConfiguration.communication,
+      );
+      await Helper.setSpeakerphoneOnButPreferBluetooth();
+    }
+  }
+
+  Future<void> _teardown() async {
+    _pulling.clear();
+    _sessionId = null;
+    final mic = _mic;
+    _mic = null;
+    if (mic != null) {
+      for (final t in mic.getTracks()) {
+        await t.stop();
+      }
+      await mic.dispose();
+    }
+    await _pc?.close();
+    _pc = null;
+  }
+
+  @override
+  Future<void> dispose() async {
+    await leave();
+    status.dispose();
+    muted.dispose();
+  }
+}
