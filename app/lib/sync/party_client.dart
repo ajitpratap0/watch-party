@@ -68,8 +68,11 @@ class PartyClient {
     _closed = true;
     _pingTimer?.cancel();
     _retryTimer?.cancel();
-    await _sub?.cancel();
+    // Send the leave close code before dropping our listener: cancelling the
+    // stream first can close the socket without it, and the server would
+    // then treat a deliberate leave as a drop and hold the host role.
     await _channel?.sink.close(leaveCloseCode, 'leaving');
+    await _sub?.cancel();
     _setStatus(ConnectionStatus.closed);
     await _messages.close();
     await _status.close();
