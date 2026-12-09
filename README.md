@@ -68,6 +68,18 @@ npm run db:migrate:remote
 npm run deploy
 ```
 
+
+### Firebase app keys
+
+The API keys in `app/lib/firebase_options.dart` are Firebase's public app
+identifiers: they ship inside every build, so they are not secrets. They are
+locked down in Google Cloud instead: the iOS key only works for bundle
+`app.watchparty.watchParty`, the browser key only for the project's Firebase
+domains, and each key only for Firebase APIs. The Android key gets restricted
+to `app.watchparty.watch_party` plus its SHA-1 once a signing key exists.
+App Check (Play Integrity / App Attest) is the next layer, before launch.
+Real secrets (Cloudflare tokens, service accounts) never go in the repo.
+
 ## Phase 0 status
 
 - [x] Party server: rooms, host control, host handover/succession, chat with rate limits
