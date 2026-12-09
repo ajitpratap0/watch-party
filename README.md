@@ -90,6 +90,20 @@ to `app.watchparty.watch_party` plus its SHA-1 once a signing key exists.
 App Check (Play Integrity / App Attest) is the next layer, before launch.
 Real secrets (Cloudflare tokens, service accounts) never go in the repo.
 
+### Google sign-in on Android (one-time, in the Firebase console)
+
+Google sign-in works on iOS and the web as is. On Android, Google only issues
+an ID token to apps whose signing certificate Firebase knows:
+
+1. Get the SHA-1 of the debug key: `cd app/android && ./gradlew signingReport`
+   (or `keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android`).
+2. Firebase console → Project settings → Your apps → the Android app
+   `app.watchparty.watch_party` → Add fingerprint → paste the SHA-1.
+3. Repeat with the release key's SHA-1 once a release signing key exists.
+
+No code or config change is needed afterwards; `firebase_options.dart` and the
+web client id in `auth_service.dart` already point at `watch-party-f3678`.
+
 ## Phase 0 status
 
 - [x] Party server: rooms, host control, host handover/succession, chat with rate limits

@@ -28,7 +28,13 @@ class LoadMedia extends Correction {
 /// Pure decision logic for keeping one player in step with the room.
 /// Run it on every room update and once a second.
 class DriftPolicy {
-  const DriftPolicy({this.seekThreshold = 0.25, this.seekAheadLead = 0.1});
+  const DriftPolicy({
+    this.seekThreshold = defaultSeekThreshold,
+    this.seekAheadLead = 0.1,
+  });
+
+  /// Drift (seconds) that triggers a seek unless a policy says otherwise.
+  static const defaultSeekThreshold = 0.25;
 
   /// Drift (seconds) above which we seek. Below it, people can't notice.
   final double seekThreshold;

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/api_client.dart';
 import '../auth/auth_service.dart';
 import '../party/party_screen.dart';
+import '../profile/profile_screen.dart';
 import '../theme/syncroom.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -63,9 +64,14 @@ class _HomeScreenState extends State<HomeScreen> {
             actions: [
               if (user != null)
                 IconButton(
-                  tooltip: 'Sign out',
-                  icon: const Icon(Icons.logout),
-                  onPressed: () => _run(widget.auth.signOut),
+                  tooltip: 'Profile & settings',
+                  icon: const Icon(Icons.account_circle),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          ProfileScreen(auth: widget.auth, api: widget.api),
+                    ),
+                  ),
                 ),
             ],
           ),
