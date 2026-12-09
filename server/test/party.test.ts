@@ -2,23 +2,28 @@ import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ServerMessage } from "../src/protocol";
 
-const BASE = "https://wp.test";
+const BASE = "http://localhost";
+const PROJECT = "demo-watch-party";
 
-async function seedUser(id: string, name: string) {
-  const now = Date.now();
-  await env.DB.batch([
-    env.DB.prepare(
-      `INSERT OR IGNORE INTO "user" (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, 1, ?, ?)`,
-    ).bind(id, name, `${id}@example.com`, now, now),
-    env.DB.prepare(
-      `INSERT OR IGNORE INTO "session" (id, expiresAt, token, createdAt, updatedAt, userId) VALUES (?, ?, ?, ?, ?, ?)`,
-    ).bind(`s-${id}`, now + 86_400_000, `tok-${id}`, now, now, id),
-  ]);
-  return `tok-${id}`;
+/** An unsigned token shaped like the Firebase Auth emulator's. */
+function emulatorToken(uid: string, claims: Record<string, unknown> = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  const enc = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  return `${enc({ alg: "none", typ: "JWT" })}.${enc({
+    iss: `https://securetoken.google.com/${PROJECT}`,
+    aud: PROJECT,
+    sub: uid,
+    user_id: uid,
+    auth_time: now,
+    iat: now,
+    exp: now + 3600,
+    firebase: { sign_in_provider: "anonymous", identities: {} },
+    ...claims,
+  })}.`;
 }
 
-const api = (path: string, token?: string, init: RequestInit = {}) =>
-  exports.default.fetch(`${BASE}${path}`, {
+const api = (path: string, token?: string, init: RequestInit = {}, base = BASE) =>
+  exports.default.fetch(`${base}${path}`, {
     ...init,
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), "content-type": "application/json", ...(init.headers ?? {}) },
   });
@@ -51,26 +56,25 @@ describe("party API", () => {
   let alice: string;
   let bob: string;
   beforeEach(async () => {
-    alice = await seedUser("alice", "Alice");
-    bob = await seedUser("bob", "Bob");
+    alice = emulatorToken("alice", { name: "Alice", firebase: { sign_in_provider: "google.com" } });
+    bob = emulatorToken("bob");
+    expect((await api("/api/me", bob, { method: "PUT", body: JSON.stringify({ name: "Bob" }) })).status).toBe(200);
   });
 
-  it("Better Auth resolves a bearer session", async () => {
-    const res = await api("/api/auth/get-session", alice);
-    expect(res.status).toBe(200);
-    expect((await res.json<any>()).user).toMatchObject({ id: "alice", name: "Alice" });
+  it("creates the user row from the token and lets guests pick a name", async () => {
+    expect(await (await api("/api/me", alice)).json()).toMatchObject({ id: "alice", name: "Alice" });
+    expect(await (await api("/api/me", bob)).json()).toMatchObject({ id: "bob", name: "Bob" });
+    const blank = await api("/api/me", bob, { method: "PUT", body: JSON.stringify({ name: "   " }) });
+    expect(blank.status).toBe(400);
   });
 
-  it("lets a guest sign in with just a name and host a party", async () => {
-    const res = await api("/api/auth/sign-in/anonymous", undefined, { method: "POST", body: "{}" });
-    expect(res.status).toBe(200);
-    const token = res.headers.get("set-auth-token")!;
-    expect(token).toBeTruthy();
-    const upd = await api("/api/auth/update-user", token, { method: "POST", body: JSON.stringify({ name: "Priya" }) });
-    expect(upd.status).toBe(200);
-    const party = await api("/api/parties", token, { method: "POST", body: "{}" });
-    expect(party.status).toBe(201);
-    expect((await party.json<any>()).title).toBe("Priya's party");
+  it("never accepts emulator tokens off localhost", async () => {
+    expect((await api("/api/me", alice, {}, "https://wp.example")).status).toBe(401);
+  });
+
+  it("rejects tokens for another project or expired", async () => {
+    expect((await api("/api/me", emulatorToken("x", { aud: "other" }))).status).toBe(401);
+    expect((await api("/api/me", emulatorToken("x", { exp: 1 }))).status).toBe(401);
   });
 
   it("requires sign-in", async () => {

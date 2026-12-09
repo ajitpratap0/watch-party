@@ -9,13 +9,12 @@
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "db:migrate:local": "wrangler d1 migrations apply watch-party --local",
-    "db:migrate:remote": "wrangler d1 migrations apply watch-party --remote",
-    "auth:schema": "node scripts/gen-auth-schema.mjs"
+    "db:migrate:remote": "wrangler d1 migrations apply watch-party --remote"
   },
   "license": "UNLICENSED",
   "dependencies": {
-    "better-auth": "^1.7.30",
     "hono": "^5.0.0",
+    "jose": "^6.3.1",
     "partyserver": "^0.5.10"
   },
   "devDependencies": {

@@ -1,46 +1,84 @@
+import type { Context, Next } from "hono";
 import { Hono } from "hono";
 import { getServerByName, routePartykitRequest } from "partyserver";
-import { createAuth } from "./auth";
 import type { Env } from "./env";
+import { AuthError, isLocalRequest, verifyEmulatorIdToken, verifyFirebaseIdToken, type FirebaseUser } from "./firebase";
 import { PartyRoom, USER_HEADER } from "./party";
 import type { Member } from "./protocol";
 
 export { PartyRoom };
 
 type Vars = { user: Member };
+type Ctx = Context<{ Bindings: Env; Variables: Vars }>;
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 app.get("/health", (c) => c.json({ ok: true }));
 
-// Better Auth: sign-in (Google / Apple ID token, or guest), session, sign-out.
-app.post("/api/auth/sign-in/anonymous", async (c, next) => {
-  if (c.env.ALLOW_GUESTS !== "true") return c.json({ error: "guests_disabled" }, 403);
-  await next();
-});
-app.on(["GET", "POST"], "/api/auth/*", (c) => createAuth(c.env).handler(c.req.raw));
+const MAX_NAME = 40;
+const cleanName = (n: unknown) => (typeof n === "string" ? n.trim().slice(0, MAX_NAME) : "");
 
-/** Resolve the signed-in user from `Authorization: Bearer <token>` (or `?token=` for WebSockets). */
-async function currentUser(req: Request, env: Env): Promise<Member | null> {
-  const headers = new Headers(req.headers);
-  const qp = new URL(req.url).searchParams.get("token");
-  if (!headers.get("authorization") && qp) headers.set("authorization", `Bearer ${qp}`);
-  const session = await createAuth(env).api.getSession({ headers });
-  if (!session) return null;
-  const u = session.user;
-  return { id: u.id, name: u.name, image: u.image ?? null };
+/** Verify the Firebase ID token from `Authorization: Bearer` (or `?token=` for WebSockets). */
+async function verify(req: Request, env: Env): Promise<FirebaseUser | null> {
+  const header = req.headers.get("authorization");
+  const token = header?.toLowerCase().startsWith("bearer ")
+    ? header.slice(7).trim()
+    : new URL(req.url).searchParams.get("token");
+  if (!token) return null;
+  try {
+    if (env.FIREBASE_AUTH_EMULATOR_HOST && isLocalRequest(req)) {
+      return verifyEmulatorIdToken(token, env.FIREBASE_PROJECT_ID);
+    }
+    return await verifyFirebaseIdToken(token, env.FIREBASE_PROJECT_ID);
+  } catch (e) {
+    if (e instanceof AuthError) return null;
+    throw e;
+  }
 }
 
-app.use("/api/parties/*", async (c, next) => {
+/**
+ * Upsert the user row on each authenticated call. The token's name/picture
+ * (Google, Apple) win; guests set their name via PUT /api/me.
+ */
+async function currentUser(req: Request, env: Env): Promise<Member | null> {
+  const fb = await verify(req, env);
+  if (!fb) return null;
+  const row = await env.DB.prepare(
+    `INSERT INTO user (id, name, image, provider, created_at, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+     ON CONFLICT(id) DO UPDATE SET
+       name = CASE WHEN ?2 <> '' THEN ?2 ELSE user.name END,
+       image = COALESCE(?3, user.image),
+       provider = ?4,
+       updated_at = ?5
+     RETURNING id, name, image`,
+  )
+    .bind(fb.uid, cleanName(fb.name), fb.picture, fb.provider, Date.now())
+    .first<{ id: string; name: string; image: string | null }>();
+  if (!row) return null;
+  return { id: row.id, name: row.name || "Guest", image: row.image };
+}
+
+async function requireUser(c: Ctx, next: Next) {
   const user = await currentUser(c.req.raw, c.env);
   if (!user) return c.json({ error: "unauthenticated" }, 401);
   c.set("user", user);
   await next();
-});
-app.use("/api/parties", async (c, next) => {
-  const user = await currentUser(c.req.raw, c.env);
-  if (!user) return c.json({ error: "unauthenticated" }, 401);
-  c.set("user", user);
-  await next();
+}
+app.use("/api/me", requireUser);
+app.use("/api/parties", requireUser);
+app.use("/api/parties/*", requireUser);
+
+app.get("/api/me", (c) => c.json(c.get("user")));
+
+/** Guests pick a display name; signed-in users can change theirs. */
+app.put("/api/me", async (c) => {
+  const body = await c.req.json<{ name?: string }>().catch(() => ({}) as { name?: string });
+  const name = cleanName(body.name);
+  if (!name) return c.json({ error: "name_required" }, 400);
+  await c.env.DB.prepare("UPDATE user SET name = ?, updated_at = ? WHERE id = ?")
+    .bind(name, Date.now(), c.get("user").id)
+    .run();
+  return c.json({ ...c.get("user"), name });
 });
 
 /** Party codes: 8 chars, no look-alikes (0/O, 1/I/L), easy to read out loud. */

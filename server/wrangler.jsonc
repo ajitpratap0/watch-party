@@ -16,8 +16,8 @@
       "migrations_dir": "migrations"
     }
   ],
-  "vars": { "BETTER_AUTH_URL": "http://localhost:8787", "ALLOW_GUESTS": "true" },
+  "vars": { "FIREBASE_PROJECT_ID": "watch-party-f3678" },
   "observability": { "enabled": true }
-  // Secrets (wrangler secret put): BETTER_AUTH_SECRET, GOOGLE_CLIENT_ID,
-  // GOOGLE_CLIENT_SECRET, APPLE_CLIENT_ID, APPLE_CLIENT_SECRET, APPLE_APP_BUNDLE_IDENTIFIER
+  // No secrets needed: Firebase ID tokens are verified with Google's public keys.
+  // Local dev / CI only: FIREBASE_AUTH_EMULATOR_HOST in .dev.vars accepts emulator tokens on localhost.
 }

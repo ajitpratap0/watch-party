@@ -12,7 +12,8 @@ export default defineConfig(async () => {
         miniflare: {
           bindings: {
             TEST_MIGRATIONS: migrations,
-            BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-123",
+            FIREBASE_PROJECT_ID: "demo-watch-party",
+            FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099",
           },
         },
       }),

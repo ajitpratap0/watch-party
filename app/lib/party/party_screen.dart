@@ -34,7 +34,7 @@ class _PartyScreenState extends State<PartyScreen> {
     super.initState();
     session = PartySession(
       widget.code,
-      PartyClient(uri: widget.api.partySocketUri(widget.code)),
+      PartyClient(uri: () => widget.api.partySocketUri(widget.code)),
     );
     player = YoutubePlayerController(
       params: const YoutubePlayerParams(

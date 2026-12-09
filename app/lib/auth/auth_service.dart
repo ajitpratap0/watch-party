@@ -1,0 +1,55 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+
+/// Firebase Auth for the app. The Worker trusts Firebase ID tokens, so the
+/// app only ever sends `getIdToken()` (refreshed by Firebase before expiry).
+class AuthService {
+  AuthService({FirebaseAuth? auth}) : _auth = auth ?? FirebaseAuth.instance;
+
+  final FirebaseAuth _auth;
+  bool _googleReady = false;
+
+  /// Web client id from the Firebase console (Auth → Google provider), passed
+  /// with --dart-define=GOOGLE_SERVER_CLIENT_ID=... so Android gets an ID token.
+  static const _serverClientId = String.fromEnvironment(
+    'GOOGLE_SERVER_CLIENT_ID',
+  );
+
+  User? get user => _auth.currentUser;
+  Stream<User?> get changes => _auth.authStateChanges();
+
+  /// Fresh ID token for the Worker; null when signed out.
+  Future<String?> idToken() async => _auth.currentUser?.getIdToken();
+
+  /// Guest: Firebase anonymous auth plus a display name.
+  Future<void> signInAsGuest(String name) async {
+    final cred = await _auth.signInAnonymously();
+    await cred.user!.updateDisplayName(name);
+  }
+
+  Future<void> signInWithGoogle() async {
+    final google = GoogleSignIn.instance;
+    if (!_googleReady) {
+      await google.initialize(
+        serverClientId: _serverClientId.isEmpty ? null : _serverClientId,
+      );
+      _googleReady = true;
+    }
+    final account = await google.authenticate();
+    final idToken = account.authentication.idToken;
+    if (idToken == null) throw StateError('Google returned no ID token');
+    final credential = GoogleAuthProvider.credential(idToken: idToken);
+    // A guest who signs in with Google keeps their uid (and parties).
+    final current = _auth.currentUser;
+    if (current != null && current.isAnonymous) {
+      await current.linkWithCredential(credential);
+    } else {
+      await _auth.signInWithCredential(credential);
+    }
+  }
+
+  Future<void> signOut() async {
+    if (_googleReady) await GoogleSignIn.instance.signOut();
+    await _auth.signOut();
+  }
+}

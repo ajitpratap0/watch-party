@@ -37,11 +37,17 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: server/package-lock.json }
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Start Firebase Auth emulator
+        run: |
+          npx -y firebase-tools@latest emulators:start --only auth --project demo-watch-party > firebase.log 2>&1 &
+          for i in $(seq 1 60); do curl -s http://127.0.0.1:9099/ > /dev/null && break; sleep 2; done
       - name: Start local server
         working-directory: server
         run: |
           npm ci
-          echo "BETTER_AUTH_SECRET=ci-secret-ci-secret-ci-secret-000001" > .dev.vars
+          cp .dev.vars.example .dev.vars
           npx wrangler d1 migrations apply watch-party --local
           npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/health && break; sleep 1; done
@@ -49,4 +55,4 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
-          WP_API=http://127.0.0.1:8787 flutter test integration_server_test
+          WP_API=http://127.0.0.1:8787 WP_AUTH_EMULATOR=127.0.0.1:9099 flutter test integration_server_test

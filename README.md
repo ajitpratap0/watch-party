@@ -7,7 +7,8 @@ Flutter app on top of an all-Cloudflare backend. Architecture and roadmap:
 
 ```
 app/      Flutter app (Android + iOS)
-server/   Cloudflare Worker: party rooms (Durable Objects), accounts (Better Auth + D1)
+server/   Cloudflare Worker: party rooms (Durable Objects), users and parties (D1),
+          verifies Firebase Auth ID tokens
 ```
 
 ## How sync works
@@ -22,12 +23,19 @@ in `app/lib/sync/protocol.dart`.
 
 ## Run locally
 
+Sign-in is Firebase Auth (Google, and guest via anonymous auth). Locally,
+everything runs against the Firebase Auth emulator (Java 21+):
+
+```sh
+npx firebase-tools emulators:start --only auth --project demo-watch-party
+```
+
 Server (Node 22+):
 
 ```sh
 cd server
 npm install
-cp .dev.vars.example .dev.vars        # set BETTER_AUTH_SECRET
+cp .dev.vars.example .dev.vars        # points the Worker at the Auth emulator
 npm run db:migrate:local
 npm run dev                           # http://localhost:8787
 npm test                              # unit + Workers-runtime integration tests
@@ -38,34 +46,35 @@ App (Flutter stable):
 ```sh
 cd app
 flutter pub get
-flutter run --dart-define=API_BASE=http://10.0.2.2:8787   # Android emulator
+flutter run --dart-define=API_BASE=http://10.0.2.2:8787 \
+            --dart-define=AUTH_EMULATOR=10.0.2.2:9099          # Android emulator, local everything
 flutter test test                                           # unit tests
-WP_API=http://127.0.0.1:8787 flutter test integration_server_test   # against a running server
+WP_API=http://127.0.0.1:8787 WP_AUTH_EMULATOR=127.0.0.1:9099 \
+  flutter test integration_server_test                      # against a running server + emulator
 ```
 
-Sign-in is guest-only for now (a display name). Google and Apple sign-in are
-wired on the server (`POST /api/auth/sign-in/social` with an ID token) and need
-OAuth client IDs set as Worker secrets.
+The Worker verifies Firebase ID tokens itself (RS256 against Google's public
+keys, audience and issuer = the Firebase project), so it needs no secrets.
+Emulator tokens are accepted only when `FIREBASE_AUTH_EMULATOR_HOST` is set and
+the request is to localhost.
 
 ## Deploy (when ready)
 
 ```sh
 cd server
 npx wrangler d1 create watch-party          # put the id in wrangler.jsonc
-npx wrangler secret put BETTER_AUTH_SECRET
+# set FIREBASE_PROJECT_ID in wrangler.jsonc to watch-party-f3678
 npm run db:migrate:remote
 npm run deploy
 ```
 
-Set `ALLOW_GUESTS` to `"false"` in production once Google/Apple sign-in is live,
-if guests shouldn't be allowed.
-
 ## Phase 0 status
 
 - [x] Party server: rooms, host control, host handover/succession, chat with rate limits
-- [x] Accounts: Better Auth on Workers + D1, bearer tokens, guest sign-in
+- [x] Accounts: Firebase Auth (guest + Google) verified in the Worker; users and parties in D1
 - [x] Flutter: YouTube player kept in sync, clock sync, reconnects, chat
 - [ ] Real-device drift test (India + abroad), gate: drift under 0.25 s
 - [ ] Voice echo test on Android + iPhone
 - [ ] Cloudflare Realtime voice prototype (port of Cloudflare's video-room example)
-- [ ] Google / Apple sign-in in the app
+- [ ] Firebase project: enable Anonymous + Google providers, register Android/iOS apps, fill `firebase_options.dart`
+- [ ] Apple sign-in (needs an Apple developer account)

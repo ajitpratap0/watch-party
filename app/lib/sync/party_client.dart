@@ -9,6 +9,9 @@ import 'protocol.dart';
 
 enum ConnectionStatus { connecting, connected, reconnecting, closed }
 
+/// Builds the socket URL (with a fresh token) for each connection attempt.
+typedef UriBuilder = Future<Uri> Function();
+
 /// Opens a [WebSocketChannel]; swapped out in tests.
 typedef ChannelFactory = WebSocketChannel Function(Uri uri);
 
@@ -23,7 +26,7 @@ class PartyClient {
   }) : _connect = connect ?? WebSocketChannel.connect,
        _now = now ?? (() => DateTime.now().millisecondsSinceEpoch);
 
-  final Uri uri;
+  final UriBuilder uri;
   final ChannelFactory _connect;
   final int Function() _now;
   final Duration pingInterval;
@@ -79,7 +82,15 @@ class PartyClient {
           ? ConnectionStatus.connecting
           : ConnectionStatus.reconnecting,
     );
-    final channel = _connect(uri);
+    final Uri url;
+    try {
+      url = await uri();
+    } catch (_) {
+      _scheduleRetry();
+      return;
+    }
+    if (_closed) return;
+    final channel = _connect(url);
     _channel = channel;
     try {
       await channel.ready;
