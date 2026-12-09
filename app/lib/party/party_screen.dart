@@ -1,12 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../api/api_client.dart';
 import '../sync/party_client.dart';
+import '../sync/protocol.dart';
+import '../theme/syncroom.dart';
 import 'party_session.dart';
 import 'player_sync.dart';
 
+/// The live watch party room (SyncRoom "live watch party room" screen).
 class PartyScreen extends StatefulWidget {
   const PartyScreen({
     super.key,
@@ -73,24 +78,47 @@ class _PartyScreenState extends State<PartyScreen> {
     FocusScope.of(context).unfocus();
   }
 
+  void _sendChat() {
+    session.sendChat(_chatInput.text);
+    _chatInput.clear();
+  }
+
+  void _showInvite() => showModalBottomSheet<void>(
+    context: context,
+    builder: (_) => _InviteSheet(code: widget.code),
+  );
+
+  void _showRemote() => showModalBottomSheet<void>(
+    context: context,
+    builder: (_) => _RemoteSheet(session: session),
+  );
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
+        final scheme = Theme.of(context).colorScheme;
         return Scaffold(
           appBar: AppBar(
-            title: Text(widget.title),
+            leading: IconButton(
+              tooltip: 'Leave room',
+              icon: const Icon(Icons.expand_more),
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            titleSpacing: 0,
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(widget.title, overflow: TextOverflow.ellipsis),
+                _SyncStatus(session: session),
+              ],
+            ),
             actions: [
-              TextButton.icon(
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: widget.code));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Party code copied')),
-                  );
-                },
-                icon: const Icon(Icons.copy, size: 16),
-                label: Text(widget.code),
+              IconButton(
+                tooltip: 'Invite',
+                icon: const Icon(Icons.person_add),
+                onPressed: _showInvite,
               ),
             ],
           ),
@@ -98,61 +126,41 @@ class _PartyScreenState extends State<PartyScreen> {
             children: [
               if (session.status != ConnectionStatus.connected)
                 const LinearProgressIndicator(minHeight: 2),
-              YoutubePlayer(controller: player),
-              _MembersBar(session: session),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SyncRoom.pageMargin,
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(SyncRoom.radius2xl),
+                  child: YoutubePlayer(controller: player),
+                ),
+              ),
+              _CrewBar(session: session, onPassRemote: _showRemote),
               if (session.isHost)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _videoInput,
-                          decoration: const InputDecoration(
-                            hintText: 'Paste a YouTube link',
-                            isDense: true,
-                          ),
-                          onSubmitted: (_) => _loadVideo(),
-                        ),
-                      ),
-                      IconButton(
+                  padding: const EdgeInsets.fromLTRB(
+                    SyncRoom.pageMargin,
+                    0,
+                    SyncRoom.pageMargin,
+                    SyncRoom.gutterSm,
+                  ),
+                  child: TextField(
+                    controller: _videoInput,
+                    decoration: InputDecoration(
+                      hintText: 'Paste a YouTube link',
+                      isDense: true,
+                      prefixIcon: const Icon(Icons.link),
+                      suffixIcon: IconButton(
+                        tooltip: 'Play for everyone',
                         onPressed: _loadVideo,
-                        icon: const Icon(Icons.play_circle),
+                        icon: Icon(Icons.play_circle, color: scheme.primary),
                       ),
-                    ],
+                    ),
+                    onSubmitted: (_) => _loadVideo(),
                   ),
                 ),
               Expanded(child: _ChatList(session: session)),
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 4, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _chatInput,
-                          decoration: const InputDecoration(
-                            hintText: 'Say something',
-                            isDense: true,
-                          ),
-                          onSubmitted: (t) {
-                            session.sendChat(t);
-                            _chatInput.clear();
-                          },
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.send),
-                        onPressed: () {
-                          session.sendChat(_chatInput.text);
-                          _chatInput.clear();
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              _ChatDock(controller: _chatInput, onSend: _sendChat),
             ],
           ),
         );
@@ -161,31 +169,154 @@ class _PartyScreenState extends State<PartyScreen> {
   }
 }
 
-class _MembersBar extends StatelessWidget {
-  const _MembersBar({required this.session});
+/// "YouTube • Synced • 00:42:18", ticking once a second.
+class _SyncStatus extends StatefulWidget {
+  const _SyncStatus({required this.session});
   final PartySession session;
 
   @override
+  State<_SyncStatus> createState() => _SyncStatusState();
+}
+
+class _SyncStatusState extends State<_SyncStatus> {
+  late final Timer _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 48,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+    final scheme = Theme.of(context).colorScheme;
+    final s = widget.session;
+    final connected = s.status == ConnectionStatus.connected;
+    final String label;
+    if (!connected) {
+      label = 'Connecting…';
+    } else if (s.state.mediaId == null) {
+      label = 'Waiting for the host to pick a video';
+    } else {
+      final at = formatClock(s.state.expectedPosition(s.serverNow()));
+      label = 'YouTube • ${s.state.playing ? 'Synced' : 'Paused'} • $at';
+    }
+    return Row(
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: connected ? scheme.secondary : scheme.outline,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: SyncRoom.monoSmall(scheme.onSurfaceVariant),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Crew avatars with the remote holder marked, plus "Pass remote" for the host.
+class _CrewBar extends StatelessWidget {
+  const _CrewBar({required this.session, required this.onPassRemote});
+  final PartySession session;
+  final VoidCallback onPassRemote;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: SyncRoom.pageMargin,
+        vertical: SyncRoom.gutterMd,
+      ),
+      child: Row(
         children: [
-          for (final m in session.members)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-              child: Chip(
-                avatar: m.id == session.hostId
-                    ? const Icon(Icons.star, size: 16)
-                    : null,
-                label: Text(
-                  m.id == session.me?.id ? '${m.name} (you)' : m.name,
-                ),
+          Expanded(
+            child: SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final m in session.members)
+                    Padding(
+                      padding: const EdgeInsets.only(right: SyncRoom.gutterSm),
+                      child: Tooltip(
+                        message: m.id == session.me?.id
+                            ? '${m.name} (you)'
+                            : m.name,
+                        child: _Avatar(
+                          member: m,
+                          holdsRemote: m.id == session.hostId,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
+          ),
+          Text(
+            '${session.members.length} watching',
+            style: SyncRoom.monoSmall(scheme.onSurfaceVariant),
+          ),
+          if (session.isHost && session.members.length > 1) ...[
+            const SizedBox(width: SyncRoom.gutterSm),
+            FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+              ),
+              onPressed: onPassRemote,
+              icon: const Icon(Icons.settings_remote, size: 18),
+              label: const Text('Pass remote'),
+            ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _Avatar extends StatelessWidget {
+  const _Avatar({required this.member, this.holdsRemote = false});
+  final Member member;
+  final bool holdsRemote;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final name = member.name.trim();
+    return Container(
+      width: 40,
+      height: 40,
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: holdsRemote ? scheme.secondary : Colors.transparent,
+          width: 2,
+        ),
+      ),
+      child: CircleAvatar(
+        backgroundColor: scheme.surfaceContainerHigh,
+        child: Text(
+          name.isEmpty ? '?' : name.substring(0, 1).toUpperCase(),
+          style: Theme.of(context).textTheme.labelLarge,
+        ),
       ),
     );
   }
@@ -197,28 +328,241 @@ class _ChatList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final items = session.chat.reversed.toList();
     return ListView.builder(
       reverse: true,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      padding: const EdgeInsets.symmetric(horizontal: SyncRoom.pageMargin),
       itemCount: items.length,
       itemBuilder: (context, i) {
         final m = items[i];
+        final time = TimeOfDay.fromDateTime(
+          DateTime.fromMillisecondsSinceEpoch(m.at),
+        ).format(context);
+        final mine = m.from.id == session.me?.id;
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: '${m.from.name}  ',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _Avatar(member: m.from, holdsRemote: m.from.id == session.hostId),
+              const SizedBox(width: SyncRoom.gutterMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          mine ? 'You' : m.from.name,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: mine ? scheme.secondary : scheme.primary,
+                          ),
+                        ),
+                        const SizedBox(width: SyncRoom.gutterSm),
+                        Text(time, style: SyncRoom.monoSmall(scheme.outline)),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(m.text, style: theme.textTheme.bodyMedium),
+                  ],
                 ),
-                TextSpan(text: m.text),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },
+    );
+  }
+}
+
+/// Floating chat input pill at the bottom of the room.
+class _ChatDock extends StatelessWidget {
+  const _ChatDock({required this.controller, required this.onSend});
+  final TextEditingController controller;
+  final VoidCallback onSend;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    const pill = BorderRadius.all(Radius.circular(999));
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          SyncRoom.pageMargin,
+          SyncRoom.gutterSm,
+          SyncRoom.pageMargin,
+          SyncRoom.gutterMd,
+        ),
+        child: TextField(
+          controller: controller,
+          textInputAction: TextInputAction.send,
+          decoration: InputDecoration(
+            hintText: 'Say something',
+            fillColor: scheme.surfaceContainerHigh,
+            border: const OutlineInputBorder(
+              borderRadius: pill,
+              borderSide: BorderSide.none,
+            ),
+            enabledBorder: const OutlineInputBorder(
+              borderRadius: pill,
+              borderSide: BorderSide.none,
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: pill,
+              borderSide: BorderSide(color: scheme.primary),
+            ),
+            suffixIcon: Padding(
+              padding: const EdgeInsets.all(4),
+              child: IconButton.filled(
+                tooltip: 'Send',
+                onPressed: onSend,
+                icon: const Icon(Icons.send, size: 18),
+              ),
+            ),
+          ),
+          onSubmitted: (_) => onSend(),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Invite to watch party": the room code to read out or copy.
+class _InviteSheet extends StatelessWidget {
+  const _InviteSheet({required this.code});
+  final String code;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          SyncRoom.gutterXl,
+          0,
+          SyncRoom.gutterXl,
+          SyncRoom.gutterXl,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Invite to watch party', style: theme.textTheme.titleLarge),
+            const SizedBox(height: SyncRoom.gutterSm),
+            Text(
+              'Friends enter this code on their home screen to join.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: SyncRoom.gutterXl),
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: SyncRoom.gutterLg),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
+              ),
+              child: Text(
+                code,
+                textAlign: TextAlign.center,
+                style: SyncRoom.monoSmall(
+                  scheme.onSurface,
+                ).copyWith(fontSize: 28, height: 1.2, letterSpacing: 6),
+              ),
+            ),
+            const SizedBox(height: SyncRoom.gutterLg),
+            FilledButton.icon(
+              icon: const Icon(Icons.content_copy),
+              label: const Text('Copy room code'),
+              onPressed: () {
+                final messenger = ScaffoldMessenger.of(context);
+                Clipboard.setData(ClipboardData(text: code));
+                Navigator.of(context).pop();
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('Room code copied')),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Pass playback remote": the host picks who controls play, pause and scrub.
+class _RemoteSheet extends StatelessWidget {
+  const _RemoteSheet({required this.session});
+  final PartySession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: SyncRoom.gutterXl,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Pass playback remote', style: theme.textTheme.titleLarge),
+                  const SizedBox(height: SyncRoom.gutterSm),
+                  Text(
+                    'Choose who controls play, pause and scrub.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: SyncRoom.gutterMd),
+            for (final m in session.members)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: SyncRoom.gutterXl,
+                ),
+                leading: _Avatar(
+                  member: m,
+                  holdsRemote: m.id == session.hostId,
+                ),
+                title: Text(m.id == session.me?.id ? '${m.name} (you)' : m.name),
+                subtitle: m.id == session.hostId
+                    ? const Text('Currently holding remote')
+                    : null,
+                trailing: m.id == session.hostId
+                    ? Text(
+                        'ACTIVE',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.secondary,
+                        ),
+                      )
+                    : FilledButton.tonal(
+                        onPressed: session.isHost
+                            ? () {
+                                session.handOver(m.id);
+                                Navigator.of(context).pop();
+                              }
+                            : null,
+                        child: const Text('Pass'),
+                      ),
+              ),
+            const SizedBox(height: SyncRoom.gutterMd),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -80,7 +80,13 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: dart format --output=none --set-exit-if-changed lib test integration_server_test
+      - name: Check formatting (prints the fix when it fails)
+        run: |
+          if ! dart format --output=none --set-exit-if-changed lib test integration_server_test; then
+            dart format lib test integration_server_test > /dev/null
+            git --no-pager diff
+            exit 1
+          fi
       - run: flutter analyze --fatal-infos
       - run: flutter test test --coverage
       - uses: actions/upload-artifact@v7
