@@ -140,9 +140,7 @@ class _PartyScreenState extends State<PartyScreen> {
                     height: playerHeight,
                     child: Center(
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(
-                          SyncRoom.radius2xl,
-                        ),
+                        borderRadius: BorderRadius.circular(SyncRoom.radius2xl),
                         child: YoutubePlayer(controller: player),
                       ),
                     ),
