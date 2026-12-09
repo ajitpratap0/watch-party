@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   applyControl,
   applyHeartbeat,
+  catchUp,
   expectedPosition,
+  HOST_GRACE_MS,
   initialState,
+  nextHost,
   parseClientMessage,
   pickHost,
   takeToken,
@@ -69,12 +72,50 @@ describe("applyHeartbeat", () => {
   it("does nothing before media is loaded", () => {
     expect(applyHeartbeat(initialState(T0), { pos: 5, playing: true }, T0)).toBeNull();
   });
+
+  it("credits the time a heartbeat spent on the network", () => {
+    // Host read 7s at T0+9.7s; it arrives at T0+10s, when the host is at 7.3s.
+    const fixed = applyHeartbeat(playing, { pos: 7, playing: true, at: T0 + 9_700 }, T0 + 10_000)!;
+    expect(fixed.position).toBeCloseTo(7.3);
+    // In step once the delay is counted: no correction.
+    expect(applyHeartbeat(playing, { pos: 9.7, playing: true, at: T0 + 9_700 }, T0 + 10_000)).toBeNull();
+  });
+});
+
+describe("network delay on host controls", () => {
+  const loaded = applyControl(initialState(T0), { op: "load", mediaId: "x" }, T0);
+
+  it("play lands where the host is when it arrives", () => {
+    const s = applyControl(loaded, { op: "play", pos: 20, at: T0 + 1000 }, T0 + 1250);
+    expect(s.position).toBeCloseTo(20.25);
+    expect(s.refTime).toBe(T0 + 1250);
+  });
+
+  it("pause keeps the reported position", () => {
+    const playing = applyControl(loaded, { op: "play" }, T0);
+    expect(applyControl(playing, { op: "pause", pos: 30, at: T0 }, T0 + 400).position).toBe(30);
+  });
+
+  it("seek adds the delay only while playing", () => {
+    const playing = applyControl(loaded, { op: "play" }, T0);
+    expect(applyControl(playing, { op: "seek", pos: 50, at: T0 + 100 }, T0 + 300).position).toBeCloseTo(50.2);
+    expect(applyControl(loaded, { op: "seek", pos: 50, at: T0 + 100 }, T0 + 300).position).toBe(50);
+  });
+
+  it("caps the credited delay and ignores clocks from the future", () => {
+    expect(catchUp(10, T0 - 60_000, T0, true, 1)).toBeCloseTo(15);
+    expect(catchUp(10, T0 + 5_000, T0, true, 1)).toBe(10);
+    expect(catchUp(10, undefined, T0, true, 1)).toBe(10);
+    expect(catchUp(10, T0 - 1000, T0, true, 2)).toBeCloseTo(12);
+  });
 });
 
 describe("parseClientMessage", () => {
   it("accepts valid messages", () => {
     expect(parseClientMessage('{"t":"ping","c":5}')).toEqual({ t: "ping", c: 5 });
     expect(parseClientMessage('{"t":"ctl","op":"load","mediaId":"dQw4w9WgXcQ"}')).toEqual({ t: "ctl", op: "load", mediaId: "dQw4w9WgXcQ" });
+    expect(parseClientMessage('{"t":"ctl","op":"play","pos":4,"at":9}')).toEqual({ t: "ctl", op: "play", pos: 4, at: 9 });
+    expect(parseClientMessage('{"t":"hb","pos":4,"playing":true,"at":9}')).toEqual({ t: "hb", pos: 4, playing: true, at: 9 });
   });
 
   it("rejects malformed or hostile input", () => {
@@ -85,6 +126,8 @@ describe("parseClientMessage", () => {
       '{"t":"ctl","op":"load","mediaId":"<script>"}',
       '{"t":"ctl","op":"play","pos":"10"}',
       '{"t":"chat","text":5}',
+      '{"t":"ctl","op":"seek","pos":3,"at":"soon"}',
+      '{"t":"hb","pos":3,"playing":true,"at":null}',
       '{"t":"nope"}',
     ]) {
       expect(parseClientMessage(bad)).toBeNull();
@@ -111,5 +154,29 @@ describe("pickHost", () => {
     expect(pickHost("z", ["c", "a"], "a")).toBe("a");
     expect(pickHost("z", ["c", "d"], "a")).toBe("c");
     expect(pickHost(null, [], "a")).toBeNull();
+  });
+});
+
+describe("nextHost", () => {
+  it("keeps a host who drops off for the grace period", () => {
+    const away = nextHost("a", null, ["b"], "a", T0);
+    expect(away).toEqual({ host: "a", awaySince: T0 });
+    expect(nextHost("a", T0, ["b"], "a", T0 + HOST_GRACE_MS - 1)).toEqual({ host: "a", awaySince: T0 });
+  });
+
+  it("hands over once the grace period is over", () => {
+    expect(nextHost("a", T0, ["b"], "a", T0 + HOST_GRACE_MS)).toEqual({ host: "b", awaySince: null });
+  });
+
+  it("clears the away mark when the host comes back", () => {
+    expect(nextHost("a", T0, ["b", "a"], "a", T0 + 5000)).toEqual({ host: "a", awaySince: null });
+  });
+
+  it("hands over at once when the grace period is 0", () => {
+    expect(nextHost("a", null, ["b"], "a", T0, 0)).toEqual({ host: "b", awaySince: null });
+  });
+
+  it("picks someone straight away when there is no host yet", () => {
+    expect(nextHost(null, null, ["c", "d"], "a", T0)).toEqual({ host: "c", awaySince: null });
   });
 });

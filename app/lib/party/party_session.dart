@@ -41,6 +41,13 @@ class PartySession extends ChangeNotifier {
   bool get isHost => me != null && me!.id == hostId;
   int serverNow() => client.serverNow();
 
+  /// True once a ping/pong has measured this device's clock offset. Until
+  /// then [serverNow] is just the local clock and positions can't be trusted.
+  bool get clockReady => client.clock.hasEstimate;
+
+  /// Server time to stamp on a host report, when the clock is known.
+  int? get _at => clockReady ? serverNow() : null;
+
   void _onMessage(ServerMessage m) {
     switch (m) {
       case Welcome():
@@ -74,11 +81,11 @@ class PartySession extends ChangeNotifier {
 
   // --- host controls -------------------------------------------------------
   void load(String mediaId) => client.send(Outgoing.load(mediaId));
-  void play(double pos) => client.send(Outgoing.play(pos));
-  void pause(double pos) => client.send(Outgoing.pause(pos));
-  void seek(double pos) => client.send(Outgoing.seek(pos));
+  void play(double pos) => client.send(Outgoing.play(pos, _at));
+  void pause(double pos) => client.send(Outgoing.pause(pos, _at));
+  void seek(double pos) => client.send(Outgoing.seek(pos, _at));
   void heartbeat(double pos, bool playing) =>
-      client.send(Outgoing.heartbeat(pos, playing));
+      client.send(Outgoing.heartbeat(pos, playing, _at));
   void handOver(String userId) => client.send(Outgoing.handOver(userId));
 
   void sendChat(String text) {

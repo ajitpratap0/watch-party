@@ -18,8 +18,12 @@ Each party is one Durable Object holding a single timestamped playback state
 server clock with NTP-style pings over the party WebSocket, compute where
 playback *should* be, and seek when they drift by more than 0.25 s. The host
 controls playback; the host's player also sends a heartbeat so the room follows
-the host through buffering and ads. Protocol: `server/src/protocol.ts`, mirrored
-in `app/lib/sync/protocol.dart`.
+the host through buffering and ads. Host reports carry the server time they were
+read at, so the room adds the network delay instead of falling behind the host.
+Clients make no corrections until their first ping has measured the clock.
+A host who disconnects keeps the role for 20 s, so a phone that briefly drops
+off gets it back; after that it passes to the creator, else the earliest joiner.
+Protocol: `server/src/protocol.ts`, mirrored in `app/lib/sync/protocol.dart`.
 
 ## Run locally
 

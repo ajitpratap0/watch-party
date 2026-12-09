@@ -54,7 +54,9 @@ class PlayerSync {
   }
 
   Future<void> _onTick() async {
-    if (session.state.mediaId == null) return;
+    // Until the clock is synced, the room position is a guess: comparing
+    // against it would make guests jump and the host report a false seek.
+    if (session.state.mediaId == null || !session.clockReady) return;
     if (session.isHost && !_suppressed && !_localBuffering) {
       final local = await player.currentTime;
       // Host scrubbed the timeline: tell the room.
@@ -72,7 +74,8 @@ class PlayerSync {
   }
 
   Future<void> _correct() async {
-    if (_busy) return;
+    // The 1 s tick retries once the first pong has set the clock.
+    if (_busy || !session.clockReady) return;
     _busy = true;
     try {
       final s = session.state;

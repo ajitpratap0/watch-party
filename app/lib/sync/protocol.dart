@@ -167,25 +167,31 @@ class ServerError extends ServerMessage {
 }
 
 /// Client → server messages, as JSON maps.
+/// Host reports ([Outgoing.play], [Outgoing.pause], [Outgoing.seek],
+/// [Outgoing.heartbeat]) can carry `at`: the server-clock time (ms) when `pos`
+/// was read. The server adds the time the message spent on the network.
 abstract final class Outgoing {
   static Map<String, Object?> ping(int clientNowMs) => {
     't': 'ping',
     'c': clientNowMs,
   };
-  static Map<String, Object?> play([double? pos]) => {
+  static Map<String, Object?> play([double? pos, int? at]) => {
     't': 'ctl',
     'op': 'play',
     'pos': ?pos,
+    'at': ?at,
   };
-  static Map<String, Object?> pause([double? pos]) => {
+  static Map<String, Object?> pause([double? pos, int? at]) => {
     't': 'ctl',
     'op': 'pause',
     'pos': ?pos,
+    'at': ?at,
   };
-  static Map<String, Object?> seek(double pos) => {
+  static Map<String, Object?> seek(double pos, [int? at]) => {
     't': 'ctl',
     'op': 'seek',
     'pos': pos,
+    'at': ?at,
   };
   static Map<String, Object?> load(String mediaId) => {
     't': 'ctl',
@@ -197,10 +203,11 @@ abstract final class Outgoing {
     'op': 'rate',
     'rate': rate,
   };
-  static Map<String, Object?> heartbeat(double pos, bool playing) => {
+  static Map<String, Object?> heartbeat(double pos, bool live, [int? at]) => {
     't': 'hb',
     'pos': pos,
-    'playing': playing,
+    'playing': live,
+    'at': ?at,
   };
   static Map<String, Object?> chat(String text) => {'t': 'chat', 'text': text};
   static Map<String, Object?> handOver(String userId) => {

@@ -2,11 +2,12 @@ import { Server, type Connection, type ConnectionContext, type WSMessage } from 
 import {
   PROTOCOL_VERSION,
   MAX_CHAT_LENGTH,
+  HOST_GRACE_MS,
   applyControl,
   applyHeartbeat,
   initialState,
+  nextHost,
   parseClientMessage,
-  pickHost,
   takeToken,
   type Bucket,
   type Member,
@@ -39,17 +40,26 @@ export class PartyRoom extends Server<Env> {
 
   private state!: PlaybackState;
   private host: string | null = null;
+  /** When the host was first seen absent; null while the host is present. */
+  private hostAwaySince: number | null = null;
   private meta: RoomMeta | null = null;
 
   async onStart() {
-    const [state, host, meta] = await Promise.all([
+    const [state, host, hostAwaySince, meta] = await Promise.all([
       this.ctx.storage.get<PlaybackState>("state"),
       this.ctx.storage.get<string>("host"),
+      this.ctx.storage.get<number>("hostAwaySince"),
       this.ctx.storage.get<RoomMeta>("meta"),
     ]);
     this.state = state ?? initialState(Date.now());
     this.host = host ?? null;
+    this.hostAwaySince = hostAwaySince ?? null;
     this.meta = meta ?? null;
+  }
+
+  /** Fires when a disconnected host's grace period runs out. */
+  async onAlarm() {
+    if (this.refreshHost()) this.broadcastMembers();
   }
 
   /** Called by the Worker (RPC) right after the party row is created in D1. */
@@ -131,7 +141,8 @@ export class PartyRoom extends Server<Env> {
         if (!this.isHost(me.user.id)) return this.send(conn, { t: "err", code: "not_host", msg: "only the host can hand over" });
         if (!this.presentUserIds().includes(msg.to)) return;
         this.host = msg.to;
-        await this.ctx.storage.put("host", this.host);
+        this.hostAwaySince = null;
+        await this.ctx.storage.put({ host: this.host, hostAwaySince: null });
         this.broadcastMembers();
         return;
       }
@@ -168,13 +179,32 @@ export class PartyRoom extends Server<Env> {
     return order.map((id) => seen.get(id)!);
   }
 
-  /** Keep the host while present; else the creator if present; else the earliest joiner. */
-  private refreshHost(excludeConn?: string) {
-    const next = pickHost(this.host, this.presentUserIds(excludeConn), this.meta?.hostUserId);
-    if (next !== this.host) {
-      this.host = next;
-      void this.ctx.storage.put("host", next);
+  private get hostGraceMs(): number {
+    const raw = this.env.HOST_GRACE_MS;
+    const v = raw === undefined || raw === "" ? NaN : Number(raw);
+    return Number.isFinite(v) && v >= 0 ? v : HOST_GRACE_MS;
+  }
+
+  /**
+   * Keep the host while present, and for a grace period after they drop off;
+   * then the creator if present; else the earliest joiner.
+   * Returns true when the host changed.
+   */
+  private refreshHost(excludeConn?: string): boolean {
+    const now = Date.now();
+    const grace = this.hostGraceMs;
+    const next = nextHost(this.host, this.hostAwaySince, this.presentUserIds(excludeConn), this.meta?.hostUserId, now, grace);
+    const changed = next.host !== this.host;
+    if (next.awaySince !== null && this.hostAwaySince === null) {
+      // The host just dropped off: re-check once the grace period is over.
+      void this.ctx.storage.setAlarm(next.awaySince + grace);
     }
+    if (changed || next.awaySince !== this.hostAwaySince) {
+      this.host = next.host;
+      this.hostAwaySince = next.awaySince;
+      void this.ctx.storage.put({ host: next.host, hostAwaySince: next.awaySince });
+    }
+    return changed;
   }
 
   private send(conn: Connection, msg: ServerMessage) {

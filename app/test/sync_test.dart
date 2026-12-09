@@ -86,6 +86,23 @@ void main() {
     test('outgoing play omits a null position', () {
       expect(Outgoing.play(), {'t': 'ctl', 'op': 'play'});
       expect(Outgoing.play(4.5), {'t': 'ctl', 'op': 'play', 'pos': 4.5});
+      expect(Outgoing.play(4.5, 1000), {
+        't': 'ctl',
+        'op': 'play',
+        'pos': 4.5,
+        'at': 1000,
+      });
+      expect(Outgoing.seek(2, 7), {
+        't': 'ctl',
+        'op': 'seek',
+        'pos': 2,
+        'at': 7,
+      });
+      expect(Outgoing.heartbeat(3, true), {
+        't': 'hb',
+        'pos': 3,
+        'playing': true,
+      });
     });
   });
 
