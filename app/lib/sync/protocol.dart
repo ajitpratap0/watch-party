@@ -239,6 +239,7 @@ abstract final class Outgoing {
     'at': ?at,
   };
   static Map<String, Object?> chat(String text) => {'t': 'chat', 'text': text};
+
   /// Announce where this member's mic is published; nulls mean "left voice".
   static Map<String, Object?> voice(String? session, String? track) => {
     't': 'voice',

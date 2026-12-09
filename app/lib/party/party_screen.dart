@@ -55,12 +55,9 @@ class _PartyScreenState extends State<PartyScreen> {
     );
     sync = PlayerSync(session, player);
     voice = VoiceService(api: widget.api, session: session);
-    widget.api
-        .voiceEnabled()
-        .catchError((Object _) => false)
-        .then((on) {
-          if (mounted) setState(() => _voiceAvailable = on);
-        });
+    widget.api.voiceEnabled().catchError((Object _) => false).then((on) {
+      if (mounted) setState(() => _voiceAvailable = on);
+    });
   }
 
   @override
