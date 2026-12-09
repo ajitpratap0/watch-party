@@ -1,0 +1,208 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One run per branch: a new push cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.50.2
+  NODE_VERSION: 22
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      ios: ${{ steps.filter.outputs.ios }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            ios:
+              - 'app/ios/**'
+              - 'app/pubspec.*'
+              - 'app/lib/firebase_options.dart'
+              - '.github/workflows/ci.yml'
+
+  workflows:
+    name: Lint workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: actionlint
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
+          ./actionlint -color
+
+  server:
+    name: Server (typecheck, test, bundle)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: server } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Bundle the Worker (no deploy)
+        run: npx wrangler deploy --dry-run --outdir dist
+
+  app:
+    name: App (format, analyze, test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed lib test integration_server_test
+      - run: flutter analyze --fatal-infos
+      - run: flutter test test --coverage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-coverage
+          path: app/coverage/lcov.info
+          retention-days: 7
+
+  e2e:
+    name: End-to-end (app client vs local server)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [server, app]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Cache Firebase emulators
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-v1
+      - name: Start Firebase Auth emulator
+        run: |
+          npx -y firebase-tools@latest emulators:start --only auth --project demo-watch-party > firebase.log 2>&1 &
+          for _ in $(seq 1 60); do curl -s http://127.0.0.1:9099/ > /dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:9099/ > /dev/null
+      - name: Start local server
+        working-directory: server
+        run: |
+          npm ci
+          cp .dev.vars.example .dev.vars
+          npx wrangler d1 migrations apply watch-party --local
+          npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
+          for _ in $(seq 1 60); do curl -sf http://127.0.0.1:8787/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:8787/health
+      - name: Dart client against the server
+        working-directory: app
+        run: |
+          flutter pub get
+          WP_API=http://127.0.0.1:8787 WP_AUTH_EMULATOR=127.0.0.1:9099 flutter test integration_server_test
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-logs
+          path: |
+            firebase.log
+            server/wrangler.log
+          retention-days: 7
+
+  android:
+    name: Android build (debug APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [app]
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17, cache: gradle }
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: watch-party-debug-apk
+          path: app/build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 14
+
+  # macOS minutes cost 10x on private repos, so iOS builds only run when iOS
+  # inputs change, on main, or on demand.
+  ios:
+    name: iOS build (no codesign)
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    needs: [app, changes]
+    if: needs.changes.outputs.ios == 'true' || github.event_name != 'pull_request'
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      # firebase-ios-sdk 13 needs Swift tools 6.2, i.e. Xcode 26+.
+      - uses: maxim-lobanov/setup-xcode@v1
+        with: { xcode-version: latest-stable }
+      - run: xcodebuild -version
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - uses: actions/cache@v4
+        with:
+          path: app/ios/Pods
+          key: pods-${{ runner.os }}-${{ hashFiles('app/pubspec.lock') }}
+      - run: flutter pub get
+      - run: flutter build ios --debug --no-codesign
+
+  # The one check branch protection requires; an iOS build skipped on purpose
+  # counts as a pass, anything failed or cancelled does not.
+  ci-ok:
+    name: CI passed
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [changes, workflows, server, app, e2e, android, ios]
+    steps:
+      - name: Check every job passed or was skipped on purpose
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' > /dev/null

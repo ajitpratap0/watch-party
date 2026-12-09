@@ -1,0 +1,93 @@
+# Watch Party
+
+Watch YouTube together, in sync, each on your own phone, with chat (voice next).
+
+Flutter app on top of an all-Cloudflare backend. Architecture and roadmap:
+[plan doc](https://claude.ai/artifact/AXadDXuqghyPMQy1xKFjV3).
+
+```
+app/      Flutter app (Android + iOS)
+server/   Cloudflare Worker: party rooms (Durable Objects), users and parties (D1),
+          verifies Firebase Auth ID tokens
+```
+
+## How sync works
+
+Each party is one Durable Object holding a single timestamped playback state
+`{mediaId, playing, position, refTime, rate, version}`. Clients estimate the
+server clock with NTP-style pings over the party WebSocket, compute where
+playback *should* be, and seek when they drift by more than 0.25 s. The host
+controls playback; the host's player also sends a heartbeat so the room follows
+the host through buffering and ads. Protocol: `server/src/protocol.ts`, mirrored
+in `app/lib/sync/protocol.dart`.
+
+## Run locally
+
+Sign-in is Firebase Auth (Google, and guest via anonymous auth). Locally,
+everything runs against the Firebase Auth emulator (Java 21+):
+
+```sh
+npx firebase-tools emulators:start --only auth --project demo-watch-party
+```
+
+Server (Node 22+):
+
+```sh
+cd server
+npm install
+cp .dev.vars.example .dev.vars        # points the Worker at the Auth emulator
+npm run db:migrate:local
+npm run dev                           # http://localhost:8787
+npm test                              # unit + Workers-runtime integration tests
+```
+
+App (Flutter stable):
+
+```sh
+cd app
+flutter pub get
+flutter run --dart-define=API_BASE=http://10.0.2.2:8787 \
+            --dart-define=AUTH_EMULATOR=10.0.2.2:9099          # Android emulator, local everything
+flutter test test                                           # unit tests
+WP_API=http://127.0.0.1:8787 WP_AUTH_EMULATOR=127.0.0.1:9099 \
+  flutter test integration_server_test                      # against a running server + emulator
+```
+
+The Worker verifies Firebase ID tokens itself (RS256 against Google's public
+keys, audience and issuer = the Firebase project), so it needs no secrets.
+Emulator tokens are accepted only when `FIREBASE_AUTH_EMULATOR_HOST` is set and
+the request is to localhost.
+
+## Deploy (when ready)
+
+```sh
+cd server
+npx wrangler d1 create watch-party          # put the id in wrangler.jsonc
+# set FIREBASE_PROJECT_ID in wrangler.jsonc to watch-party-f3678
+npm run db:migrate:remote
+npm run deploy
+```
+
+
+### Firebase app keys
+
+The API keys in `app/lib/firebase_options.dart` are Firebase's public app
+identifiers: they ship inside every build, so they are not secrets. They are
+locked down in Google Cloud instead: the iOS key only works for bundle
+`app.watchparty.watchParty`, the browser key only for the project's Firebase
+domains, and each key only for Firebase APIs. The Android key gets restricted
+to `app.watchparty.watch_party` plus its SHA-1 once a signing key exists.
+App Check (Play Integrity / App Attest) is the next layer, before launch.
+Real secrets (Cloudflare tokens, service accounts) never go in the repo.
+
+## Phase 0 status
+
+- [x] Party server: rooms, host control, host handover/succession, chat with rate limits
+- [x] Accounts: Firebase Auth (guest + Google) verified in the Worker; users and parties in D1
+- [x] Flutter: YouTube player kept in sync, clock sync, reconnects, chat
+- [ ] Real-device drift test (India + abroad), gate: drift under 0.25 s
+- [ ] Voice echo test on Android + iPhone
+- [ ] Cloudflare Realtime voice prototype (port of Cloudflare's video-room example)
+- [x] Firebase project `watch-party-f3678`: Anonymous + Google sign-in on, Android/iOS apps registered, `firebase_options.dart` filled
+- [ ] Add the debug/release SHA-1 fingerprints to the Android app in the Firebase console (needed for Google sign-in on Android)
+- [ ] Apple sign-in (needs an Apple developer account)

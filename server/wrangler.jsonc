@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "watch-party",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [{ "name": "PartyRoom", "class_name": "PartyRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PartyRoom"] }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "watch-party",
+      "database_id": "REPLACE_WITH_D1_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": { "FIREBASE_PROJECT_ID": "watch-party-f3678" },
+  "observability": { "enabled": true }
+  // No secrets needed: Firebase ID tokens are verified with Google's public keys.
+  // Local dev / CI only: FIREBASE_AUTH_EMULATOR_HOST in .dev.vars accepts emulator tokens on localhost.
+}
