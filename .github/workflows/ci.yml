@@ -169,7 +169,7 @@ jobs:
   # inputs change, on main, or on demand.
   ios:
     name: iOS build (no codesign)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 40
     needs: [app, changes]
     if: needs.changes.outputs.ios == 'true' || github.event_name != 'pull_request'
