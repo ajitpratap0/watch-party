@@ -204,7 +204,7 @@ describe("voice (prototype)", () => {
   let alice: string;
   let bob: string;
   let party: string;
-  const calls: Array<{ url: string; method: string; body: unknown }> = [];
+  const calls: Array<{ url: string; method: string; auth: string | null; body: unknown }> = [];
 
   beforeEach(async () => {
     alice = emulatorToken("alice", { name: "Alice", firebase: { sign_in_provider: "google.com" } });
@@ -217,7 +217,7 @@ describe("voice (prototype)", () => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (!url.startsWith("https://rtc.live.cloudflare.com/")) return realFetch(input, init);
       const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-      calls.push({ url, method: init?.method ?? "GET", body });
+      calls.push({ url, method: init?.method ?? "GET", auth: new Headers(init?.headers).get("authorization"), body });
       if (url.endsWith("/sessions/new")) return Response.json({ sessionId: `sess${calls.length}` });
       return Response.json({ sessionDescription: { type: "answer", sdp: "v=0" }, tracks: [] });
     });
@@ -244,6 +244,7 @@ describe("voice (prototype)", () => {
     expect(calls.at(-1)).toMatchObject({
       url: `https://rtc.live.cloudflare.com/v1/apps/test-app/sessions/${sessionId}/tracks/new`,
       method: "POST",
+      auth: "Bearer test-secret",
       body: { tracks: [{ location: "local", trackName: "mic-alice" }] },
     });
   });
@@ -258,11 +259,13 @@ describe("voice (prototype)", () => {
       body: JSON.stringify(pull),
     });
     expect(asBob.status).toBe(404);
-    const bad = await api(`/api/parties/${party}/voice/sessions/${sessionId}/tracks`, alice, {
-      method: "POST",
-      body: JSON.stringify({ tracks: [{ location: "remote", trackName: "mic-x" }] }),
-    });
-    expect(bad.status).toBe(400);
+    for (const tracks of [[{ location: "remote", trackName: "mic-x" }], [null]]) {
+      const bad = await api(`/api/parties/${party}/voice/sessions/${sessionId}/tracks`, alice, {
+        method: "POST",
+        body: JSON.stringify({ tracks }),
+      });
+      expect(bad.status).toBe(400);
+    }
     const offer = await api(`/api/parties/${party}/voice/sessions/${sessionId}/renegotiate`, alice, {
       method: "PUT",
       body: JSON.stringify({ sessionDescription: { type: "offer", sdp: "v=0" } }),
@@ -270,15 +273,55 @@ describe("voice (prototype)", () => {
     expect(offer.status).toBe(400);
   });
 
-  it("shares who is in voice with the room", async () => {
+  const openSession = async (token: string) =>
+    (await (await api(`/api/parties/${party}/voice/sessions`, token, { method: "POST" })).json<{ sessionId: string }>())
+      .sessionId;
+
+  it("shares who is in voice, and only accepts a member's own session", async () => {
     const a = await join(party, alice);
     await a.next("welcome");
     const b = await join(party, bob);
     await b.next("welcome");
-    a.send({ t: "voice", session: "sessA", track: "mic-alice" });
-    expect((await b.next("voice")).peers).toEqual([{ userId: "alice", session: "sessA", track: "mic-alice" }]);
+    expect((await b.next("voice")).peers).toEqual([]);
+    const sid = await openSession(alice);
+
+    // Someone else's session, a made-up one, or another member's track name: rejected.
+    b.send({ t: "voice", session: sid, track: "mic-bob" });
+    expect((await b.next("err")).code).toBe("voice_rejected");
+    a.send({ t: "voice", session: "madeup", track: "mic-alice" });
+    expect((await a.next("err")).code).toBe("voice_rejected");
+    a.send({ t: "voice", session: sid, track: "mic-bob" });
+    expect((await a.next("err")).code).toBe("voice_rejected");
+
+    a.send({ t: "voice", session: sid, track: "mic-alice" });
+    expect((await b.next("voice")).peers).toEqual([{ userId: "alice", session: sid, track: "mic-alice" }]);
     a.send({ t: "voice", session: null, track: null });
     expect((await b.next("voice")).peers).toEqual([]);
+    a.ws.close();
+    b.ws.close();
+  });
+
+  it("only lets members in voice in the same room pull tracks", async () => {
+    const a = await join(party, alice);
+    await a.next("welcome");
+    const b = await join(party, bob);
+    await b.next("welcome");
+    const sa = await openSession(alice);
+    const sb = await openSession(bob);
+    a.send({ t: "voice", session: sa, track: "mic-alice" });
+    await b.next("voice");
+    const pull = (from: string) => ({ tracks: [{ location: "remote", sessionId: from, trackName: "mic-alice" }] });
+    const tryPull = (sid: string, from: string) =>
+      api(`/api/parties/${party}/voice/sessions/${sid}/tracks`, bob, { method: "POST", body: JSON.stringify(pull(from)) });
+
+    // Bob hasn't joined voice: no listening in unseen.
+    expect((await tryPull(sb, sa)).status).toBe(403);
+    b.send({ t: "voice", session: sb, track: "mic-bob" });
+    await b.next("voice");
+    await b.next("voice");
+    expect((await tryPull(sb, sa)).status).toBe(200);
+    // A session that isn't live in this room can't be pulled.
+    expect((await tryPull(sb, "elsewhere")).status).toBe(403);
     a.ws.close();
     b.ws.close();
   });

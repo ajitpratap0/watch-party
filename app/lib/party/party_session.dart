@@ -54,6 +54,8 @@ class PartySession extends ChangeNotifier {
   void _onMessage(ServerMessage m) {
     switch (m) {
       case Welcome():
+        // The server re-sends who is in voice right after this.
+        voicePeers = const [];
         me = m.you;
         hostId = m.host;
         members = m.members;

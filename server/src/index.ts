@@ -161,6 +161,8 @@ const REALTIME_API = "https://rtc.live.cloudflare.com/v1/apps";
 const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 const voiceEnabled = (env: Env) => !!(env.CF_REALTIME_APP_ID && env.CF_REALTIME_APP_SECRET);
+/** Realtime sessions one user may open per rolling hour (each costs on the app's account). */
+const MAX_VOICE_SESSIONS_PER_HOUR = 30;
 
 async function realtime(env: Env, path: string, method: string, body?: unknown): Promise<Response> {
   const res = await fetch(`${REALTIME_API}/${env.CF_REALTIME_APP_ID}${path}`, {
@@ -179,6 +181,15 @@ app.post("/api/parties/:id/voice/sessions", async (c) => {
   const id = c.req.param("id").toUpperCase();
   const exists = await c.env.DB.prepare("SELECT 1 FROM party WHERE id = ?").bind(id).first();
   if (!exists) return c.json({ error: "not_found" }, 404);
+  const now = Date.now();
+  const [, recent] = await c.env.DB.batch<{ n: number }>([
+    c.env.DB.prepare("DELETE FROM voice_session WHERE created_at < ?").bind(now - 86_400_000),
+    c.env.DB.prepare("SELECT COUNT(*) AS n FROM voice_session WHERE user_id = ? AND created_at > ?").bind(
+      c.get("user").id,
+      now - 3_600_000,
+    ),
+  ]);
+  if ((recent.results[0]?.n ?? 0) >= MAX_VOICE_SESSIONS_PER_HOUR) return c.json({ error: "rate_limited" }, 429);
   const res = await fetch(`${REALTIME_API}/${c.env.CF_REALTIME_APP_ID}/sessions/new`, {
     method: "POST",
     headers: { authorization: `Bearer ${c.env.CF_REALTIME_APP_SECRET}` },
@@ -220,15 +231,28 @@ app.post("/api/parties/:id/voice/sessions/:sid/tracks", async (c) => {
     body.tracks.length <= 32 &&
     body.tracks.every(
       (t) =>
+        typeof t === "object" &&
+        t !== null &&
         (t.location === "local" || t.location === "remote") &&
         typeof t.trackName === "string" &&
         SESSION_ID.test(t.trackName) &&
+        (t.mid === undefined || (typeof t.mid === "string" && t.mid.length <= 32)) &&
         (t.location === "local" || (typeof t.sessionId === "string" && SESSION_ID.test(t.sessionId))),
     );
   if (!ok || !body) return c.json({ error: "bad_request" }, 400);
+  // Pulls only from members in voice in this same room, and only while the
+  // caller is in voice there too: no listening in from outside or unseen.
+  if (body.tracks.some((t) => t.location === "remote")) {
+    const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, c.req.param("id").toUpperCase());
+    const live = new Set(await room.voiceSessionIds());
+    if (!live.has(sid) || body.tracks.some((t) => t.location === "remote" && !live.has(t.sessionId!))) {
+      return c.json({ error: "not_in_voice" }, 403);
+    }
+  }
   return realtime(c.env, `/sessions/${sid}/tracks/new`, "POST", {
     sessionDescription: body.sessionDescription,
-    tracks: body.tracks,
+    // Forward only the fields the Realtime API expects.
+    tracks: body.tracks.map(({ location, mid, trackName, sessionId }) => ({ location, mid, trackName, sessionId })),
   });
 });
 

@@ -77,7 +77,7 @@ export type ServerMessage =
   | { t: "voice"; peers: VoicePeer[] }
   | { t: "err"; code: ErrorCode; msg: string };
 
-export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long";
+export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long" | "voice_rejected";
 
 export const MAX_CHAT_LENGTH = 500;
 export const MIN_RATE = 0.25;

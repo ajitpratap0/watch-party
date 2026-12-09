@@ -31,8 +31,13 @@ class VoiceService extends ChangeNotifier {
   String? _sessionId;
   String? _track;
   final _pulled = <String>{};
+
+  /// Failed pulls: when each may be tried again (backs off up to 30 s).
+  final _retryAt = <String, DateTime>{};
+  final _failures = <String, int>{};
   Future<void> _queue = Future.value();
   ConnectionStatus? _lastStatus;
+  bool _disposed = false;
 
   /// Members other than us who are in voice.
   int get othersInVoice =>
@@ -49,6 +54,7 @@ class VoiceService extends ChangeNotifier {
         'audio': true,
         'video': false,
       });
+      _checkAlive();
       final pc = await createPeerConnection({
         'iceServers': [
           {'urls': 'stun:stun.cloudflare.com:3478'},
@@ -70,7 +76,9 @@ class VoiceService extends ChangeNotifier {
       final mid = audioMidOf(offer.sdp ?? '');
       if (mid == null) throw StateError('No audio section in the offer');
 
+      _checkAlive();
       final sid = await api.createVoiceSession(session.code);
+      _checkAlive();
       final track = 'mic-${me.id}';
       final res = await api.voiceTracks(session.code, sid, {
         'sessionDescription': {'type': 'offer', 'sdp': offer.sdp},
@@ -78,21 +86,42 @@ class VoiceService extends ChangeNotifier {
           {'location': 'local', 'mid': mid, 'trackName': track},
         ],
       });
+      _checkAlive();
+      _throwOnTrackErrors(res);
       final answer = res['sessionDescription'] as Map<String, dynamic>?;
       if (answer == null) throw StateError('Voice server sent no answer');
       await pc.setRemoteDescription(
         RTCSessionDescription(answer['sdp'] as String, 'answer'),
       );
+      _checkAlive();
+      // Phones route call audio to the earpiece by default.
+      await Helper.setSpeakerphoneOn(true);
       _sessionId = sid;
       _track = track;
       joined = true;
       session.announceVoice(sid, track);
       _pullNewPeers();
+    } on _Disposed {
+      // The room closed while joining: release the mic and stop quietly.
+      await _teardown();
+      return;
     } catch (e) {
       error = 'Voice failed: $e';
       await _teardown();
-    } finally {
-      _set(busy: false);
+    }
+    _set(busy: false);
+  }
+
+  void _checkAlive() {
+    if (_disposed) throw const _Disposed();
+  }
+
+  /// The Realtime API reports per-track problems inside a 200 response.
+  void _throwOnTrackErrors(Map<String, dynamic> res) {
+    for (final t in (res['tracks'] as List?) ?? const []) {
+      if (t is Map && t['errorCode'] != null) {
+        throw StateError('${t['errorCode']}: ${t['errorDescription'] ?? ''}');
+      }
     }
   }
 
@@ -128,9 +157,12 @@ class VoiceService extends ChangeNotifier {
   void _pullNewPeers() {
     final sid = _sessionId;
     if (sid == null) return;
+    final now = DateTime.now();
     for (final peer in session.voicePeers) {
       if (peer.userId == session.me?.id) continue;
       final key = '${peer.session}/${peer.track}';
+      final retryAt = _retryAt[key];
+      if (retryAt != null && now.isBefore(retryAt)) continue;
       if (!_pulled.add(key)) continue;
       _queue = _queue.then((_) async {
         final pc = _pc;
@@ -145,6 +177,7 @@ class VoiceService extends ChangeNotifier {
               },
             ],
           });
+          _throwOnTrackErrors(res);
           final offer = res['sessionDescription'] as Map<String, dynamic>?;
           if (res['requiresImmediateRenegotiation'] == true && offer != null) {
             await pc.setRemoteDescription(
@@ -156,8 +189,17 @@ class VoiceService extends ChangeNotifier {
               'sessionDescription': {'type': 'answer', 'sdp': answer.sdp},
             });
           }
+          _failures.remove(key);
+          _retryAt.remove(key);
         } catch (e) {
+          if (_disposed) return;
+          // Try again on a later roster change, backing off 2, 4, 8… 30 s.
           _pulled.remove(key);
+          final n = (_failures[key] ?? 0) + 1;
+          _failures[key] = n;
+          _retryAt[key] = DateTime.now().add(
+            Duration(seconds: n >= 4 ? 30 : 1 << n),
+          );
           error = 'Couldn’t hear a friend: $e';
           notifyListeners();
         }
@@ -171,6 +213,8 @@ class VoiceService extends ChangeNotifier {
     _sessionId = null;
     _track = null;
     _pulled.clear();
+    _retryAt.clear();
+    _failures.clear();
     final pc = _pc;
     final mic = _mic;
     _pc = null;
@@ -183,6 +227,7 @@ class VoiceService extends ChangeNotifier {
   }
 
   void _set({bool? busy, String? error}) {
+    if (_disposed) return;
     if (busy != null) this.busy = busy;
     if (error != null) this.error = error;
     notifyListeners();
@@ -190,8 +235,14 @@ class VoiceService extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     session.removeListener(_onSession);
     unawaited(_teardown());
     super.dispose();
   }
+}
+
+/// Thrown inside [VoiceService.join] when the room closed mid-join.
+class _Disposed implements Exception {
+  const _Disposed();
 }

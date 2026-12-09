@@ -85,6 +85,11 @@ export class PartyRoom extends Server<Env> {
     await this.ctx.storage.put("meta", meta);
   }
 
+  /** Called by the Worker (RPC): Realtime sessions announced in voice right now. */
+  async voiceSessionIds(): Promise<string[]> {
+    return this.voicePeers().map((p) => p.session);
+  }
+
   /** Called by the Worker (RPC) for the lobby preview. */
   async snapshot() {
     return { state: this.state, host: this.host, members: this.members(), now: Date.now() };
@@ -111,8 +116,8 @@ export class PartyRoom extends Server<Env> {
       now,
     });
     this.broadcastMembers(conn.id);
-    const peers = this.voicePeers();
-    if (peers.length) this.send(conn, { t: "voice", peers });
+    // Always send it, so a reconnecting client drops anyone who left meanwhile.
+    this.send(conn, { t: "voice", peers: this.voicePeers() });
   }
 
   onClose(conn: Connection, code: number) {
@@ -175,7 +180,17 @@ export class PartyRoom extends Server<Env> {
       }
 
       case "voice": {
-        const voice = msg.session && msg.track ? { session: msg.session, track: msg.track } : undefined;
+        let voice: ConnState["voice"];
+        if (msg.session && msg.track) {
+          // Only a session this member opened for this party, with their own mic track name.
+          const owned = await this.env.DB.prepare("SELECT 1 FROM voice_session WHERE id = ? AND user_id = ? AND party_id = ?")
+            .bind(msg.session, me.user.id, this.name)
+            .first();
+          if (!owned || msg.track !== `mic-${me.user.id}`) {
+            return this.send(conn, { t: "err", code: "voice_rejected", msg: "unknown voice session" });
+          }
+          voice = { session: msg.session, track: msg.track };
+        }
         conn.setState({ ...me, voice });
         this.broadcastMsg({ t: "voice", peers: this.voicePeers() });
         return;
