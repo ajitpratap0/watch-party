@@ -218,7 +218,8 @@ describe("voice (prototype)", () => {
       if (!url.startsWith("https://rtc.live.cloudflare.com/")) return realFetch(input, init);
       const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
       calls.push({ url, method: init?.method ?? "GET", auth: new Headers(init?.headers).get("authorization"), body });
-      if (url.endsWith("/sessions/new")) return Response.json({ sessionId: `sess${calls.length}` });
+      // Storage outlives each test, so every fake session id must be new.
+      if (url.endsWith("/sessions/new")) return Response.json({ sessionId: `sess${crypto.randomUUID().replace(/-/g, "")}` });
       return Response.json({ sessionDescription: { type: "answer", sdp: "v=0" }, tracks: [] });
     });
   });
