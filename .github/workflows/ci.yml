@@ -1,0 +1,52 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: server } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: server/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  app:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed lib test integration_server_test
+      - run: flutter analyze
+      - run: flutter test test
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: [server, app]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: server/package-lock.json }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Start local server
+        working-directory: server
+        run: |
+          npm ci
+          echo "BETTER_AUTH_SECRET=ci-secret-ci-secret-ci-secret-000001" > .dev.vars
+          npx wrangler d1 migrations apply watch-party --local
+          npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/health && break; sleep 1; done
+      - name: Dart client against the server
+        working-directory: app
+        run: |
+          flutter pub get
+          WP_API=http://127.0.0.1:8787 flutter test integration_server_test

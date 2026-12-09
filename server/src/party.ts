@@ -1,0 +1,194 @@
+import { Server, type Connection, type ConnectionContext, type WSMessage } from "partyserver";
+import {
+  PROTOCOL_VERSION,
+  MAX_CHAT_LENGTH,
+  applyControl,
+  applyHeartbeat,
+  initialState,
+  parseClientMessage,
+  pickHost,
+  takeToken,
+  type Bucket,
+  type Member,
+  type PlaybackState,
+  type ServerMessage,
+} from "./protocol";
+import type { Env } from "./env";
+
+/** Header the Worker sets after verifying the session; never trusted from clients. */
+export const USER_HEADER = "x-wp-user";
+
+interface ConnState {
+  user: Member;
+  joinedAt: number;
+  chat: Bucket;
+}
+
+interface RoomMeta {
+  hostUserId: string;
+  title: string;
+}
+
+/**
+ * One Durable Object per party. Holds the authoritative playback state,
+ * relays chat, tracks presence and host. Hibernates between messages, so
+ * all state that must survive lives in storage or in connection state.
+ */
+export class PartyRoom extends Server<Env> {
+  static options = { hibernate: true };
+
+  private state!: PlaybackState;
+  private host: string | null = null;
+  private meta: RoomMeta | null = null;
+
+  async onStart() {
+    const [state, host, meta] = await Promise.all([
+      this.ctx.storage.get<PlaybackState>("state"),
+      this.ctx.storage.get<string>("host"),
+      this.ctx.storage.get<RoomMeta>("meta"),
+    ]);
+    this.state = state ?? initialState(Date.now());
+    this.host = host ?? null;
+    this.meta = meta ?? null;
+  }
+
+  /** Called by the Worker (RPC) right after the party row is created in D1. */
+  async init(meta: RoomMeta) {
+    this.meta = meta;
+    await this.ctx.storage.put("meta", meta);
+  }
+
+  /** Called by the Worker (RPC) for the lobby preview. */
+  async snapshot() {
+    return { state: this.state, host: this.host, members: this.members(), now: Date.now() };
+  }
+
+  onConnect(conn: Connection, ctx: ConnectionContext) {
+    const raw = ctx.request.headers.get(USER_HEADER);
+    if (!raw) {
+      conn.close(4001, "unauthenticated");
+      return;
+    }
+    const user = JSON.parse(raw) as Member;
+    const now = Date.now();
+    conn.setState({ user, joinedAt: now, chat: { tokens: 5, at: now } });
+
+    this.refreshHost();
+    this.send(conn, {
+      t: "welcome",
+      v: PROTOCOL_VERSION,
+      you: user,
+      host: this.host,
+      state: this.state,
+      members: this.members(),
+      now,
+    });
+    this.broadcastMembers(conn.id);
+  }
+
+  onClose(conn: Connection) {
+    // The closing socket may still be listed; exclude it explicitly.
+    this.refreshHost(conn.id);
+    this.broadcastMembers(undefined, conn.id);
+  }
+
+  async onMessage(conn: Connection, raw: WSMessage) {
+    const me = conn.state as ConnState | null;
+    if (!me) return;
+    const now = Date.now();
+    const msg = parseClientMessage(typeof raw === "string" ? raw : null);
+    if (!msg) return this.send(conn, { t: "err", code: "bad_message", msg: "unrecognised message" });
+
+    switch (msg.t) {
+      case "ping":
+        return this.send(conn, { t: "pong", c: msg.c, s: now });
+
+      case "ctl": {
+        if (!this.isHost(me.user.id)) return this.send(conn, { t: "err", code: "not_host", msg: "only the host controls playback" });
+        await this.setState(applyControl(this.state, msg, now), me.user.id);
+        return;
+      }
+
+      case "hb": {
+        if (!this.isHost(me.user.id)) return;
+        const corrected = applyHeartbeat(this.state, msg, now);
+        if (corrected) await this.setState(corrected, me.user.id);
+        return;
+      }
+
+      case "chat": {
+        const text = msg.text.trim();
+        if (!text) return;
+        if (text.length > MAX_CHAT_LENGTH) return this.send(conn, { t: "err", code: "too_long", msg: `max ${MAX_CHAT_LENGTH} characters` });
+        const [ok, bucket] = takeToken(me.chat, now);
+        conn.setState({ ...me, chat: bucket });
+        if (!ok) return this.send(conn, { t: "err", code: "rate_limited", msg: "slow down" });
+        this.broadcastMsg({ t: "chat", id: crypto.randomUUID(), from: me.user, text, at: now });
+        return;
+      }
+
+      case "host": {
+        if (!this.isHost(me.user.id)) return this.send(conn, { t: "err", code: "not_host", msg: "only the host can hand over" });
+        if (!this.presentUserIds().includes(msg.to)) return;
+        this.host = msg.to;
+        await this.ctx.storage.put("host", this.host);
+        this.broadcastMembers();
+        return;
+      }
+    }
+  }
+
+  // --- helpers -------------------------------------------------------------
+
+  private isHost(userId: string) {
+    return this.host === userId;
+  }
+
+  private async setState(next: PlaybackState, by: string) {
+    this.state = next;
+    await this.ctx.storage.put("state", next);
+    this.broadcastMsg({ t: "state", state: next, by });
+  }
+
+  /** User ids present, in join order, de-duplicated (one user may use two devices). */
+  private presentUserIds(excludeConn?: string): string[] {
+    const conns = ([...this.getConnections<ConnState>()] as Connection<ConnState>[])
+      .filter((c) => c.id !== excludeConn && c.state)
+      .sort((a, b) => a.state!.joinedAt - b.state!.joinedAt);
+    return [...new Set(conns.map((c) => c.state!.user.id))];
+  }
+
+  private members(excludeConn?: string): Member[] {
+    const seen = new Map<string, Member>();
+    for (const c of this.getConnections<ConnState>()) {
+      if (c.id === excludeConn || !c.state) continue;
+      seen.set(c.state.user.id, c.state.user);
+    }
+    const order = this.presentUserIds(excludeConn);
+    return order.map((id) => seen.get(id)!);
+  }
+
+  /** Keep the host while present; else the creator if present; else the earliest joiner. */
+  private refreshHost(excludeConn?: string) {
+    const next = pickHost(this.host, this.presentUserIds(excludeConn), this.meta?.hostUserId);
+    if (next !== this.host) {
+      this.host = next;
+      void this.ctx.storage.put("host", next);
+    }
+  }
+
+  private send(conn: Connection, msg: ServerMessage) {
+    conn.send(JSON.stringify(msg));
+  }
+
+  private broadcastMsg(msg: ServerMessage, without: string[] = []) {
+    this.broadcast(JSON.stringify(msg), without);
+  }
+
+  private broadcastMembers(skipConn?: string, excludeConn?: string) {
+    this.broadcastMsg(
+      { t: "members", members: this.members(excludeConn), host: this.host },
+      [skipConn, excludeConn].filter((x): x is string => !!x),
+    );
+  }
+}

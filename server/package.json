@@ -1,0 +1,30 @@
+{
+  "name": "watch-party-server",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "types": "wrangler types",
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply watch-party --local",
+    "db:migrate:remote": "wrangler d1 migrations apply watch-party --remote",
+    "auth:schema": "node scripts/gen-auth-schema.mjs"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "better-auth": "^1.7.30",
+    "hono": "^5.0.0",
+    "partyserver": "^0.5.10"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.11.1",
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.172.1"
+  },
+  "private": true,
+  "type": "module"
+}

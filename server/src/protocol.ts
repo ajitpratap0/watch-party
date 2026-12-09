@@ -1,0 +1,189 @@
+/**
+ * Watch party wire protocol (v1) and the pure room-state logic.
+ *
+ * Everything here is free of Cloudflare APIs so it can be unit-tested and
+ * mirrored 1:1 in the Dart client (app/lib/sync/protocol.dart).
+ *
+ * Model: the room holds one timestamped playback state. Any client can
+ * compute where playback should be "now" from (position, refTime, rate),
+ * after correcting its own clock with the NTP-style ping/pong offset.
+ */
+
+export const PROTOCOL_VERSION = 1;
+
+export interface PlaybackState {
+  /** YouTube video id (or companion-mode title id); null before anything is loaded. */
+  mediaId: string | null;
+  playing: boolean;
+  /** Seconds into the media at `refTime`. */
+  position: number;
+  /** Server clock (ms since epoch) at which `position` was true. */
+  refTime: number;
+  /** Playback rate, 0.25 to 2. */
+  rate: number;
+  /** Increments on every accepted change. */
+  version: number;
+}
+
+export interface Member {
+  id: string;
+  name: string;
+  image?: string | null;
+}
+
+export type ControlOp =
+  | { op: "play"; pos?: number }
+  | { op: "pause"; pos?: number }
+  | { op: "seek"; pos: number }
+  | { op: "load"; mediaId: string; pos?: number }
+  | { op: "rate"; rate: number };
+
+/** Client → server */
+export type ClientMessage =
+  | { t: "ping"; c: number }
+  | ({ t: "ctl" } & ControlOp)
+  | { t: "hb"; pos: number; playing: boolean }
+  | { t: "chat"; text: string }
+  | { t: "host"; to: string };
+
+/** Server → client */
+export type ServerMessage =
+  | {
+      t: "welcome";
+      v: number;
+      you: Member;
+      host: string | null;
+      state: PlaybackState;
+      members: Member[];
+      now: number;
+    }
+  | { t: "pong"; c: number; s: number }
+  | { t: "state"; state: PlaybackState; by: string }
+  | { t: "members"; members: Member[]; host: string | null }
+  | { t: "chat"; id: string; from: Member; text: string; at: number }
+  | { t: "err"; code: ErrorCode; msg: string };
+
+export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long";
+
+export const MAX_CHAT_LENGTH = 500;
+export const MIN_RATE = 0.25;
+export const MAX_RATE = 2;
+/** A host heartbeat only corrects the room if it disagrees by more than this. */
+export const HEARTBEAT_TOLERANCE_S = 0.5;
+
+export function initialState(now: number): PlaybackState {
+  return { mediaId: null, playing: false, position: 0, refTime: now, rate: 1, version: 0 };
+}
+
+/** Where playback should be at server time `now`. */
+export function expectedPosition(s: PlaybackState, now: number): number {
+  if (!s.playing) return s.position;
+  return Math.max(0, s.position + ((now - s.refTime) / 1000) * s.rate);
+}
+
+const clampPos = (p: number) => (Number.isFinite(p) && p > 0 ? p : 0);
+
+/**
+ * Apply a control op at server time `now`. Last writer wins: the server's
+ * arrival order is the order of truth, and every accepted op bumps `version`.
+ */
+export function applyControl(s: PlaybackState, ctl: ControlOp, now: number): PlaybackState {
+  const here = expectedPosition(s, now);
+  const next = (patch: Partial<PlaybackState>): PlaybackState => ({
+    ...s,
+    position: here,
+    refTime: now,
+    ...patch,
+    version: s.version + 1,
+  });
+  switch (ctl.op) {
+    case "play":
+      return next({ playing: true, position: ctl.pos === undefined ? here : clampPos(ctl.pos) });
+    case "pause":
+      return next({ playing: false, position: ctl.pos === undefined ? here : clampPos(ctl.pos) });
+    case "seek":
+      return next({ position: clampPos(ctl.pos) });
+    case "load":
+      return next({ mediaId: ctl.mediaId, playing: false, position: clampPos(ctl.pos ?? 0), rate: 1 });
+    case "rate":
+      return next({ rate: Math.min(MAX_RATE, Math.max(MIN_RATE, ctl.rate)) });
+  }
+}
+
+/**
+ * The host's player reports where it really is every few seconds. Buffering
+ * or an ad can leave the host behind the room's clock; if so, re-anchor the
+ * room to the host so everyone follows the host rather than a phantom.
+ * Returns null when no correction is needed.
+ */
+export function applyHeartbeat(
+  s: PlaybackState,
+  hb: { pos: number; playing: boolean },
+  now: number,
+): PlaybackState | null {
+  if (s.mediaId === null) return null;
+  const drift = Math.abs(expectedPosition(s, now) - hb.pos);
+  if (hb.playing === s.playing && drift <= HEARTBEAT_TOLERANCE_S) return null;
+  return { ...s, playing: hb.playing, position: clampPos(hb.pos), refTime: now, version: s.version + 1 };
+}
+
+const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const isStr = (x: unknown): x is string => typeof x === "string";
+/** YouTube ids are 11 chars of [A-Za-z0-9_-]; companion ids are prefixed, e.g. "nf:80100172". */
+const MEDIA_ID = /^[A-Za-z0-9_:\-]{1,64}$/;
+
+/** Validate untrusted input. Returns null for anything malformed. */
+export function parseClientMessage(raw: unknown): ClientMessage | null {
+  let m: any;
+  try {
+    m = typeof raw === "string" ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+  if (!m || typeof m !== "object") return null;
+  switch (m.t) {
+    case "ping":
+      return isNum(m.c) ? { t: "ping", c: m.c } : null;
+    case "hb":
+      return isNum(m.pos) && typeof m.playing === "boolean" ? { t: "hb", pos: m.pos, playing: m.playing } : null;
+    case "chat":
+      return isStr(m.text) ? { t: "chat", text: m.text } : null;
+    case "host":
+      return isStr(m.to) ? { t: "host", to: m.to } : null;
+    case "ctl":
+      switch (m.op) {
+        case "play":
+        case "pause":
+          if (m.pos !== undefined && !isNum(m.pos)) return null;
+          return { t: "ctl", op: m.op, ...(m.pos !== undefined ? { pos: m.pos } : {}) };
+        case "seek":
+          return isNum(m.pos) ? { t: "ctl", op: "seek", pos: m.pos } : null;
+        case "load":
+          if (!isStr(m.mediaId) || !MEDIA_ID.test(m.mediaId)) return null;
+          if (m.pos !== undefined && !isNum(m.pos)) return null;
+          return { t: "ctl", op: "load", mediaId: m.mediaId, ...(m.pos !== undefined ? { pos: m.pos } : {}) };
+        case "rate":
+          return isNum(m.rate) ? { t: "ctl", op: "rate", rate: m.rate } : null;
+      }
+      return null;
+  }
+  return null;
+}
+
+/** Simple token bucket for per-connection chat limits. */
+export interface Bucket {
+  tokens: number;
+  at: number;
+}
+export function takeToken(b: Bucket, now: number, capacity = 5, refillPerSec = 1): [boolean, Bucket] {
+  const tokens = Math.min(capacity, b.tokens + ((now - b.at) / 1000) * refillPerSec);
+  if (tokens < 1) return [false, { tokens, at: now }];
+  return [true, { tokens: tokens - 1, at: now }];
+}
+
+/** Host succession: keep the host while present, else the preferred user (the creator) if present, else the earliest joiner. */
+export function pickHost(current: string | null, presentInJoinOrder: string[], preferred?: string | null): string | null {
+  if (current && presentInJoinOrder.includes(current)) return current;
+  if (preferred && presentInJoinOrder.includes(preferred)) return preferred;
+  return presentInJoinOrder[0] ?? null;
+}

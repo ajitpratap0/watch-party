@@ -1,0 +1,210 @@
+/// Watch party wire protocol v1. Mirrors server/src/protocol.ts; keep in step.
+library;
+
+const protocolVersion = 1;
+
+class PlaybackState {
+  const PlaybackState({
+    required this.mediaId,
+    required this.playing,
+    required this.position,
+    required this.refTime,
+    required this.rate,
+    required this.version,
+  });
+
+  /// YouTube video id; null before anything is loaded.
+  final String? mediaId;
+  final bool playing;
+
+  /// Seconds into the media at [refTime].
+  final double position;
+
+  /// Server clock (ms since epoch) at which [position] was true.
+  final int refTime;
+  final double rate;
+  final int version;
+
+  static const empty = PlaybackState(
+    mediaId: null,
+    playing: false,
+    position: 0,
+    refTime: 0,
+    rate: 1,
+    version: 0,
+  );
+
+  factory PlaybackState.fromJson(Map<String, dynamic> j) => PlaybackState(
+    mediaId: j['mediaId'] as String?,
+    playing: j['playing'] as bool,
+    position: (j['position'] as num).toDouble(),
+    refTime: (j['refTime'] as num).toInt(),
+    rate: (j['rate'] as num).toDouble(),
+    version: (j['version'] as num).toInt(),
+  );
+
+  /// Where playback should be at server time [serverNowMs].
+  double expectedPosition(int serverNowMs) {
+    if (!playing) return position;
+    final p = position + (serverNowMs - refTime) / 1000 * rate;
+    return p < 0 ? 0 : p;
+  }
+}
+
+class Member {
+  const Member({required this.id, required this.name, this.image});
+  final String id;
+  final String name;
+  final String? image;
+
+  factory Member.fromJson(Map<String, dynamic> j) => Member(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    image: j['image'] as String?,
+  );
+}
+
+class ChatMessage {
+  const ChatMessage({
+    required this.id,
+    required this.from,
+    required this.text,
+    required this.at,
+  });
+  final String id;
+  final Member from;
+  final String text;
+  final int at;
+}
+
+/// Server → client messages.
+sealed class ServerMessage {
+  const ServerMessage();
+
+  static ServerMessage? fromJson(Map<String, dynamic> j) {
+    List<Member> members(Object? l) => (l as List)
+        .map((m) => Member.fromJson(m as Map<String, dynamic>))
+        .toList();
+    switch (j['t']) {
+      case 'welcome':
+        return Welcome(
+          you: Member.fromJson(j['you'] as Map<String, dynamic>),
+          host: j['host'] as String?,
+          state: PlaybackState.fromJson(j['state'] as Map<String, dynamic>),
+          members: members(j['members']),
+          serverNow: (j['now'] as num).toInt(),
+        );
+      case 'pong':
+        return Pong(
+          clientSent: (j['c'] as num).toInt(),
+          serverTime: (j['s'] as num).toInt(),
+        );
+      case 'state':
+        return StateUpdate(
+          PlaybackState.fromJson(j['state'] as Map<String, dynamic>),
+          by: j['by'] as String,
+        );
+      case 'members':
+        return MembersUpdate(members(j['members']), host: j['host'] as String?);
+      case 'chat':
+        return ChatReceived(
+          ChatMessage(
+            id: j['id'] as String,
+            from: Member.fromJson(j['from'] as Map<String, dynamic>),
+            text: j['text'] as String,
+            at: (j['at'] as num).toInt(),
+          ),
+        );
+      case 'err':
+        return ServerError(j['code'] as String, j['msg'] as String);
+    }
+    return null;
+  }
+}
+
+class Welcome extends ServerMessage {
+  const Welcome({
+    required this.you,
+    required this.host,
+    required this.state,
+    required this.members,
+    required this.serverNow,
+  });
+  final Member you;
+  final String? host;
+  final PlaybackState state;
+  final List<Member> members;
+  final int serverNow;
+}
+
+class Pong extends ServerMessage {
+  const Pong({required this.clientSent, required this.serverTime});
+  final int clientSent;
+  final int serverTime;
+}
+
+class StateUpdate extends ServerMessage {
+  const StateUpdate(this.state, {required this.by});
+  final PlaybackState state;
+  final String by;
+}
+
+class MembersUpdate extends ServerMessage {
+  const MembersUpdate(this.members, {required this.host});
+  final List<Member> members;
+  final String? host;
+}
+
+class ChatReceived extends ServerMessage {
+  const ChatReceived(this.message);
+  final ChatMessage message;
+}
+
+class ServerError extends ServerMessage {
+  const ServerError(this.code, this.message);
+  final String code;
+  final String message;
+}
+
+/// Client → server messages, as JSON maps.
+abstract final class Outgoing {
+  static Map<String, Object?> ping(int clientNowMs) => {
+    't': 'ping',
+    'c': clientNowMs,
+  };
+  static Map<String, Object?> play([double? pos]) => {
+    't': 'ctl',
+    'op': 'play',
+    'pos': ?pos,
+  };
+  static Map<String, Object?> pause([double? pos]) => {
+    't': 'ctl',
+    'op': 'pause',
+    'pos': ?pos,
+  };
+  static Map<String, Object?> seek(double pos) => {
+    't': 'ctl',
+    'op': 'seek',
+    'pos': pos,
+  };
+  static Map<String, Object?> load(String mediaId) => {
+    't': 'ctl',
+    'op': 'load',
+    'mediaId': mediaId,
+  };
+  static Map<String, Object?> rate(double rate) => {
+    't': 'ctl',
+    'op': 'rate',
+    'rate': rate,
+  };
+  static Map<String, Object?> heartbeat(double pos, bool playing) => {
+    't': 'hb',
+    'pos': pos,
+    'playing': playing,
+  };
+  static Map<String, Object?> chat(String text) => {'t': 'chat', 'text': text};
+  static Map<String, Object?> handOver(String userId) => {
+    't': 'host',
+    'to': userId,
+  };
+}

@@ -1,0 +1,123 @@
+import 'dart:async';
+
+import 'package:youtube_player_iframe/youtube_player_iframe.dart';
+
+import '../sync/drift.dart';
+import 'party_session.dart';
+
+/// Keeps a [YoutubePlayerController] in step with a [PartySession].
+///
+/// Everyone follows the room. The host's own play/pause/seek actions on the
+/// YouTube controls are detected and sent to the room. Changes we make to
+/// the player ourselves are briefly "suppressed" so they don't echo back.
+class PlayerSync {
+  PlayerSync(this.session, this.player, {this.policy = const DriftPolicy()}) {
+    _subs.add(session.stateChanges.listen((_) => _correct()));
+    _subs.add(player.stream.listen(_onPlayerValue));
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
+  }
+
+  final PartySession session;
+  final YoutubePlayerController player;
+  final DriftPolicy policy;
+
+  /// Host seeks larger than this (s) are treated as intentional.
+  static const hostSeekThreshold = 1.0;
+  static const heartbeatEvery = Duration(seconds: 30);
+
+  final _subs = <StreamSubscription<dynamic>>[];
+  late final Timer _tick;
+  DateTime _suppressUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastHeartbeat = DateTime.fromMillisecondsSinceEpoch(0);
+  String? _localMediaId;
+  bool _busy = false;
+
+  bool get _suppressed => DateTime.now().isBefore(_suppressUntil);
+  void _suppress([Duration d = const Duration(milliseconds: 1500)]) =>
+      _suppressUntil = DateTime.now().add(d);
+
+  double get _roomPosition =>
+      session.state.expectedPosition(session.serverNow());
+
+  bool get _localPlaying => player.value.playerState == PlayerState.playing;
+  bool get _localBuffering => player.value.playerState == PlayerState.buffering;
+
+  /// Host pressed play/pause on the YouTube controls.
+  void _onPlayerValue(YoutubePlayerValue v) async {
+    if (!session.isHost || _suppressed || session.state.mediaId == null) return;
+    final s = v.playerState;
+    if (s == PlayerState.playing && !session.state.playing) {
+      session.play(await player.currentTime);
+    } else if (s == PlayerState.paused && session.state.playing) {
+      session.pause(await player.currentTime);
+    }
+  }
+
+  Future<void> _onTick() async {
+    if (session.state.mediaId == null) return;
+    if (session.isHost && !_suppressed && !_localBuffering) {
+      final local = await player.currentTime;
+      // Host scrubbed the timeline: tell the room.
+      if ((local - _roomPosition).abs() > hostSeekThreshold) {
+        session.seek(local);
+        return;
+      }
+      if (DateTime.now().difference(_lastHeartbeat) > heartbeatEvery) {
+        _lastHeartbeat = DateTime.now();
+        session.heartbeat(local, _localPlaying);
+      }
+      return;
+    }
+    await _correct();
+  }
+
+  Future<void> _correct() async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      final s = session.state;
+      final c = policy.decide(
+        roomMediaId: s.mediaId,
+        roomPlaying: s.playing,
+        roomPosition: _roomPosition,
+        localMediaId: _localMediaId,
+        localPlaying: _localPlaying,
+        localPosition: await player.currentTime,
+        localBuffering: _localBuffering,
+      );
+      switch (c) {
+        case NoCorrection():
+          return;
+        case LoadMedia(:final mediaId, :final position, :final playing):
+          _suppress(const Duration(seconds: 3));
+          _localMediaId = mediaId;
+          if (playing) {
+            await player.loadVideoById(
+              videoId: mediaId,
+              startSeconds: position,
+            );
+          } else {
+            await player.cueVideoById(videoId: mediaId, startSeconds: position);
+          }
+        case SetPlaying(:final playing, :final position):
+          _suppress();
+          if (position != null) {
+            await player.seekTo(seconds: position, allowSeekAhead: true);
+          }
+          playing ? await player.playVideo() : await player.pauseVideo();
+        case SeekTo(:final position):
+          _suppress();
+          await player.seekTo(seconds: position, allowSeekAhead: true);
+      }
+    } finally {
+      _busy = false;
+    }
+  }
+
+  void dispose() {
+    _tick.cancel();
+    for (final s in _subs) {
+      s.cancel();
+    }
+  }
+}
