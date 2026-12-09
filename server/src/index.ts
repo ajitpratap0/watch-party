@@ -101,16 +101,19 @@ function randomId(bytes = 32): string {
 
 app.post("/api/parties", async (c) => {
   const user = c.get("user");
-  const recent = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM party WHERE host_user_id = ? AND created_at > ?")
-    .bind(user.id, Date.now() - 3_600_000)
-    .first<{ n: number }>();
-  if ((recent?.n ?? 0) >= MAX_PARTIES_PER_HOUR) return c.json({ error: "rate_limited" }, 429);
   const body = await c.req.json<{ title?: string }>().catch(() => ({}) as { title?: string });
   const title = (body.title ?? `${user.name}'s party`).slice(0, 80);
   const id = partyCode();
-  await c.env.DB.prepare("INSERT INTO party (id, host_user_id, title, created_at) VALUES (?, ?, ?, ?)")
-    .bind(id, user.id, title, Date.now())
+  const now = Date.now();
+  // Count and insert in one statement, so parallel requests can't slip past the limit.
+  const inserted = await c.env.DB.prepare(
+    `INSERT INTO party (id, host_user_id, title, created_at)
+     SELECT ?1, ?2, ?3, ?4
+     WHERE (SELECT COUNT(*) FROM party WHERE host_user_id = ?2 AND created_at > ?5) < ?6`,
+  )
+    .bind(id, user.id, title, now, now - 3_600_000, MAX_PARTIES_PER_HOUR)
     .run();
+  if (inserted.meta.changes === 0) return c.json({ error: "rate_limited" }, 429);
   const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
   await room.init({ hostUserId: user.id, title });
   return c.json({ id, title, hostUserId: user.id }, 201);

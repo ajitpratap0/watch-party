@@ -26,6 +26,8 @@ interface ConnState {
   chat: Bucket;
   /** All messages from this connection; caps pings, control and heartbeats. */
   msgs: Bucket;
+  /** When we last told this connection to slow down (one notice a second). */
+  warnedAt?: number;
 }
 
 /** Per-connection message budget: bursts of 40, then 10 a second. */
@@ -121,9 +123,15 @@ export class PartyRoom extends Server<Env> {
     const now = Date.now();
     // Older connection state (before this limit existed) starts with a full budget.
     const [allowed, msgs] = takeToken(state.msgs ?? { tokens: MSG_BURST, at: now }, now, MSG_BURST, MSG_PER_SEC);
+    if (!allowed) {
+      // Drop it. Answer at most once a second, so a flood isn't echoed back 1:1.
+      const warn = state.warnedAt === undefined || now - state.warnedAt >= 1000;
+      conn.setState({ ...state, msgs, warnedAt: warn ? now : state.warnedAt });
+      if (warn) this.send(conn, { t: "err", code: "rate_limited", msg: "slow down" });
+      return;
+    }
     const me: ConnState = { ...state, msgs };
     conn.setState(me);
-    if (!allowed) return this.send(conn, { t: "err", code: "rate_limited", msg: "slow down" });
     const msg = parseClientMessage(typeof raw === "string" ? raw : null);
     if (!msg) return this.send(conn, { t: "err", code: "bad_message", msg: "unrecognised message" });
 
