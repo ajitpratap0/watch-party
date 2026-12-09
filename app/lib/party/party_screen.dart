@@ -88,6 +88,12 @@ class _PartyScreenState extends State<PartyScreen> {
     builder: (_) => _InviteSheet(code: widget.code),
   );
 
+  void _showStats() => showModalBottomSheet<void>(
+    context: context,
+    builder: (_) =>
+        _StatsSheet(session: session, sync: sync, code: widget.code),
+  );
+
   void _showRemote() => showModalBottomSheet<void>(
     context: context,
     builder: (_) => _RemoteSheet(session: session),
@@ -115,6 +121,11 @@ class _PartyScreenState extends State<PartyScreen> {
               ],
             ),
             actions: [
+              IconButton(
+                tooltip: 'Sync stats',
+                icon: const Icon(Icons.query_stats),
+                onPressed: _showStats,
+              ),
               IconButton(
                 tooltip: 'Invite',
                 icon: const Icon(Icons.person_add),
@@ -564,6 +575,134 @@ class _RemoteSheet extends StatelessWidget {
                       ),
               ),
             const SizedBox(height: SyncRoom.gutterMd),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Live sync numbers for the real-device drift test, with a CSV export.
+class _StatsSheet extends StatefulWidget {
+  const _StatsSheet({
+    required this.session,
+    required this.sync,
+    required this.code,
+  });
+  final PartySession session;
+  final PlayerSync sync;
+  final String code;
+
+  @override
+  State<_StatsSheet> createState() => _StatsSheetState();
+}
+
+class _StatsSheetState extends State<_StatsSheet> {
+  late final Timer _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  String _s(double? v) => v == null ? '–' : '${v.toStringAsFixed(3)} s';
+
+  void _copy() {
+    final stats = widget.sync.stats;
+    final clock = widget.session.client.clock;
+    final report = [
+      '# room ${widget.code}',
+      '# offset_ms ${clock.offsetMs}, best_rtt_ms ${clock.bestRttMs ?? ''}',
+      '# samples ${stats.samples.length}, corrections ${stats.corrections}',
+      stats.toCsv(),
+    ].join('\n');
+    Clipboard.setData(ClipboardData(text: report));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Sync report copied')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final stats = widget.sync.stats;
+    final clock = widget.session.client.clock;
+    final within = stats.withinGate();
+    final rows = <(String, String)>[
+      ('Now', _s(stats.latest?.drift)),
+      ('Median', _s(stats.percentile(0.5))),
+      ('95th percentile', _s(stats.percentile(0.95))),
+      ('Worst', _s(stats.percentile(1))),
+      (
+        'Within 0.25 s',
+        within == null ? '–' : '${(within * 100).toStringAsFixed(0)}%',
+      ),
+      ('Corrections', '${stats.corrections}'),
+      ('Samples', '${stats.samples.length}'),
+      ('Clock offset', '${clock.offsetMs} ms'),
+      ('Best ping', clock.bestRttMs == null ? '–' : '${clock.bestRttMs} ms'),
+    ];
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          SyncRoom.gutterXl,
+          0,
+          SyncRoom.gutterXl,
+          SyncRoom.gutterXl,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Sync stats', style: theme.textTheme.titleLarge),
+            const SizedBox(height: SyncRoom.gutterSm),
+            Text(
+              'How far this phone is from the room while both play. '
+              'The goal is under 0.25 s.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: SyncRoom.gutterLg),
+            for (final (label, value) in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(label, style: theme.textTheme.bodyMedium),
+                    ),
+                    Text(value, style: SyncRoom.monoSmall(scheme.onSurface)),
+                  ],
+                ),
+              ),
+            const SizedBox(height: SyncRoom.gutterLg),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => setState(stats.clear),
+                    child: const Text('Reset'),
+                  ),
+                ),
+                const SizedBox(width: SyncRoom.gutterMd),
+                Expanded(
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.content_copy),
+                    label: const Text('Copy report'),
+                    onPressed: stats.samples.isEmpty ? null : _copy,
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),

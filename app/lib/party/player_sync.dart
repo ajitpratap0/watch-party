@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../sync/drift.dart';
+import '../sync/drift_stats.dart';
 import 'party_session.dart';
 
 /// Keeps a [YoutubePlayerController] in step with a [PartySession].
@@ -20,6 +21,9 @@ class PlayerSync {
   final PartySession session;
   final YoutubePlayerController player;
   final DriftPolicy policy;
+
+  /// How far this player has been from the room, for the drift test.
+  final stats = DriftStats();
 
   /// Host seeks larger than this (s) are treated as intentional.
   static const hostSeekThreshold = 1.0;
@@ -72,6 +76,7 @@ class PlayerSync {
         !_localBuffering &&
         _localMediaId == session.state.mediaId) {
       final local = await player.currentTime;
+      _record(local, _roomPosition, corrected: false);
       // Host scrubbed the timeline: tell the room.
       if ((local - _roomPosition).abs() > hostSeekThreshold) {
         session.seek(local);
@@ -97,15 +102,19 @@ class PlayerSync {
     _busy = true;
     try {
       final s = session.state;
+      // Read the player first, then the room, so both describe one moment.
+      final local = await player.currentTime;
+      final room = _roomPosition;
       final c = policy.decide(
         roomMediaId: s.mediaId,
         roomPlaying: s.playing,
-        roomPosition: _roomPosition,
+        roomPosition: room,
         localMediaId: _localMediaId,
         localPlaying: _localPlaying,
-        localPosition: await player.currentTime,
+        localPosition: local,
         localBuffering: _localBuffering,
       );
+      _record(local, room, corrected: c is! NoCorrection);
       switch (c) {
         case NoCorrection():
           return;
@@ -133,6 +142,26 @@ class PlayerSync {
     } finally {
       _busy = false;
     }
+  }
+
+  /// Log a drift sample while both the room and this player are playing
+  /// the same media (other states say nothing about sync quality).
+  void _record(double local, double room, {required bool corrected}) {
+    final s = session.state;
+    if (s.mediaId == null ||
+        s.mediaId != _localMediaId ||
+        !s.playing ||
+        !_localPlaying) {
+      return;
+    }
+    stats.add(
+      DriftSample(
+        at: DateTime.now().millisecondsSinceEpoch,
+        drift: local - room,
+        corrected: corrected,
+        rttMs: session.client.clock.bestRttMs,
+      ),
+    );
   }
 
   void dispose() {

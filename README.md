@@ -90,6 +90,22 @@ to `app.watchparty.watch_party` plus its SHA-1 once a signing key exists.
 App Check (Play Integrity / App Attest) is the next layer, before launch.
 Real secrets (Cloudflare tokens, service accounts) never go in the repo.
 
+### Real-device drift test
+
+The gate for Phase 0 is drift under 0.25 s between phones, including one in
+India and one abroad.
+
+1. Install a build on two or more phones and join the same room.
+2. The host pastes a YouTube link and plays it for at least 10 minutes. Try
+   a seek, a pause and a mobile-data/Wi-Fi switch along the way.
+3. On each guest phone, open **Sync stats** (chart icon in the room header).
+   It shows the drift now, the median, 95th percentile and worst, the share
+   of samples within 0.25 s, corrections, clock offset and best ping.
+4. Tap **Copy report** and paste it somewhere: a header plus one CSV row per
+   second (`at_ms,drift_s,corrected,rtt_ms`, last 10 minutes kept).
+
+Pass: 95th percentile under 0.25 s on every guest phone.
+
 ### Google sign-in on Android (one-time, in the Firebase console)
 
 Google sign-in works on iOS and the web as is. On Android, Google only issues
