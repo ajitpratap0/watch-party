@@ -105,7 +105,10 @@ export class PartyRoom extends Server<Env> {
   onClose(conn: Connection, code: number) {
     // The closing socket may still be listed; exclude it explicitly.
     // A host who leaves on purpose hands over at once; a dropped one gets the grace period.
-    this.refreshHost(conn.id, code === LEAVE_CLOSE_CODE);
+    // Only the host's own deliberate leave skips the grace period; a guest
+    // leaving must not cut short an absent host's grace.
+    const user = (conn.state as ConnState | null)?.user.id;
+    this.refreshHost(conn.id, code === LEAVE_CLOSE_CODE && user === this.host);
     this.broadcastMembers(undefined, conn.id);
   }
 
