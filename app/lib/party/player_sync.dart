@@ -76,7 +76,11 @@ class PlayerSync {
         !_localBuffering &&
         _localMediaId == session.state.mediaId) {
       final local = await player.currentTime;
-      _record(local, _roomPosition, corrected: false);
+      final room = _roomPosition;
+      // A bigger gap is the host scrubbing, not drift; it's reported below.
+      if ((local - room).abs() <= hostSeekThreshold) {
+        _record(local, room, corrected: false);
+      }
       // Host scrubbed the timeline: tell the room.
       if ((local - _roomPosition).abs() > hostSeekThreshold) {
         session.seek(local);
@@ -88,10 +92,12 @@ class PlayerSync {
       }
       return;
     }
-    await _correct();
+    await _correct(sample: true);
   }
 
-  Future<void> _correct() async {
+  /// [sample]: record drift (only the steady 1 s tick does, so the stats
+  /// measure drift rather than the jump right after a host's seek).
+  Future<void> _correct({bool sample = false}) async {
     if (_busy) return;
     if (!session.clockReady) {
       // The 1 s tick retries once the first pong has set the clock.
@@ -114,7 +120,10 @@ class PlayerSync {
         localPosition: local,
         localBuffering: _localBuffering,
       );
-      _record(local, room, corrected: c is! NoCorrection);
+      // Right after our own seek or load the player is still settling.
+      if (sample && !_suppressed) {
+        _record(local, room, corrected: c is! NoCorrection);
+      }
       switch (c) {
         case NoCorrection():
           return;

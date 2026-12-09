@@ -38,6 +38,9 @@ class AuthService {
   Future<void> updateName(String name) async {
     await _auth.currentUser?.updateDisplayName(name);
     await _auth.currentUser?.reload();
+    // The server copies the token's `name` claim on every call, so get a
+    // token that already carries the new name.
+    await _auth.currentUser?.getIdToken(true);
   }
 
   Future<void> signInWithGoogle() async {

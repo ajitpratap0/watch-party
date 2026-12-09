@@ -17,12 +17,13 @@ void main() {
     expect(stats.latest!.drift, 0.3);
   });
 
-  test('keeps only the newest samples', () {
+  test('keeps only the newest samples, and their corrections', () {
     final stats = DriftStats(capacity: 3);
     for (var i = 0; i < 5; i++) {
-      stats.add(s(i / 10));
+      stats.add(s(i / 10, corrected: i < 2));
     }
     expect(stats.samples.map((e) => e.drift), [0.2, 0.3, 0.4]);
+    expect(stats.corrections, 0);
   });
 
   test('exports CSV and reports nothing when empty', () {

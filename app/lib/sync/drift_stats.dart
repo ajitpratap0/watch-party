@@ -37,7 +37,9 @@ class DriftStats {
   void add(DriftSample s) {
     _samples.add(s);
     if (s.corrected) _corrections++;
-    if (_samples.length > capacity) _samples.removeAt(0);
+    if (_samples.length > capacity) {
+      if (_samples.removeAt(0).corrected) _corrections--;
+    }
   }
 
   void clear() {
