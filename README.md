@@ -76,5 +76,6 @@ npm run deploy
 - [ ] Real-device drift test (India + abroad), gate: drift under 0.25 s
 - [ ] Voice echo test on Android + iPhone
 - [ ] Cloudflare Realtime voice prototype (port of Cloudflare's video-room example)
-- [ ] Firebase project: enable Anonymous + Google providers, register Android/iOS apps, fill `firebase_options.dart`
+- [x] Firebase project `watch-party-f3678`: Anonymous + Google sign-in on, Android/iOS apps registered, `firebase_options.dart` filled
+- [ ] Add the debug/release SHA-1 fingerprints to the Android app in the Firebase console (needed for Google sign-in on Android)
 - [ ] Apple sign-in (needs an Apple developer account)

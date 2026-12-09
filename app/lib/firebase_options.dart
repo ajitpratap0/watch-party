@@ -12,19 +12,19 @@ class DefaultFirebaseOptions {
     _ => throw UnsupportedError('Watch Party runs on Android and iOS'),
   };
 
-  // TODO(firebase): fill in once the Android and iOS apps are registered.
   static const android = FirebaseOptions(
-    apiKey: 'PENDING',
-    appId: 'PENDING',
-    messagingSenderId: 'PENDING',
+    apiKey: 'AIzaSyC2PbYEwnG9k5qTQcx7xchFsbv-7J3xjbg',
+    appId: '1:487069065014:android:b0a61ad39cc3911d86dd97',
+    messagingSenderId: '487069065014',
     projectId: 'watch-party-f3678',
   );
 
   static const ios = FirebaseOptions(
-    apiKey: 'PENDING',
-    appId: 'PENDING',
-    messagingSenderId: 'PENDING',
+    apiKey: 'AIzaSyAoSAw8IfbhEfqBCZMnqXjB_BOYynrpjBg',
+    appId: '1:487069065014:ios:3aa6a0d992df757c86dd97',
+    messagingSenderId: '487069065014',
     projectId: 'watch-party-f3678',
+    iosClientId: '487069065014-aptkkhi1i0f07an3qfee2f3ks0dq3cvo.apps.googleusercontent.com',
     iosBundleId: 'app.watchparty.watchParty',
   );
 }

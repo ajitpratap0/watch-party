@@ -9,10 +9,12 @@ class AuthService {
   final FirebaseAuth _auth;
   bool _googleReady = false;
 
-  /// Web client id from the Firebase console (Auth → Google provider), passed
-  /// with --dart-define=GOOGLE_SERVER_CLIENT_ID=... so Android gets an ID token.
+  /// Web OAuth client of project watch-party-f3678 (public identifier), so
+  /// Android gets an ID token Firebase accepts. Override with
+  /// --dart-define=GOOGLE_SERVER_CLIENT_ID=... for another project.
   static const _serverClientId = String.fromEnvironment(
     'GOOGLE_SERVER_CLIENT_ID',
+    defaultValue: '487069065014-ovd4m9d8b9pr14arru606jpm4ofhpoa2.apps.googleusercontent.com',
   );
 
   User? get user => _auth.currentUser;
