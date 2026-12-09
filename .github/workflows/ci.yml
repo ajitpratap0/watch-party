@@ -139,6 +139,9 @@ jobs:
         run: |
           flutter pub get
           WP_API=http://127.0.0.1:8787 WP_AUTH_EMULATOR=127.0.0.1:9099 flutter test integration_server_test
+      - name: Show server log
+        if: failure()
+        run: tail -n 150 server/wrangler.log || true
       - name: Upload logs
         if: failure()
         uses: actions/upload-artifact@v7
