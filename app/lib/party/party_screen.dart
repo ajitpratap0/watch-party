@@ -469,9 +469,8 @@ class _InviteSheet extends StatelessWidget {
               child: Text(
                 code,
                 textAlign: TextAlign.center,
-                style: SyncRoom.monoSmall(
-                  scheme.onSurface,
-                ).copyWith(fontSize: 28, height: 1.2, letterSpacing: 6),
+                style: SyncRoom.monoSmall(scheme.onSurface)
+                    .copyWith(fontSize: 28, height: 1.2, letterSpacing: 6),
               ),
             ),
             const SizedBox(height: SyncRoom.gutterLg),
@@ -517,7 +516,10 @@ class _RemoteSheet extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Pass playback remote', style: theme.textTheme.titleLarge),
+                  Text(
+                    'Pass playback remote',
+                    style: theme.textTheme.titleLarge,
+                  ),
                   const SizedBox(height: SyncRoom.gutterSm),
                   Text(
                     'Choose who controls play, pause and scrub.',
@@ -538,7 +540,9 @@ class _RemoteSheet extends StatelessWidget {
                   member: m,
                   holdsRemote: m.id == session.hostId,
                 ),
-                title: Text(m.id == session.me?.id ? '${m.name} (you)' : m.name),
+                title: Text(
+                  m.id == session.me?.id ? '${m.name} (you)' : m.name,
+                ),
                 subtitle: m.id == session.hostId
                     ? const Text('Currently holding remote')
                     : null,

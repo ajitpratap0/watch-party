@@ -148,9 +148,8 @@ class _HomeScreenState extends State<HomeScreen> {
     TextField(
       controller: _code,
       textCapitalization: TextCapitalization.characters,
-      style: SyncRoom.monoSmall(
-        Theme.of(context).colorScheme.onSurface,
-      ).copyWith(fontSize: 16, letterSpacing: 2),
+      style: SyncRoom.monoSmall(Theme.of(context).colorScheme.onSurface)
+          .copyWith(fontSize: 16, letterSpacing: 2),
       decoration: const InputDecoration(
         hintText: 'Room code',
         prefixIcon: Icon(Icons.tag),
