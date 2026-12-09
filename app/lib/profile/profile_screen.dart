@@ -112,7 +112,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const _SettingRow(
                 icon: Icons.settings_remote,
                 title: 'Remote',
-                subtitle: 'Whoever holds the remote controls play, pause '
+                subtitle:
+                    'Whoever holds the remote controls play, pause '
                     'and scrub for everyone',
               ),
               const SizedBox(height: SyncRoom.section),
@@ -196,7 +197,10 @@ class _Identity extends StatelessWidget {
                 ],
               ),
             ),
-            TextButton(onPressed: () => onEdit(user), child: const Text('Edit')),
+            TextButton(
+              onPressed: () => onEdit(user),
+              child: const Text('Edit'),
+            ),
           ],
         ),
       ),
