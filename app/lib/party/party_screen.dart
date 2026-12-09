@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -133,46 +134,63 @@ class _PartyScreenState extends State<PartyScreen> {
               ),
             ],
           ),
-          body: Column(
-            children: [
-              if (session.status != ConnectionStatus.connected)
-                const LinearProgressIndicator(minHeight: 2),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: SyncRoom.pageMargin,
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(SyncRoom.radius2xl),
-                  child: YoutubePlayer(controller: player),
-                ),
-              ),
-              _CrewBar(session: session, onPassRemote: _showRemote),
-              if (session.isHost)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    SyncRoom.pageMargin,
-                    0,
-                    SyncRoom.pageMargin,
-                    SyncRoom.gutterSm,
-                  ),
-                  child: TextField(
-                    controller: _videoInput,
-                    decoration: InputDecoration(
-                      hintText: 'Paste a YouTube link',
-                      isDense: true,
-                      prefixIcon: const Icon(Icons.link),
-                      suffixIcon: IconButton(
-                        tooltip: 'Play for everyone',
-                        onPressed: _loadVideo,
-                        icon: Icon(Icons.play_circle, color: scheme.primary),
+          body: LayoutBuilder(
+            builder: (context, box) {
+              // Keep room for chat: the player takes at most 30% of the
+              // height, and the crew bar steps aside while the keyboard is up.
+              final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+              final playerHeight = math.min(
+                (box.maxWidth - 2 * SyncRoom.pageMargin) * 9 / 16,
+                box.maxHeight * 0.3,
+              );
+              return Column(
+                children: [
+                  if (session.status != ConnectionStatus.connected)
+                    const LinearProgressIndicator(minHeight: 2),
+                  SizedBox(
+                    height: playerHeight,
+                    child: Center(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(
+                          SyncRoom.radius2xl,
+                        ),
+                        child: YoutubePlayer(controller: player),
                       ),
                     ),
-                    onSubmitted: (_) => _loadVideo(),
                   ),
-                ),
-              Expanded(child: _ChatList(session: session)),
-              _ChatDock(controller: _chatInput, onSend: _sendChat),
-            ],
+                  if (!typing)
+                    _CrewBar(session: session, onPassRemote: _showRemote),
+                  if (session.isHost)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        SyncRoom.pageMargin,
+                        0,
+                        SyncRoom.pageMargin,
+                        SyncRoom.gutterSm,
+                      ),
+                      child: TextField(
+                        controller: _videoInput,
+                        decoration: InputDecoration(
+                          hintText: 'Paste a YouTube link',
+                          isDense: true,
+                          prefixIcon: const Icon(Icons.link),
+                          suffixIcon: IconButton(
+                            tooltip: 'Play for everyone',
+                            onPressed: _loadVideo,
+                            icon: Icon(
+                              Icons.play_circle,
+                              color: scheme.primary,
+                            ),
+                          ),
+                        ),
+                        onSubmitted: (_) => _loadVideo(),
+                      ),
+                    ),
+                  Expanded(child: _ChatList(session: session)),
+                  _ChatDock(controller: _chatInput, onSend: _sendChat),
+                ],
+              );
+            },
           ),
         );
       },
@@ -365,10 +383,13 @@ class _ChatList extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          mine ? 'You' : m.from.name,
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: mine ? scheme.secondary : scheme.primary,
+                        Flexible(
+                          child: Text(
+                            mine ? 'You' : m.from.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: mine ? scheme.secondary : scheme.primary,
+                            ),
                           ),
                         ),
                         const SizedBox(width: SyncRoom.gutterSm),
@@ -516,9 +537,8 @@ class _RemoteSheet extends StatelessWidget {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(
