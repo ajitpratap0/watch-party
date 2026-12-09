@@ -17,12 +17,13 @@ app.get("/health", (c) => c.json({ ok: true }));
 const MAX_NAME = 40;
 const cleanName = (n: unknown) => (typeof n === "string" ? n.trim().slice(0, MAX_NAME) : "");
 
-/** Verify the Firebase ID token from `Authorization: Bearer` (or `?token=` for WebSockets). */
+/**
+ * Verify the Firebase ID token from `Authorization: Bearer`. Tokens are never
+ * read from the URL: sockets use one-time tickets (see /api/parties/:id/ticket).
+ */
 async function verify(req: Request, env: Env): Promise<FirebaseUser | null> {
   const header = req.headers.get("authorization");
-  const token = header?.toLowerCase().startsWith("bearer ")
-    ? header.slice(7).trim()
-    : new URL(req.url).searchParams.get("token");
+  const token = header?.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : null;
   if (!token) return null;
   try {
     if (env.FIREBASE_AUTH_EMULATOR_HOST && isLocalRequest(req)) {
@@ -88,8 +89,22 @@ function partyCode(): string {
   return [...bytes].map((b) => ALPHABET[b % ALPHABET.length]).join("");
 }
 
+/** Parties one user may create per rolling hour. */
+const MAX_PARTIES_PER_HOUR = 20;
+/** How long a socket ticket stays valid. */
+const TICKET_TTL_MS = 60_000;
+
+function randomId(bytes = 32): string {
+  const b = crypto.getRandomValues(new Uint8Array(bytes));
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 app.post("/api/parties", async (c) => {
   const user = c.get("user");
+  const recent = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM party WHERE host_user_id = ? AND created_at > ?")
+    .bind(user.id, Date.now() - 3_600_000)
+    .first<{ n: number }>();
+  if ((recent?.n ?? 0) >= MAX_PARTIES_PER_HOUR) return c.json({ error: "rate_limited" }, 429);
   const body = await c.req.json<{ title?: string }>().catch(() => ({}) as { title?: string });
   const title = (body.title ?? `${user.name}'s party`).slice(0, 80);
   const id = partyCode();
@@ -111,15 +126,49 @@ app.get("/api/parties/:id", async (c) => {
   return c.json({ ...row, live: await room.snapshot() });
 });
 
+/**
+ * Trade the caller's ID token (in the header) for a one-time, short-lived
+ * ticket to open this party's WebSocket.
+ */
+app.post("/api/parties/:id/ticket", async (c) => {
+  const id = c.req.param("id").toUpperCase();
+  const exists = await c.env.DB.prepare("SELECT 1 FROM party WHERE id = ?").bind(id).first();
+  if (!exists) return c.json({ error: "not_found" }, 404);
+  const now = Date.now();
+  const ticket = randomId();
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM socket_ticket WHERE expires_at <= ?").bind(now),
+    c.env.DB.prepare("INSERT INTO socket_ticket (id, user_id, party_id, expires_at) VALUES (?, ?, ?, ?)").bind(
+      ticket,
+      c.get("user").id,
+      id,
+      now + TICKET_TTL_MS,
+    ),
+  ]);
+  return c.json({ ticket, expiresAt: now + TICKET_TTL_MS }, 201);
+});
+
+/** Redeem a socket ticket once; returns the member it was issued to. */
+async function redeemTicket(ticket: string, partyId: string, env: Env): Promise<Member | null> {
+  const used = await env.DB.prepare("DELETE FROM socket_ticket WHERE id = ? AND party_id = ? AND expires_at > ? RETURNING user_id")
+    .bind(ticket, partyId, Date.now())
+    .first<{ user_id: string }>();
+  if (!used) return null;
+  const row = await env.DB.prepare("SELECT id, name, image FROM user WHERE id = ?")
+    .bind(used.user_id)
+    .first<{ id: string; name: string; image: string | null }>();
+  return row ? { id: row.id, name: row.name || "Guest", image: row.image } : null;
+}
+
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext) {
-    // WebSocket: /parties/party-room/<code>?token=...
+    // WebSocket: /parties/party-room/<code>?ticket=<one-time ticket>
     const party = await routePartykitRequest(req, env, {
       onBeforeConnect: async (r, lobby) => {
-        const user = await currentUser(r, env);
+        const ticket = new URL(r.url).searchParams.get("ticket");
+        // The ticket is tied to this party, so an unknown party fails here too.
+        const user = ticket ? await redeemTicket(ticket, lobby.name, env) : null;
         if (!user) return new Response("unauthenticated", { status: 401 });
-        const exists = await env.DB.prepare("SELECT 1 FROM party WHERE id = ?").bind(lobby.name).first();
-        if (!exists) return new Response("not found", { status: 404 });
         const headers = new Headers(r.headers);
         headers.set(USER_HEADER, JSON.stringify(user));
         return new Request(r, { headers });

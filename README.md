@@ -62,6 +62,12 @@ keys, audience and issuer = the Firebase project), so it needs no secrets.
 Emulator tokens are accepted only when `FIREBASE_AUTH_EMULATOR_HOST` is set and
 the request is to localhost.
 
+ID tokens travel only in the `Authorization` header. To open a party socket,
+the app first calls `POST /api/parties/:code/ticket` and connects with
+`?ticket=`: a one-time ticket that expires after 60 s, so a token never lands
+in a URL or a log. Each user can create 20 parties an hour, and each socket
+can send bursts of 40 messages, then 10 a second.
+
 ## Deploy (when ready)
 
 ```sh

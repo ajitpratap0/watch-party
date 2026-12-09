@@ -23,7 +23,13 @@ interface ConnState {
   user: Member;
   joinedAt: number;
   chat: Bucket;
+  /** All messages from this connection; caps pings, control and heartbeats. */
+  msgs: Bucket;
 }
+
+/** Per-connection message budget: bursts of 40, then 10 a second. */
+const MSG_BURST = 40;
+const MSG_PER_SEC = 10;
 
 interface RoomMeta {
   hostUserId: string;
@@ -81,7 +87,7 @@ export class PartyRoom extends Server<Env> {
     }
     const user = JSON.parse(raw) as Member;
     const now = Date.now();
-    conn.setState({ user, joinedAt: now, chat: { tokens: 5, at: now } });
+    conn.setState({ user, joinedAt: now, chat: { tokens: 5, at: now }, msgs: { tokens: MSG_BURST, at: now } });
 
     this.refreshHost();
     this.send(conn, {
@@ -103,9 +109,14 @@ export class PartyRoom extends Server<Env> {
   }
 
   async onMessage(conn: Connection, raw: WSMessage) {
-    const me = conn.state as ConnState | null;
-    if (!me) return;
+    const state = conn.state as ConnState | null;
+    if (!state) return;
     const now = Date.now();
+    // Older connection state (before this limit existed) starts with a full budget.
+    const [allowed, msgs] = takeToken(state.msgs ?? { tokens: MSG_BURST, at: now }, now, MSG_BURST, MSG_PER_SEC);
+    const me: ConnState = { ...state, msgs };
+    conn.setState(me);
+    if (!allowed) return this.send(conn, { t: "err", code: "rate_limited", msg: "slow down" });
     const msg = parseClientMessage(typeof raw === "string" ? raw : null);
     if (!msg) return this.send(conn, { t: "err", code: "bad_message", msg: "unrecognised message" });
 

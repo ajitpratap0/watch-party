@@ -61,14 +61,20 @@ class ApiClient {
     return PartyInfo.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
-  /// WebSocket URL for a party, built fresh on every (re)connect so the
-  /// token is never stale. Mobile sockets can't always set headers, so the
-  /// token rides in the query string over TLS.
-  Future<Uri> partySocketUri(String code) async => base.replace(
-    scheme: base.scheme == 'https' ? 'wss' : 'ws',
-    path: '/parties/party-room/${code.toUpperCase()}',
-    queryParameters: {'token': await token() ?? ''},
-  );
+  /// WebSocket URL for a party, built fresh on every (re)connect. Mobile
+  /// sockets can't always set headers, so instead of the ID token the URL
+  /// carries a one-time ticket that the server issues for 60 seconds.
+  Future<Uri> partySocketUri(String code) async {
+    final party = code.toUpperCase();
+    final res = await _send('POST', '/api/parties/$party/ticket');
+    if (res.statusCode != 201) throw ApiException(res.statusCode, res.body);
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    return base.replace(
+      scheme: base.scheme == 'https' ? 'wss' : 'ws',
+      path: '/parties/party-room/$party',
+      queryParameters: {'ticket': body['ticket'] as String},
+    );
+  }
 
   Future<http.Response> _send(
     String method,
