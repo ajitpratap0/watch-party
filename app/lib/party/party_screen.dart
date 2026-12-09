@@ -677,9 +677,8 @@ class _StatsSheetState extends State<_StatsSheet> {
           SyncRoom.gutterXl,
           SyncRoom.gutterXl,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             Text('Sync stats', style: theme.textTheme.titleLarge),
             const SizedBox(height: SyncRoom.gutterSm),
