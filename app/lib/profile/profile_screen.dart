@@ -37,31 +37,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _editName(User user) async {
-    final controller = TextEditingController(text: user.displayName ?? '');
     final name = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Your name'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          maxLength: 40,
-          decoration: const InputDecoration(hintText: 'Name your crew sees'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+      builder: (context) => _NameDialog(initial: user.displayName ?? ''),
     );
-    controller.dispose();
     if (!mounted || name == null || name.isEmpty) return;
     await _run(() async {
       await widget.auth.updateName(name);
@@ -149,6 +128,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
       },
     );
   }
+}
+
+/// Owns its text controller, so it lives exactly as long as the dialog.
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({required this.initial});
+  final String initial;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final _controller = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Your name'),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      textCapitalization: TextCapitalization.words,
+      maxLength: 40,
+      decoration: const InputDecoration(hintText: 'Name your crew sees'),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+        child: const Text('Save'),
+      ),
+    ],
+  );
 }
 
 class _Identity extends StatelessWidget {
