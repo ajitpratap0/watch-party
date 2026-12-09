@@ -3,6 +3,7 @@ import {
   PROTOCOL_VERSION,
   MAX_CHAT_LENGTH,
   HOST_GRACE_MS,
+  LEAVE_CLOSE_CODE,
   applyControl,
   applyHeartbeat,
   initialState,
@@ -60,6 +61,11 @@ export class PartyRoom extends Server<Env> {
   /** Fires when a disconnected host's grace period runs out. */
   async onAlarm() {
     if (this.refreshHost()) this.broadcastMembers();
+    // An alarm can fire a moment early; if the host is still inside the
+    // grace period, check again when it ends.
+    if (this.hostAwaySince !== null) {
+      await this.ctx.storage.setAlarm(this.hostAwaySince + this.hostGraceMs);
+    }
   }
 
   /** Called by the Worker (RPC) right after the party row is created in D1. */
@@ -96,9 +102,10 @@ export class PartyRoom extends Server<Env> {
     this.broadcastMembers(conn.id);
   }
 
-  onClose(conn: Connection) {
+  onClose(conn: Connection, code: number) {
     // The closing socket may still be listed; exclude it explicitly.
-    this.refreshHost(conn.id);
+    // A host who leaves on purpose hands over at once; a dropped one gets the grace period.
+    this.refreshHost(conn.id, code === LEAVE_CLOSE_CODE);
     this.broadcastMembers(undefined, conn.id);
   }
 
@@ -190,12 +197,12 @@ export class PartyRoom extends Server<Env> {
    * then the creator if present; else the earliest joiner.
    * Returns true when the host changed.
    */
-  private refreshHost(excludeConn?: string): boolean {
+  private refreshHost(excludeConn?: string, leftOnPurpose = false): boolean {
     const now = Date.now();
-    const grace = this.hostGraceMs;
+    const grace = leftOnPurpose ? 0 : this.hostGraceMs;
     const next = nextHost(this.host, this.hostAwaySince, this.presentUserIds(excludeConn), this.meta?.hostUserId, now, grace);
     const changed = next.host !== this.host;
-    if (next.awaySince !== null && this.hostAwaySince === null) {
+    if (next.awaySince !== null && this.hostAwaySince === null && grace > 0) {
       // The host just dropped off: re-check once the grace period is over.
       void this.ctx.storage.setAlarm(next.awaySince + grace);
     }

@@ -125,7 +125,7 @@ jobs:
           cp .dev.vars.example .dev.vars
           npx wrangler d1 migrations apply watch-party --local
           # Short host grace period so the e2e test can see the handover.
-          npx wrangler dev --port 8787 --ip 127.0.0.1 --var HOST_GRACE_MS:2000 > wrangler.log 2>&1 &
+          npx wrangler dev --port 8787 --ip 127.0.0.1 --var HOST_GRACE_MS:4000 > wrangler.log 2>&1 &
           for _ in $(seq 1 60); do curl -sf http://127.0.0.1:8787/health && break; sleep 1; done
           curl -sf http://127.0.0.1:8787/health
       - name: Dart client against the server
