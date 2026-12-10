@@ -81,5 +81,7 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Watch Party uses the microphone so you can talk with friends while you watch.</string>
 </dict>
 </plist>

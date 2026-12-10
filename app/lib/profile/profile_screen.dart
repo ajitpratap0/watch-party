@@ -1,0 +1,373 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../api/api_client.dart';
+import '../auth/auth_service.dart';
+import '../sync/drift.dart';
+import '../prefs/app_prefs.dart';
+import '../theme/syncroom.dart';
+import '../ui/glass.dart';
+
+/// SyncRoom "profile & settings": who you are, how sync behaves, sign out.
+class ProfileScreen extends StatefulWidget {
+  const ProfileScreen({super.key, required this.auth, required this.api});
+  final AuthService auth;
+  final ApiClient api;
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _run(Future<void> Function() f) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await f();
+    } on FirebaseAuthException catch (e) {
+      _error = e.message ?? e.code;
+    } catch (e) {
+      _error = '$e';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _editName(User user) async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => _NameDialog(initial: user.displayName ?? ''),
+    );
+    if (!mounted || name == null || name.isEmpty) return;
+    await _run(() async {
+      await widget.auth.updateName(name);
+      await widget.api.setName(name);
+    });
+  }
+
+  Future<void> _signOut() async {
+    await _run(widget.auth.signOut);
+    if (mounted && widget.auth.user == null) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final prefs = PrefsScope.of(context);
+    return StreamBuilder<User?>(
+      stream: widget.auth.userChanges,
+      initialData: widget.auth.user,
+      builder: (context, snap) {
+        final user = snap.data;
+        return ProfileView(
+          name: user?.displayName?.trim() ?? '',
+          how: user == null
+              ? ''
+              : user.isAnonymous
+              ? 'Guest'
+              : (user.email ?? 'Google account'),
+          isGuest: user?.isAnonymous ?? false,
+          busy: _busy,
+          error: _error,
+          prefs: prefs,
+          onEdit: user == null ? null : () => _editName(user),
+          onLinkGoogle: () => _run(widget.auth.signInWithGoogle),
+          onSignOut: user == null ? null : _signOut,
+          errorColor: scheme.error,
+          theme: theme,
+        );
+      },
+    );
+  }
+}
+
+/// The settings layout from the Figma file, without Firebase, so it can be
+/// rendered in tests.
+class ProfileView extends StatelessWidget {
+  const ProfileView({
+    super.key,
+    required this.name,
+    required this.how,
+    required this.isGuest,
+    required this.prefs,
+    required this.onEdit,
+    required this.onLinkGoogle,
+    required this.onSignOut,
+    required this.theme,
+    required this.errorColor,
+    this.busy = false,
+    this.error,
+  });
+  final String name;
+  final String how;
+  final bool isGuest;
+  final AppPrefs prefs;
+  final VoidCallback? onEdit;
+  final VoidCallback onLinkGoogle;
+  final VoidCallback? onSignOut;
+  final ThemeData theme;
+  final Color errorColor;
+  final bool busy;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = theme.colorScheme;
+    final apps = prefs.linkedApps.length;
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: AmbientBackdrop(
+        child: Column(
+          children: [
+            const GlassHeader(leading: BackTitle('Profile & settings')),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(
+                  SyncRoom.pageMargin,
+                  SyncRoom.gutterLg,
+                  SyncRoom.pageMargin,
+                  SyncRoom.section,
+                ),
+                children: [
+                  if (busy) const LinearProgressIndicator(),
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: SyncRoom.gutterMd),
+                      child: Text(error!, style: TextStyle(color: errorColor)),
+                    ),
+                  GlassCard(
+                    padding: const EdgeInsets.all(SyncRoom.gutterLg),
+                    child: Row(
+                      children: [
+                        InitialsAvatar(
+                          name: name,
+                          size: 60,
+                          ring: scheme.primary,
+                        ),
+                        const SizedBox(width: SyncRoom.gutterLg),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                name.isEmpty ? 'No name yet' : name,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleLarge,
+                              ),
+                              Text(
+                                '$how • $apps ${apps == 1 ? 'app' : 'apps'} linked',
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        GlassPillButton(
+                          dense: true,
+                          label: 'Edit',
+                          onPressed: onEdit,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: SyncRoom.section),
+                  const SectionHeader('Watch party defaults'),
+                  const _ToggleRow(
+                    title: 'Auto-duck show audio',
+                    subtitle: 'Lower video volume when a friend speaks • soon',
+                    value: false,
+                  ),
+                  const _ToggleRow(
+                    title: 'Floating video bubbles',
+                    subtitle: 'Cameras stay off for now • soon',
+                    value: false,
+                  ),
+                  _ToggleRow(
+                    title: 'Join rooms muted',
+                    subtitle: 'Keep your mic off until you tap unmute',
+                    value: prefs.joinMuted,
+                    onChanged: prefs.setJoinMuted,
+                  ),
+                  const SizedBox(height: SyncRoom.section),
+                  const SectionHeader('Playback & notifications'),
+                  _ValueRow(
+                    title: 'Sync tolerance',
+                    subtitle:
+                        'Re-align if drift exceeds '
+                        '${DriftPolicy.defaultSeekThreshold}s',
+                    trailing: StatusPill(
+                      '${DriftPolicy.defaultSeekThreshold}s',
+                    ),
+                  ),
+                  const _ValueRow(
+                    title: 'Room invites',
+                    subtitle: 'Push alerts when your crew starts watching',
+                    trailing: StatusPill('SOON'),
+                  ),
+                  if (isGuest) ...[
+                    const SizedBox(height: SyncRoom.section),
+                    const SectionHeader('Keep your account'),
+                    GlassCard(
+                      padding: const EdgeInsets.all(SyncRoom.gutterLg),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'You’re signed in as a guest. Link Google to '
+                              'keep your name and rooms on another phone.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: SyncRoom.gutterMd),
+                          GlassPillButton(
+                            dense: true,
+                            icon: Icons.link,
+                            label: 'Link Google',
+                            onPressed: busy ? null : onLinkGoogle,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: SyncRoom.section),
+                  GlassCard(
+                    radius: 999,
+                    color: scheme.surfaceContainerLowest.withValues(alpha: 0.6),
+                    onTap: busy ? null : onSignOut,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.logout, size: 18, color: scheme.tertiary),
+                        const SizedBox(width: SyncRoom.gutterSm),
+                        Text(
+                          'Sign out',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: scheme.tertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ToggleRow extends StatelessWidget {
+  const _ToggleRow({
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    this.onChanged,
+  });
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => _ValueRow(
+    title: title,
+    subtitle: subtitle,
+    trailing: Switch(value: value, onChanged: onChanged),
+  );
+}
+
+class _ValueRow extends StatelessWidget {
+  const _ValueRow({
+    required this.title,
+    required this.subtitle,
+    required this.trailing,
+  });
+  final String title;
+  final String subtitle;
+  final Widget trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: SyncRoom.gutterSm),
+      child: GlassCard(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: theme.textTheme.titleMedium),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: SyncRoom.gutterSm),
+            trailing,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Owns its text controller, so it lives exactly as long as the dialog.
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({required this.initial});
+  final String initial;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final _controller = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Your name'),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      textCapitalization: TextCapitalization.words,
+      maxLength: 40,
+      decoration: const InputDecoration(hintText: 'Name your crew sees'),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+        child: const Text('Save'),
+      ),
+    ],
+  );
+}

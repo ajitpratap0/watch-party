@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../sync/drift.dart';
+import '../sync/drift_stats.dart';
 import 'party_session.dart';
 
 /// Keeps a [YoutubePlayerController] in step with a [PartySession].
@@ -21,6 +22,9 @@ class PlayerSync {
   final YoutubePlayerController player;
   final DriftPolicy policy;
 
+  /// How far this player has been from the room, for the drift test.
+  final stats = DriftStats();
+
   /// Host seeks larger than this (s) are treated as intentional.
   static const hostSeekThreshold = 1.0;
   static const heartbeatEvery = Duration(seconds: 30);
@@ -31,6 +35,10 @@ class PlayerSync {
   DateTime _lastHeartbeat = DateTime.fromMillisecondsSinceEpoch(0);
   String? _localMediaId;
   bool _busy = false;
+
+  /// A correction was skipped (no clock yet, e.g. right after a reconnect);
+  /// the next tick runs it, for the host too, before anything else.
+  bool _needsCorrect = true;
 
   bool get _suppressed => DateTime.now().isBefore(_suppressUntil);
   void _suppress([Duration d = const Duration(milliseconds: 1500)]) =>
@@ -54,9 +62,25 @@ class PlayerSync {
   }
 
   Future<void> _onTick() async {
-    if (session.state.mediaId == null) return;
-    if (session.isHost && !_suppressed && !_localBuffering) {
+    // Until the clock is synced, the room position is a guess: comparing
+    // against it would make guests jump and the host report a false seek.
+    if (session.state.mediaId == null || !session.clockReady) return;
+    if (_needsCorrect) {
+      // Catch up with the room first. A host who just rejoined must not
+      // report a stale or empty player as a seek for everyone.
+      await _correct();
+      return;
+    }
+    if (session.isHost &&
+        !_suppressed &&
+        !_localBuffering &&
+        _localMediaId == session.state.mediaId) {
       final local = await player.currentTime;
+      final room = _roomPosition;
+      // A bigger gap is the host scrubbing, not drift; it's reported below.
+      if ((local - room).abs() <= hostSeekThreshold) {
+        _record(local, room, corrected: false);
+      }
       // Host scrubbed the timeline: tell the room.
       if ((local - _roomPosition).abs() > hostSeekThreshold) {
         session.seek(local);
@@ -68,23 +92,38 @@ class PlayerSync {
       }
       return;
     }
-    await _correct();
+    await _correct(sample: true);
   }
 
-  Future<void> _correct() async {
+  /// [sample]: record drift (only the steady 1 s tick does, so the stats
+  /// measure drift rather than the jump right after a host's seek).
+  Future<void> _correct({bool sample = false}) async {
     if (_busy) return;
+    if (!session.clockReady) {
+      // The 1 s tick retries once the first pong has set the clock.
+      _needsCorrect = true;
+      return;
+    }
+    _needsCorrect = false;
     _busy = true;
     try {
       final s = session.state;
+      // Read the player first, then the room, so both describe one moment.
+      final local = await player.currentTime;
+      final room = _roomPosition;
       final c = policy.decide(
         roomMediaId: s.mediaId,
         roomPlaying: s.playing,
-        roomPosition: _roomPosition,
+        roomPosition: room,
         localMediaId: _localMediaId,
         localPlaying: _localPlaying,
-        localPosition: await player.currentTime,
+        localPosition: local,
         localBuffering: _localBuffering,
       );
+      // Right after our own seek or load the player is still settling.
+      if (sample && !_suppressed) {
+        _record(local, room, corrected: c is! NoCorrection);
+      }
       switch (c) {
         case NoCorrection():
           return;
@@ -112,6 +151,26 @@ class PlayerSync {
     } finally {
       _busy = false;
     }
+  }
+
+  /// Log a drift sample while both the room and this player are playing
+  /// the same media (other states say nothing about sync quality).
+  void _record(double local, double room, {required bool corrected}) {
+    final s = session.state;
+    if (s.mediaId == null ||
+        s.mediaId != _localMediaId ||
+        !s.playing ||
+        !_localPlaying) {
+      return;
+    }
+    stats.add(
+      DriftSample(
+        at: DateTime.now().millisecondsSinceEpoch,
+        drift: local - room,
+        corrected: corrected,
+        rttMs: session.client.clock.bestRttMs,
+      ),
+    );
   }
 
   void dispose() {

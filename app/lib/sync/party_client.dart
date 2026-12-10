@@ -60,12 +60,19 @@ class PartyClient {
     _channel?.sink.add(jsonEncode(msg));
   }
 
+  /// Close code that tells the server we left on purpose, so the host role
+  /// passes on at once instead of waiting out the reconnect grace period.
+  static const leaveCloseCode = 4000;
+
   Future<void> close() async {
     _closed = true;
     _pingTimer?.cancel();
     _retryTimer?.cancel();
+    // Send the leave close code before dropping our listener: cancelling the
+    // stream first can close the socket without it, and the server would
+    // then treat a deliberate leave as a drop and hold the host role.
+    await _channel?.sink.close(leaveCloseCode, 'leaving');
     await _sub?.cancel();
-    await _channel?.sink.close();
     _setStatus(ConnectionStatus.closed);
     await _messages.close();
     await _status.close();
@@ -121,6 +128,10 @@ class PartyClient {
       (_) => send(Outgoing.ping(_now())),
     );
   }
+
+  /// Test hook: drop the socket as a flaky network would. The client
+  /// reconnects as usual.
+  Future<void> debugDropConnection() async => _channel?.sink.close();
 
   void _onData(dynamic data) {
     if (data is! String) return;

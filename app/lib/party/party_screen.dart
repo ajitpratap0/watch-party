@@ -1,37 +1,84 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../api/api_client.dart';
+import '../apps/streaming_apps.dart';
+import '../prefs/app_prefs.dart';
 import '../sync/party_client.dart';
+import '../sync/protocol.dart';
+import '../theme/syncroom.dart';
+import '../ui/glass.dart';
+import '../voice/voice_service.dart';
+import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
 import 'party_session.dart';
 import 'player_sync.dart';
+import 'sync_health.dart';
 
+/// The live watch party room (Figma "Live Watch Party Room" and its
+/// resyncing, retry and back-in-sync states).
 class PartyScreen extends StatefulWidget {
   const PartyScreen({
     super.key,
     required this.api,
     required this.code,
     required this.title,
+    this.app = StreamingApp.youtube,
+    this.initialVideoId,
+    this.voiceOn = true,
+    this.chatOn = true,
   });
   final ApiClient api;
   final String code;
   final String title;
+  final StreamingApp app;
+
+  /// Host only: a video to load as soon as the room is ready.
+  final String? initialVideoId;
+
+  /// Room modes picked on the create screen.
+  final bool voiceOn;
+  final bool chatOn;
 
   @override
   State<PartyScreen> createState() => _PartyScreenState();
+}
+
+/// A line in the chat stream that isn't a message ("Priya joined").
+class RoomEvent {
+  const RoomEvent(this.at, this.text);
+  final int at;
+  final String text;
 }
 
 class _PartyScreenState extends State<PartyScreen> {
   late final PartySession session;
   late final YoutubePlayerController player;
   late final PlayerSync sync;
+  late final CloudflareVoice voice;
+  bool _voiceAvailable = false;
   final _chatInput = TextEditingController();
   final _videoInput = TextEditingController();
+
+  /// The sync card reacts to drift the crew would notice, not to every
+  /// small correction the player makes on its own.
+  final _tracker = SyncHealthTracker(tolerance: 1.0);
+  final _health = ValueNotifier<SyncHealth>(SyncHealth.ok);
+  late final Timer _tick;
+
+  String? _pendingVideo;
+  Set<String>? _memberIds;
+  final _events = <RoomEvent>[];
+  bool _wasInVoice = false;
 
   @override
   void initState() {
     super.initState();
+    _pendingVideo = widget.initialVideoId;
     session = PartySession(
       widget.code,
       PartyClient(uri: () => widget.api.partySocketUri(widget.code)),
@@ -45,23 +92,104 @@ class _PartyScreenState extends State<PartyScreen> {
       ),
     );
     sync = PlayerSync(session, player);
+    voice = CloudflareVoice(
+      api: widget.api,
+      code: widget.code,
+      announce: session.sendRaw,
+    );
+    session.voice = voice;
+    session.addListener(_onSession);
+    voice.status.addListener(_onVoice);
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => _checkHealth());
+    if (widget.voiceOn) {
+      widget.api.voiceEnabled().catchError((Object _) => false).then((on) {
+        if (mounted) setState(() => _voiceAvailable = on);
+      });
+    }
   }
 
   @override
   void dispose() {
+    _tick.cancel();
+    session.removeListener(_onSession);
+    voice.status.removeListener(_onVoice);
+    session.voice = null;
     sync.dispose();
+    unawaited(voice.dispose());
     session.dispose();
     player.close();
     _chatInput.dispose();
     _videoInput.dispose();
+    _health.dispose();
     super.dispose();
   }
 
+  void _onSession() {
+    // A video picked on the create screen plays once we hold the remote.
+    if (_pendingVideo != null &&
+        session.status == ConnectionStatus.connected &&
+        session.isHost &&
+        session.state.mediaId == null) {
+      session.load(_pendingVideo!);
+      _pendingVideo = null;
+    }
+    // Joins and leaves show as small lines in the chat.
+    final ids = {for (final m in session.members) m.id};
+    final before = _memberIds;
+    if (before != null && session.me != null) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (final m in session.members) {
+        if (!before.contains(m.id) && m.id != session.me!.id) {
+          _events.add(RoomEvent(now, '${m.name} joined the room'));
+        }
+      }
+      for (final id in before.difference(ids)) {
+        _events.add(RoomEvent(now, '${_names[id] ?? 'Someone'} left'));
+      }
+      if (_events.length > 50) _events.removeAt(0);
+    }
+    if (session.members.isNotEmpty) _memberIds = ids;
+    _names.addAll({for (final m in session.members) m.id: m.name});
+  }
+
+  final _names = <String, String>{};
+
+  void _onVoice() {
+    final live = voice.status.value == VoiceStatus.live;
+    // Profile setting: join rooms muted.
+    if (live && !_wasInVoice && !voice.muted.value) {
+      if (mounted && PrefsScope.of(context).joinMuted) {
+        unawaited(voice.setMuted(true));
+      }
+    }
+    _wasInVoice = live;
+  }
+
+  void _checkHealth() {
+    final latest = sync.stats.latest;
+    _health.value = _tracker.update(
+      now: DateTime.now(),
+      drift: latest?.drift,
+      sampledAt: latest == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(latest.at),
+    );
+  }
+
+  /// "Resync now": jump straight to where the room is.
+  Future<void> _resync() async {
+    final s = session.state;
+    if (s.mediaId == null) return;
+    _tracker.reset();
+    await player.seekTo(
+      seconds: s.expectedPosition(session.serverNow()),
+      allowSeekAhead: true,
+    );
+    if (s.playing) await player.playVideo();
+  }
+
   void _loadVideo() {
-    final text = _videoInput.text.trim();
-    final id =
-        YoutubePlayerController.convertUrlToId(text) ??
-        (text.length == 11 ? text : null);
+    final id = youtubeIdFrom(_videoInput.text);
     if (id == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('That doesn’t look like a YouTube link')),
@@ -73,87 +201,173 @@ class _PartyScreenState extends State<PartyScreen> {
     FocusScope.of(context).unfocus();
   }
 
+  void _sendChat() {
+    session.sendChat(_chatInput.text);
+    _chatInput.clear();
+  }
+
+  void _showInvite() => showModalBottomSheet<void>(
+    context: context,
+    builder: (_) => InviteSheet(code: widget.code),
+  );
+
+  void _showStats() => showModalBottomSheet<void>(
+    context: context,
+    builder: (_) => _StatsSheet(
+      session: session,
+      sync: sync,
+      voice: voice,
+      code: widget.code,
+    ),
+  );
+
+  void _showRemote() => showModalBottomSheet<void>(
+    context: context,
+    builder: (_) => _RemoteSheet(session: session),
+  );
+
+  @override
+  Widget build(BuildContext context) => RoomView(
+    title: widget.title,
+    app: widget.app,
+    session: session,
+    player: YoutubePlayer(controller: player),
+    health: _health,
+    voice: _voiceAvailable ? voice : null,
+    chatOn: widget.chatOn,
+    events: _events,
+    chatInput: _chatInput,
+    videoInput: _videoInput,
+    onSend: _sendChat,
+    onLoadVideo: _loadVideo,
+    onResync: _resync,
+    onStats: _showStats,
+    onInvite: _showInvite,
+    onPassRemote: _showRemote,
+  );
+}
+
+/// The room's layout, apart from the player, socket and voice plumbing in
+/// [PartyScreen], so it can be rendered and tested on its own.
+class RoomView extends StatelessWidget {
+  const RoomView({
+    super.key,
+    required this.title,
+    required this.app,
+    required this.session,
+    required this.player,
+    required this.health,
+    required this.voice,
+    required this.chatOn,
+    required this.events,
+    required this.chatInput,
+    required this.videoInput,
+    required this.onSend,
+    required this.onLoadVideo,
+    required this.onResync,
+    required this.onStats,
+    required this.onInvite,
+    required this.onPassRemote,
+  });
+  final String title;
+  final StreamingApp app;
+  final PartySession session;
+  final Widget player;
+  final ValueListenable<SyncHealth> health;
+  final CloudflareVoice? voice;
+  final bool chatOn;
+  final List<RoomEvent> events;
+  final TextEditingController chatInput;
+  final TextEditingController videoInput;
+  final VoidCallback onSend;
+  final VoidCallback onLoadVideo;
+  final VoidCallback onResync;
+  final VoidCallback onStats;
+  final VoidCallback onInvite;
+  final VoidCallback onPassRemote;
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
         return Scaffold(
-          appBar: AppBar(
-            title: Text(widget.title),
-            actions: [
-              TextButton.icon(
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: widget.code));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Party code copied')),
-                  );
-                },
-                icon: const Icon(Icons.copy, size: 16),
-                label: Text(widget.code),
-              ),
-            ],
-          ),
-          body: Column(
-            children: [
-              if (session.status != ConnectionStatus.connected)
-                const LinearProgressIndicator(minHeight: 2),
-              YoutubePlayer(controller: player),
-              _MembersBar(session: session),
-              if (session.isHost)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _videoInput,
-                          decoration: const InputDecoration(
-                            hintText: 'Paste a YouTube link',
-                            isDense: true,
+          backgroundColor: Colors.transparent,
+          body: AmbientBackdrop(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                // Keep room for chat: the player takes at most 30% of the
+                // height, and the controls step aside while typing.
+                final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+                final playerHeight = math.min(
+                  (box.maxWidth - 2 * SyncRoom.pageMargin) * 9 / 16,
+                  box.maxHeight * 0.3,
+                );
+                return Column(
+                  children: [
+                    _RoomHeader(
+                      title: title,
+                      app: app,
+                      session: session,
+                      health: health,
+                      onStats: onStats,
+                      onInvite: onInvite,
+                    ),
+                    if (session.status != ConnectionStatus.connected)
+                      const LinearProgressIndicator(minHeight: 2),
+                    const SizedBox(height: SyncRoom.gutterLg),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: SyncRoom.pageMargin,
+                      ),
+                      child: SizedBox(
+                        height: playerHeight,
+                        child: _Stage(session: session, player: player),
+                      ),
+                    ),
+                    if (!typing) _SyncCard(health: health, onResync: onResync),
+                    if (!typing)
+                      _RoomControls(
+                        session: session,
+                        voice: voice,
+                        onPassRemote: onPassRemote,
+                      ),
+                    if (!typing && chatOn)
+                      _Reactions(onReact: session.sendChat),
+                    if (session.isHost)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          SyncRoom.pageMargin,
+                          SyncRoom.gutterSm,
+                          SyncRoom.pageMargin,
+                          SyncRoom.gutterSm,
+                        ),
+                        child: GlassField(
+                          controller: videoInput,
+                          hint: 'Paste a YouTube link',
+                          icon: Icons.link,
+                          onSubmitted: (_) => onLoadVideo(),
+                          suffix: IconButton(
+                            tooltip: 'Play for everyone',
+                            onPressed: onLoadVideo,
+                            icon: Icon(
+                              Icons.play_circle,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
                           ),
-                          onSubmitted: (_) => _loadVideo(),
                         ),
                       ),
-                      IconButton(
-                        onPressed: _loadVideo,
-                        icon: const Icon(Icons.play_circle),
-                      ),
-                    ],
-                  ),
-                ),
-              Expanded(child: _ChatList(session: session)),
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 4, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _chatInput,
-                          decoration: const InputDecoration(
-                            hintText: 'Say something',
-                            isDense: true,
-                          ),
-                          onSubmitted: (t) {
-                            session.sendChat(t);
-                            _chatInput.clear();
-                          },
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.send),
-                        onPressed: () {
-                          session.sendChat(_chatInput.text);
-                          _chatInput.clear();
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+                    Expanded(
+                      child: chatOn
+                          ? _ChatList(session: session, events: events)
+                          : const SizedBox.shrink(),
+                    ),
+                    if (chatOn)
+                      _ChatDock(controller: chatInput, onSend: onSend),
+                  ],
+                );
+              },
+            ),
           ),
         );
       },
@@ -161,28 +375,472 @@ class _PartyScreenState extends State<PartyScreen> {
   }
 }
 
-class _MembersBar extends StatelessWidget {
-  const _MembersBar({required this.session});
+/// Title, app tag and the live sync line ("Synced • 00:42:18").
+class _RoomHeader extends StatelessWidget {
+  const _RoomHeader({
+    required this.title,
+    required this.app,
+    required this.session,
+    required this.health,
+    required this.onStats,
+    required this.onInvite,
+  });
+  final String title;
+  final StreamingApp app;
   final PartySession session;
+  final ValueListenable<SyncHealth> health;
+  final VoidCallback onStats;
+  final VoidCallback onInvite;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 48,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+    final t = Theme.of(context).textTheme;
+    return GlassHeader(
+      leading: Row(
         children: [
-          for (final m in session.members)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-              child: Chip(
-                avatar: m.id == session.hostId
-                    ? const Icon(Icons.star, size: 16)
-                    : null,
-                label: Text(
-                  m.id == session.me?.id ? '${m.name} (you)' : m.name,
+          GlassIconButton(
+            icon: Icons.expand_more,
+            tooltip: 'Leave room',
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          const SizedBox(width: SyncRoom.gutterSm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.titleMedium,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    AppTag(app),
+                  ],
                 ),
+                ValueListenableBuilder(
+                  valueListenable: health,
+                  builder: (context, h, _) =>
+                      _SyncStatus(session: session, health: h),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GlassIconButton(
+            icon: Icons.query_stats,
+            tooltip: 'Sync stats',
+            onPressed: onStats,
+          ),
+          const SizedBox(width: SyncRoom.gutterSm),
+          GlassIconButton(
+            icon: Icons.person_add,
+            tooltip: 'Invite friends',
+            onPressed: onInvite,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Synced • 00:42:18", "Syncing • 2s behind", "Out of sync • 2s behind".
+class _SyncStatus extends StatelessWidget {
+  const _SyncStatus({required this.session, required this.health});
+  final PartySession session;
+  final SyncHealth health;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final connected = session.status == ConnectionStatus.connected;
+    final String label;
+    final Color color;
+    String offBy() => health.ahead
+        ? '${health.secondsBehind}s ahead'
+        : '${health.secondsBehind}s behind';
+    if (!connected) {
+      label = 'Connecting…';
+      color = s.onSurfaceVariant;
+    } else if (session.state.mediaId == null) {
+      label = session.isHost
+          ? 'Paste a link to start'
+          : 'Waiting for the host to pick';
+      color = s.onSurfaceVariant;
+    } else if (health.phase == SyncPhase.syncing) {
+      label = 'Syncing • ${offBy()}';
+      color = s.primary;
+    } else if (health.phase == SyncPhase.stuck) {
+      label = 'Out of sync • ${offBy()}';
+      color = s.tertiary;
+    } else {
+      final at = formatClock(
+        session.state.expectedPosition(session.serverNow()),
+      );
+      label = '${session.state.playing ? 'Synced' : 'Paused'} • $at';
+      color = s.secondary;
+    }
+    return Text(
+      label,
+      overflow: TextOverflow.ellipsis,
+      style: SyncRoom.monoSmall(color),
+    );
+  }
+}
+
+/// The rounded player with the crew's bubbles in the corner. Cameras are
+/// off by default, so the bubbles show initials; mint ring = in voice.
+class _Stage extends StatelessWidget {
+  const _Stage({required this.session, required this.player});
+  final PartySession session;
+  final Widget player;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final inVoice = {for (final p in session.voicePeers) p.userId};
+    final crew = session.members.take(3).toList();
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: s.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(SyncRoom.radius2xl),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x40000000),
+            blurRadius: 50,
+            offset: Offset(0, 25),
+            spreadRadius: -12,
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(SyncRoom.radius2xl),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Center(child: player),
+            if (session.state.mediaId == null)
+              Center(
+                child: Icon(Icons.smart_display, size: 40, color: s.outline),
+              ),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: Row(
+                children: [
+                  for (final m in crew)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Tooltip(
+                        message: m.id == session.me?.id
+                            ? '${m.name} (you)'
+                            : m.name,
+                        child: InitialsAvatar(
+                          name: m.name,
+                          size: 36,
+                          ring: inVoice.contains(m.id) ? SyncRoom.mint : null,
+                          badge: inVoice.contains(m.id)
+                              ? Container(
+                                  width: 14,
+                                  height: 14,
+                                  decoration: const BoxDecoration(
+                                    color: SyncRoom.mint,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    Icons.mic,
+                                    size: 10,
+                                    color: s.onSecondary,
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Recovery card: "Getting you back in sync", "You're still behind" with
+/// "Resync now", and "Back in sync". Hidden while all is well.
+class _SyncCard extends StatelessWidget {
+  const _SyncCard({required this.health, required this.onResync});
+  final ValueListenable<SyncHealth> health;
+  final VoidCallback onResync;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder(
+      valueListenable: health,
+      builder: (context, h, _) {
+        final theme = Theme.of(context);
+        final s = theme.colorScheme;
+        final (String title, String body, Widget trailing)? content =
+            switch (h.phase) {
+              SyncPhase.synced => null,
+              SyncPhase.syncing => (
+                'Getting you back in sync',
+                'Catching up to the crew automatically.',
+                const StatusPill('AUTO SYNC', tone: PillTone.primary),
+              ),
+              SyncPhase.stuck => (
+                h.ahead ? 'You’re ahead of the crew' : 'You’re still behind',
+                'Try again to catch up.',
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                  ),
+                  onPressed: onResync,
+                  child: const Text('Resync now'),
+                ),
+              ),
+              SyncPhase.recovered => (
+                'Back in sync',
+                'You’re watching with the crew again.',
+                Icon(Icons.check_circle, color: s.secondary),
+              ),
+            };
+        return AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          child: content == null
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    SyncRoom.pageMargin,
+                    SyncRoom.gutterMd,
+                    SyncRoom.pageMargin,
+                    0,
+                  ),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: GlassCard(
+                      radius: 18,
+                      color: const Color(0xF5161924),
+                      borderColor: h.phase == SyncPhase.recovered
+                          ? s.secondary.withValues(alpha: 0.35)
+                          : s.primary.withValues(alpha: 0.34),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  content.$1,
+                                  style: theme.textTheme.titleMedium,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  content.$2,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: s.onSurfaceVariant,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: SyncRoom.gutterMd),
+                          content.$3,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+        );
+      },
+    );
+  }
+}
+
+/// The voice capsule: `VOICE • 4`, mic, camera, "Pass remote".
+class _RoomControls extends StatelessWidget {
+  const _RoomControls({
+    required this.session,
+    required this.voice,
+    required this.onPassRemote,
+  });
+  final PartySession session;
+
+  /// Null when the server has no voice or the room turned it off.
+  final CloudflareVoice? voice;
+  final VoidCallback onPassRemote;
+
+  @override
+  Widget build(BuildContext context) {
+    final v = voice;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        SyncRoom.pageMargin,
+        SyncRoom.gutterLg,
+        SyncRoom.pageMargin,
+        0,
+      ),
+      child: v == null
+          ? _capsule(context, null)
+          : ListenableBuilder(
+              listenable: Listenable.merge([v.status, v.muted]),
+              builder: (context, _) => _capsule(context, v),
+            ),
+    );
+  }
+
+  Widget _capsule(BuildContext context, CloudflareVoice? v) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final status = v?.status.value ?? VoiceStatus.off;
+    final inCall = status == VoiceStatus.live;
+    final muted = v?.muted.value ?? false;
+    final String label;
+    if (v == null) {
+      label = '${session.members.length} WATCHING';
+    } else if (status == VoiceStatus.failed) {
+      label = 'VOICE • RETRY';
+    } else {
+      // The server's list includes this phone once its mic is live.
+      label = 'VOICE • ${session.voicePeers.length}';
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Glass.fill(s),
+        borderRadius: Glass.pill,
+        border: Border.all(color: Glass.ringBright),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Tooltip(
+                  message: status == VoiceStatus.failed
+                      ? 'Voice didn’t connect. Tap Join voice to retry.'
+                      : '',
+                  child: StatusPill(
+                    label,
+                    tone: inCall || v == null
+                        ? PillTone.mint
+                        : PillTone.neutral,
+                    icon: v == null ? Icons.groups : Icons.graphic_eq,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: SyncRoom.gutterSm),
+            if (v != null) ...[
+              if (inCall) ...[
+                GlassIconButton(
+                  icon: muted ? Icons.mic_off : Icons.mic,
+                  tooltip: muted ? 'Unmute' : 'Mute',
+                  onPressed: () => v.setMuted(!muted),
+                ),
+                const SizedBox(width: 4),
+                GlassIconButton(
+                  icon: Icons.call_end,
+                  tooltip: 'Leave voice',
+                  iconColor: s.error,
+                  onPressed: v.leave,
+                ),
+              ] else
+                GlassPillButton(
+                  dense: true,
+                  icon: Icons.mic,
+                  label: 'Join voice',
+                  onPressed: status == VoiceStatus.joining
+                      ? null
+                      : () => _join(context, v),
+                ),
+              const SizedBox(width: 4),
+            ],
+            // Cameras are off by default and video isn't built yet.
+            const GlassIconButton(
+              icon: Icons.videocam_off,
+              tooltip: 'Video bubbles are coming soon',
+              onPressed: null,
+            ),
+            if (session.isHost && session.members.length > 1) ...[
+              const SizedBox(width: 4),
+              GlassPillButton(
+                dense: true,
+                label: 'Pass remote',
+                onPressed: onPassRemote,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _join(BuildContext context, CloudflareVoice v) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await v.join();
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text('Voice didn’t connect: $e')));
+  }
+}
+
+/// Quick reactions; each goes to the room chat as an emoji.
+class _Reactions extends StatelessWidget {
+  const _Reactions({required this.onReact});
+  final ValueChanged<String> onReact;
+
+  static const _items = [
+    (Icons.local_fire_department, Color(0xFFFFB59C), '🔥', 'Fire'),
+    (Icons.sentiment_very_satisfied, Color(0xFFB7C4FF), '😂', 'Laugh'),
+    (Icons.celebration, Color(0xFF4EDEA3), '🎉', 'Celebrate'),
+    (Icons.thumb_up, Color(0xFFB7C4FF), '👍', 'Thumbs up'),
+    (Icons.favorite, Color(0xFFFFB4AB), '❤️', 'Heart'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: SyncRoom.pageMargin,
+        vertical: SyncRoom.gutterMd,
+      ),
+      child: Row(
+        children: [
+          Text(
+            'React',
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const Spacer(),
+          for (final (icon, color, emoji, name) in _items)
+            Padding(
+              padding: const EdgeInsets.only(left: SyncRoom.gutterSm),
+              child: GlassIconButton(
+                icon: icon,
+                size: 40,
+                iconColor: color,
+                color: Glass.fill(theme.colorScheme),
+                tooltip: '$name reaction',
+                onPressed: () => onReact(emoji),
               ),
             ),
         ],
@@ -192,33 +850,398 @@ class _MembersBar extends StatelessWidget {
 }
 
 class _ChatList extends StatelessWidget {
-  const _ChatList({required this.session});
+  const _ChatList({required this.session, required this.events});
+  final PartySession session;
+  final List<RoomEvent> events;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <(int, Object)>[
+      for (final m in session.chat) (m.at, m),
+      for (final e in events) (e.at, e),
+    ]..sort((a, b) => b.$1.compareTo(a.$1));
+    return ListView.builder(
+      reverse: true,
+      padding: const EdgeInsets.fromLTRB(
+        SyncRoom.pageMargin,
+        SyncRoom.gutterSm,
+        SyncRoom.pageMargin,
+        SyncRoom.gutterSm,
+      ),
+      itemCount: items.length,
+      itemBuilder: (context, i) => switch (items[i].$2) {
+        final ChatMessage m => _Bubble(message: m, session: session),
+        final RoomEvent e => _EventLine(e.text),
+        _ => const SizedBox.shrink(),
+      },
+    );
+  }
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble({required this.message, required this.session});
+  final ChatMessage message;
   final PartySession session;
 
   @override
   Widget build(BuildContext context) {
-    final items = session.chat.reversed.toList();
-    return ListView.builder(
-      reverse: true,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      itemCount: items.length,
-      itemBuilder: (context, i) {
-        final m = items[i];
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: '${m.from.name}  ',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final m = message;
+    final mine = m.from.id == session.me?.id;
+    final time = TimeOfDay.fromDateTime(
+      DateTime.fromMillisecondsSinceEpoch(m.at),
+    );
+    String two(int n) => n.toString().padLeft(2, '0');
+    // A stable colour per person, like the design's blue and mint names.
+    final nameColor = mine
+        ? s.secondary
+        : [s.primary, s.secondary, s.tertiary][m.from.id.hashCode.abs() % 3];
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InitialsAvatar(
+            name: m.from.name,
+            size: 32,
+            ring: m.from.id == session.hostId ? SyncRoom.mint : null,
+          ),
+          const SizedBox(width: SyncRoom.gutterSm),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Glass.fill(s),
+                border: Border.all(color: Glass.ring),
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(4),
+                  topRight: Radius.circular(24),
+                  bottomLeft: Radius.circular(24),
+                  bottomRight: Radius.circular(24),
                 ),
-                TextSpan(text: m.text),
-              ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          mine ? 'You' : m.from.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: nameColor,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '${two(time.hour)}:${two(time.minute)}',
+                        style: SyncRoom.monoSmall(s.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(m.text, style: theme.textTheme.bodyMedium),
+                ],
+              ),
             ),
           ),
-        );
-      },
+        ],
+      ),
+    );
+  }
+}
+
+class _EventLine extends StatelessWidget {
+  const _EventLine(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          decoration: BoxDecoration(
+            color: Glass.fill(theme.colorScheme),
+            borderRadius: Glass.pill,
+            border: Border.all(color: Glass.ring),
+          ),
+          child: Text(
+            text,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Floating chat input dock at the bottom of the room.
+class _ChatDock extends StatelessWidget {
+  const _ChatDock({required this.controller, required this.onSend});
+  final TextEditingController controller;
+  final VoidCallback onSend;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return GlassDock(
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: controller,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => onSend(),
+              decoration: const InputDecoration(
+                hintText: 'Say something to the crew…',
+                filled: false,
+                isDense: true,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+              ),
+            ),
+          ),
+          IconButton.filled(
+            tooltip: 'Send',
+            style: IconButton.styleFrom(
+              backgroundColor: s.primary,
+              foregroundColor: s.onPrimary,
+              fixedSize: const Size.square(40),
+            ),
+            onPressed: onSend,
+            icon: const Icon(Icons.send, size: 18),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Pass playback remote": the host picks who controls play, pause and scrub.
+class _RemoteSheet extends StatelessWidget {
+  const _RemoteSheet({required this.session});
+  final PartySession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: SyncRoom.gutterXl,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Pass playback remote',
+                    style: theme.textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: SyncRoom.gutterSm),
+                  Text(
+                    'Choose who controls play, pause and scrub.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: SyncRoom.gutterMd),
+            for (final m in session.members)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: SyncRoom.gutterXl,
+                ),
+                leading: InitialsAvatar(
+                  name: m.name,
+                  ring: m.id == session.hostId ? SyncRoom.mint : null,
+                ),
+                title: Text(
+                  m.id == session.me?.id ? '${m.name} (you)' : m.name,
+                ),
+                subtitle: m.id == session.hostId
+                    ? const Text('Currently holding remote')
+                    : null,
+                trailing: m.id == session.hostId
+                    ? Text(
+                        'ACTIVE',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.secondary,
+                        ),
+                      )
+                    : FilledButton.tonal(
+                        onPressed: session.isHost
+                            ? () {
+                                session.handOver(m.id);
+                                Navigator.of(context).pop();
+                              }
+                            : null,
+                        child: const Text('Pass'),
+                      ),
+              ),
+            const SizedBox(height: SyncRoom.gutterMd),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Live sync numbers for the real-device drift test, with a CSV export.
+class _StatsSheet extends StatefulWidget {
+  const _StatsSheet({
+    required this.session,
+    required this.sync,
+    required this.voice,
+    required this.code,
+  });
+  final PartySession session;
+  final PlayerSync sync;
+  final CloudflareVoice voice;
+  final String code;
+
+  @override
+  State<_StatsSheet> createState() => _StatsSheetState();
+}
+
+class _StatsSheetState extends State<_StatsSheet> {
+  late final Timer _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  String _s(double? v) => v == null ? '–' : '${v.toStringAsFixed(3)} s';
+
+  String get _voiceLine {
+    final v = widget.voice;
+    final joinMs = v.lastJoinMs;
+    final peers = widget.session.voicePeers;
+    final unmuted = peers.where((p) => !p.muted).length;
+    return '${v.status.value.name}'
+        '${joinMs == null ? '' : ', joined in $joinMs ms'}'
+        ' · ${peers.length} on mic, $unmuted unmuted';
+  }
+
+  void _copy() {
+    final stats = widget.sync.stats;
+    final clock = widget.session.client.clock;
+    final report = [
+      '# room ${widget.code}',
+      '# offset_ms ${clock.offsetMs}, best_rtt_ms ${clock.bestRttMs ?? ''}',
+      '# samples ${stats.samples.length}, corrections ${stats.corrections}',
+      '# voice $_voiceLine',
+      stats.toCsv(),
+    ].join('\n');
+    Clipboard.setData(ClipboardData(text: report));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Sync report copied')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final stats = widget.sync.stats;
+    final clock = widget.session.client.clock;
+    final within = stats.withinGate();
+    final rows = <(String, String)>[
+      ('Now', _s(stats.latest?.drift)),
+      ('Median', _s(stats.percentile(0.5))),
+      ('95th percentile', _s(stats.percentile(0.95))),
+      ('Worst', _s(stats.percentile(1))),
+      (
+        'Within 0.25 s',
+        within == null ? '–' : '${(within * 100).toStringAsFixed(0)}%',
+      ),
+      ('Corrections', '${stats.corrections}'),
+      ('Samples', '${stats.samples.length}'),
+      ('Clock offset', '${clock.offsetMs} ms'),
+      ('Best ping', clock.bestRttMs == null ? '–' : '${clock.bestRttMs} ms'),
+      ('Voice', _voiceLine),
+    ];
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          SyncRoom.gutterXl,
+          0,
+          SyncRoom.gutterXl,
+          SyncRoom.gutterXl,
+        ),
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Text('Sync stats', style: theme.textTheme.titleLarge),
+            const SizedBox(height: SyncRoom.gutterSm),
+            Text(
+              'How far this phone is from the room while both play. '
+              'The goal is under 0.25 s.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: SyncRoom.gutterLg),
+            for (final (label, value) in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(label, style: theme.textTheme.bodyMedium),
+                    ),
+                    Text(value, style: SyncRoom.monoSmall(scheme.onSurface)),
+                  ],
+                ),
+              ),
+            const SizedBox(height: SyncRoom.gutterLg),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => setState(stats.clear),
+                    child: const Text('Reset'),
+                  ),
+                ),
+                const SizedBox(width: SyncRoom.gutterMd),
+                Expanded(
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.content_copy),
+                    label: const Text('Copy report'),
+                    onPressed: stats.samples.isEmpty ? null : _copy,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -80,7 +80,13 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: dart format --output=none --set-exit-if-changed lib test integration_server_test
+      - name: Check formatting (prints the fix when it fails)
+        run: |
+          if ! dart format --output=none --set-exit-if-changed lib test integration_server_test; then
+            dart format lib test integration_server_test > /dev/null
+            git --no-pager diff
+            exit 1
+          fi
       - run: flutter analyze --fatal-infos
       - run: flutter test test --coverage
       - uses: actions/upload-artifact@v7
@@ -124,7 +130,8 @@ jobs:
           npm ci
           cp .dev.vars.example .dev.vars
           npx wrangler d1 migrations apply watch-party --local
-          npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
+          # Short host grace period so the e2e test can see the handover.
+          npx wrangler dev --port 8787 --ip 127.0.0.1 --var HOST_GRACE_MS:4000 > wrangler.log 2>&1 &
           for _ in $(seq 1 60); do curl -sf http://127.0.0.1:8787/health && break; sleep 1; done
           curl -sf http://127.0.0.1:8787/health
       - name: Dart client against the server
@@ -132,6 +139,9 @@ jobs:
         run: |
           flutter pub get
           WP_API=http://127.0.0.1:8787 WP_AUTH_EMULATOR=127.0.0.1:9099 flutter test integration_server_test
+      - name: Show server log
+        if: failure()
+        run: tail -n 150 server/wrangler.log || true
       - name: Upload logs
         if: failure()
         uses: actions/upload-artifact@v7
@@ -158,7 +168,19 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --debug
+      - name: Use the phone-test signing key when available
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_TEST_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/test.jks"
+            echo "WP_TEST_KEYSTORE=$RUNNER_TEMP/test.jks" >> "$GITHUB_ENV"
+          fi
+      - name: Build debug APK
+        env:
+          WP_TEST_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_TEST_KEYSTORE_PASSWORD }}
+          API_BASE: ${{ vars.API_BASE || 'https://watch-party.watchparty-f3678.workers.dev' }}
+        run: flutter build apk --debug ${API_BASE:+--dart-define=API_BASE=$API_BASE}
       - uses: actions/upload-artifact@v7
         with:
           name: watch-party-debug-apk

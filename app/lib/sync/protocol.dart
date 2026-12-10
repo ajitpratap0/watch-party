@@ -77,6 +77,33 @@ class ChatMessage {
   final int at;
 }
 
+/// One phone publishing its mic to the SFU (keyed by connection).
+class VoicePeer {
+  const VoicePeer({
+    required this.conn,
+    required this.userId,
+    required this.sessionId,
+    required this.track,
+    required this.muted,
+  });
+  final String conn;
+  final String userId;
+  final String sessionId;
+  final String track;
+  final bool muted;
+
+  /// Identity of the published track: pulls are keyed by this.
+  String get key => '$sessionId/$track';
+
+  factory VoicePeer.fromJson(Map<String, dynamic> j) => VoicePeer(
+    conn: j['conn'] as String,
+    userId: j['userId'] as String,
+    sessionId: j['sessionId'] as String,
+    track: j['track'] as String,
+    muted: j['muted'] as bool,
+  );
+}
+
 /// Server → client messages.
 sealed class ServerMessage {
   const ServerMessage();
@@ -85,6 +112,9 @@ sealed class ServerMessage {
     List<Member> members(Object? l) => (l as List)
         .map((m) => Member.fromJson(m as Map<String, dynamic>))
         .toList();
+    List<VoicePeer> peers(Object? l) => ((l as List?) ?? const [])
+        .map((p) => VoicePeer.fromJson(p as Map<String, dynamic>))
+        .toList();
     switch (j['t']) {
       case 'welcome':
         return Welcome(
@@ -92,6 +122,7 @@ sealed class ServerMessage {
           host: j['host'] as String?,
           state: PlaybackState.fromJson(j['state'] as Map<String, dynamic>),
           members: members(j['members']),
+          voice: peers(j['voice']),
           serverNow: (j['now'] as num).toInt(),
         );
       case 'pong':
@@ -115,6 +146,8 @@ sealed class ServerMessage {
             at: (j['at'] as num).toInt(),
           ),
         );
+      case 'voice':
+        return VoiceUpdate(peers(j['peers']));
       case 'err':
         return ServerError(j['code'] as String, j['msg'] as String);
     }
@@ -128,13 +161,20 @@ class Welcome extends ServerMessage {
     required this.host,
     required this.state,
     required this.members,
+    this.voice = const [],
     required this.serverNow,
   });
   final Member you;
   final String? host;
   final PlaybackState state;
   final List<Member> members;
+  final List<VoicePeer> voice;
   final int serverNow;
+}
+
+class VoiceUpdate extends ServerMessage {
+  const VoiceUpdate(this.peers);
+  final List<VoicePeer> peers;
 }
 
 class Pong extends ServerMessage {
@@ -167,25 +207,31 @@ class ServerError extends ServerMessage {
 }
 
 /// Client → server messages, as JSON maps.
+/// Host reports ([Outgoing.play], [Outgoing.pause], [Outgoing.seek],
+/// [Outgoing.heartbeat]) can carry `at`: the server-clock time (ms) when `pos`
+/// was read. The server adds the time the message spent on the network.
 abstract final class Outgoing {
   static Map<String, Object?> ping(int clientNowMs) => {
     't': 'ping',
     'c': clientNowMs,
   };
-  static Map<String, Object?> play([double? pos]) => {
+  static Map<String, Object?> play([double? pos, int? at]) => {
     't': 'ctl',
     'op': 'play',
     'pos': ?pos,
+    'at': ?at,
   };
-  static Map<String, Object?> pause([double? pos]) => {
+  static Map<String, Object?> pause([double? pos, int? at]) => {
     't': 'ctl',
     'op': 'pause',
     'pos': ?pos,
+    'at': ?at,
   };
-  static Map<String, Object?> seek(double pos) => {
+  static Map<String, Object?> seek(double pos, [int? at]) => {
     't': 'ctl',
     'op': 'seek',
     'pos': pos,
+    'at': ?at,
   };
   static Map<String, Object?> load(String mediaId) => {
     't': 'ctl',
@@ -197,14 +243,21 @@ abstract final class Outgoing {
     'op': 'rate',
     'rate': rate,
   };
-  static Map<String, Object?> heartbeat(double pos, bool playing) => {
+  static Map<String, Object?> heartbeat(double pos, bool live, [int? at]) => {
     't': 'hb',
     'pos': pos,
-    'playing': playing,
+    'playing': live,
+    'at': ?at,
   };
   static Map<String, Object?> chat(String text) => {'t': 'chat', 'text': text};
   static Map<String, Object?> handOver(String userId) => {
     't': 'host',
     'to': userId,
   };
+  static Map<String, Object?> voice({
+    required String sessionId,
+    required String track,
+    required bool muted,
+  }) => {'t': 'voice', 'sessionId': sessionId, 'track': track, 'muted': muted};
+  static Map<String, Object?> voiceLeave() => {'t': 'voice', 'leave': true};
 }

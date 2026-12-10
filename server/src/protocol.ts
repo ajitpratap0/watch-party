@@ -31,10 +31,23 @@ export interface Member {
   image?: string | null;
 }
 
+/** One phone publishing its mic to the SFU. Keyed by connection: one user may join from two devices. */
+export interface VoicePeer {
+  conn: string;
+  userId: string;
+  sessionId: string;
+  track: string;
+  muted: boolean;
+}
+
+/**
+ * `at` (optional) is the sender's server-clock time (ms) when `pos` was read,
+ * so the server can add the time the message spent on the network.
+ */
 export type ControlOp =
-  | { op: "play"; pos?: number }
-  | { op: "pause"; pos?: number }
-  | { op: "seek"; pos: number }
+  | { op: "play"; pos?: number; at?: number }
+  | { op: "pause"; pos?: number; at?: number }
+  | { op: "seek"; pos: number; at?: number }
   | { op: "load"; mediaId: string; pos?: number }
   | { op: "rate"; rate: number };
 
@@ -42,9 +55,11 @@ export type ControlOp =
 export type ClientMessage =
   | { t: "ping"; c: number }
   | ({ t: "ctl" } & ControlOp)
-  | { t: "hb"; pos: number; playing: boolean }
+  | { t: "hb"; pos: number; playing: boolean; at?: number }
   | { t: "chat"; text: string }
-  | { t: "host"; to: string };
+  | { t: "host"; to: string }
+  | { t: "voice"; sessionId: string; track: string; muted: boolean }
+  | { t: "voice"; leave: true };
 
 /** Server → client */
 export type ServerMessage =
@@ -55,21 +70,29 @@ export type ServerMessage =
       host: string | null;
       state: PlaybackState;
       members: Member[];
+      voice: VoicePeer[];
       now: number;
     }
   | { t: "pong"; c: number; s: number }
   | { t: "state"; state: PlaybackState; by: string }
   | { t: "members"; members: Member[]; host: string | null }
   | { t: "chat"; id: string; from: Member; text: string; at: number }
+  | { t: "voice"; peers: VoicePeer[] }
   | { t: "err"; code: ErrorCode; msg: string };
 
-export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long";
+export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long" | "not_your_session";
 
 export const MAX_CHAT_LENGTH = 500;
 export const MIN_RATE = 0.25;
 export const MAX_RATE = 2;
 /** A host heartbeat only corrects the room if it disagrees by more than this. */
 export const HEARTBEAT_TOLERANCE_S = 0.5;
+/** Most network delay we credit to a host report; guards against bad clocks. */
+export const MAX_LAG_MS = 5000;
+/** How long a disconnected host keeps the role before a guest takes over. */
+export const HOST_GRACE_MS = 20_000;
+/** WebSocket close code a client sends when it leaves on purpose (no grace period). */
+export const LEAVE_CLOSE_CODE = 4000;
 
 export function initialState(now: number): PlaybackState {
   return { mediaId: null, playing: false, position: 0, refTime: now, rate: 1, version: 0 };
@@ -82,6 +105,16 @@ export function expectedPosition(s: PlaybackState, now: number): number {
 }
 
 const clampPos = (p: number) => (Number.isFinite(p) && p > 0 ? p : 0);
+
+/**
+ * A host reports `pos` as read at server time `at`; by `now` a playing
+ * player has moved on. Without `at` (older clients) the report is taken as-is.
+ */
+export function catchUp(pos: number, at: number | undefined, now: number, playing: boolean, rate: number): number {
+  if (at === undefined || !playing) return pos;
+  const lagMs = Math.min(MAX_LAG_MS, Math.max(0, now - at));
+  return pos + (lagMs / 1000) * rate;
+}
 
 /**
  * Apply a control op at server time `now`. Last writer wins: the server's
@@ -98,11 +131,14 @@ export function applyControl(s: PlaybackState, ctl: ControlOp, now: number): Pla
   });
   switch (ctl.op) {
     case "play":
-      return next({ playing: true, position: ctl.pos === undefined ? here : clampPos(ctl.pos) });
+      return next({
+        playing: true,
+        position: ctl.pos === undefined ? here : clampPos(catchUp(ctl.pos, ctl.at, now, true, s.rate)),
+      });
     case "pause":
       return next({ playing: false, position: ctl.pos === undefined ? here : clampPos(ctl.pos) });
     case "seek":
-      return next({ position: clampPos(ctl.pos) });
+      return next({ position: clampPos(catchUp(ctl.pos, ctl.at, now, s.playing, s.rate)) });
     case "load":
       return next({ mediaId: ctl.mediaId, playing: false, position: clampPos(ctl.pos ?? 0), rate: 1 });
     case "rate":
@@ -118,19 +154,24 @@ export function applyControl(s: PlaybackState, ctl: ControlOp, now: number): Pla
  */
 export function applyHeartbeat(
   s: PlaybackState,
-  hb: { pos: number; playing: boolean },
+  hb: { pos: number; playing: boolean; at?: number },
   now: number,
 ): PlaybackState | null {
   if (s.mediaId === null) return null;
-  const drift = Math.abs(expectedPosition(s, now) - hb.pos);
+  const reported = catchUp(hb.pos, hb.at, now, hb.playing, s.rate);
+  const drift = Math.abs(expectedPosition(s, now) - reported);
   if (hb.playing === s.playing && drift <= HEARTBEAT_TOLERANCE_S) return null;
-  return { ...s, playing: hb.playing, position: clampPos(hb.pos), refTime: now, version: s.version + 1 };
+  return { ...s, playing: hb.playing, position: clampPos(reported), refTime: now, version: s.version + 1 };
 }
 
 const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const isStr = (x: unknown): x is string => typeof x === "string";
+/** Copy an optional numeric `at`; undefined means absent, null means malformed. */
+const optAt = (m: any): { at?: number } | null =>
+  m.at === undefined ? {} : isNum(m.at) ? { at: m.at } : null;
 /** YouTube ids are 11 chars of [A-Za-z0-9_-]; companion ids are prefixed, e.g. "nf:80100172". */
 const MEDIA_ID = /^[A-Za-z0-9_:\-]{1,64}$/;
+const TRACK_NAME = /^[A-Za-z0-9_\-]{1,64}$/;
 
 /** Validate untrusted input. Returns null for anything malformed. */
 export function parseClientMessage(raw: unknown): ClientMessage | null {
@@ -144,20 +185,33 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
   switch (m.t) {
     case "ping":
       return isNum(m.c) ? { t: "ping", c: m.c } : null;
-    case "hb":
-      return isNum(m.pos) && typeof m.playing === "boolean" ? { t: "hb", pos: m.pos, playing: m.playing } : null;
+    case "hb": {
+      const at = optAt(m);
+      return isNum(m.pos) && typeof m.playing === "boolean" && at
+        ? { t: "hb", pos: m.pos, playing: m.playing, ...at }
+        : null;
+    }
     case "chat":
       return isStr(m.text) ? { t: "chat", text: m.text } : null;
     case "host":
       return isStr(m.to) ? { t: "host", to: m.to } : null;
+    case "voice":
+      if (m.leave === true) return { t: "voice", leave: true };
+      if (!isStr(m.sessionId) || !isStr(m.track) || typeof m.muted !== "boolean") return null;
+      if (m.sessionId.length > 128 || !TRACK_NAME.test(m.track)) return null;
+      return { t: "voice", sessionId: m.sessionId, track: m.track, muted: m.muted };
     case "ctl":
       switch (m.op) {
         case "play":
-        case "pause":
-          if (m.pos !== undefined && !isNum(m.pos)) return null;
-          return { t: "ctl", op: m.op, ...(m.pos !== undefined ? { pos: m.pos } : {}) };
-        case "seek":
-          return isNum(m.pos) ? { t: "ctl", op: "seek", pos: m.pos } : null;
+        case "pause": {
+          const at = optAt(m);
+          if ((m.pos !== undefined && !isNum(m.pos)) || !at) return null;
+          return { t: "ctl", op: m.op, ...(m.pos !== undefined ? { pos: m.pos } : {}), ...at };
+        }
+        case "seek": {
+          const at = optAt(m);
+          return isNum(m.pos) && at ? { t: "ctl", op: "seek", pos: m.pos, ...at } : null;
+        }
         case "load":
           if (!isStr(m.mediaId) || !MEDIA_ID.test(m.mediaId)) return null;
           if (m.pos !== undefined && !isNum(m.pos)) return null;
@@ -179,6 +233,28 @@ export function takeToken(b: Bucket, now: number, capacity = 5, refillPerSec = 1
   const tokens = Math.min(capacity, b.tokens + ((now - b.at) / 1000) * refillPerSec);
   if (tokens < 1) return [false, { tokens, at: now }];
   return [true, { tokens: tokens - 1, at: now }];
+}
+
+/**
+ * Host succession with a grace period. A host who drops off (a phone app
+ * going to the background, a network switch) keeps the role for `graceMs`;
+ * only after that does the role move on via `pickHost`.
+ * `awaySince` is when the current host was first seen absent (null if present).
+ */
+export function nextHost(
+  current: string | null,
+  awaySince: number | null,
+  presentInJoinOrder: string[],
+  preferred: string | null | undefined,
+  now: number,
+  graceMs = HOST_GRACE_MS,
+): { host: string | null; awaySince: number | null } {
+  if (current && presentInJoinOrder.includes(current)) return { host: current, awaySince: null };
+  if (current && graceMs > 0) {
+    const since = awaySince ?? now;
+    if (now - since < graceMs) return { host: current, awaySince: since };
+  }
+  return { host: pickHost(current, presentInJoinOrder, preferred), awaySince: null };
 }
 
 /** Host succession: keep the host while present, else the preferred user (the creator) if present, else the earliest joiner. */

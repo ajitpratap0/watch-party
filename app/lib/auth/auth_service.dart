@@ -20,6 +20,10 @@ class AuthService {
   User? get user => _auth.currentUser;
   Stream<User?> get changes => _auth.authStateChanges();
 
+  /// Like [changes], and also fires when the profile (name, linked
+  /// providers) changes.
+  Stream<User?> get userChanges => _auth.userChanges();
+
   /// Fresh ID token for the Worker; null when signed out.
   Future<String?> idToken() async => _auth.currentUser?.getIdToken();
 
@@ -27,6 +31,16 @@ class AuthService {
   Future<void> signInAsGuest(String name) async {
     final cred = await _auth.signInAnonymously();
     await cred.user!.updateDisplayName(name);
+  }
+
+  /// Change the display name on the Firebase account (the Worker keeps its
+  /// own copy, set through `ApiClient.setName`).
+  Future<void> updateName(String name) async {
+    await _auth.currentUser?.updateDisplayName(name);
+    await _auth.currentUser?.reload();
+    // The server copies the token's `name` claim on every call, so get a
+    // token that already carries the new name.
+    await _auth.currentUser?.getIdToken(true);
   }
 
   Future<void> signInWithGoogle() async {

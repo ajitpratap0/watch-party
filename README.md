@@ -18,8 +18,12 @@ Each party is one Durable Object holding a single timestamped playback state
 server clock with NTP-style pings over the party WebSocket, compute where
 playback *should* be, and seek when they drift by more than 0.25 s. The host
 controls playback; the host's player also sends a heartbeat so the room follows
-the host through buffering and ads. Protocol: `server/src/protocol.ts`, mirrored
-in `app/lib/sync/protocol.dart`.
+the host through buffering and ads. Host reports carry the server time they were
+read at, so the room adds the network delay instead of falling behind the host.
+Clients make no corrections until their first ping has measured the clock.
+A host who disconnects keeps the role for 20 s, so a phone that briefly drops
+off gets it back; after that it passes to the creator, else the earliest joiner.
+Protocol: `server/src/protocol.ts`, mirrored in `app/lib/sync/protocol.dart`.
 
 ## Run locally
 
@@ -58,6 +62,12 @@ keys, audience and issuer = the Firebase project), so it needs no secrets.
 Emulator tokens are accepted only when `FIREBASE_AUTH_EMULATOR_HOST` is set and
 the request is to localhost.
 
+ID tokens travel only in the `Authorization` header. To open a party socket,
+the app first calls `POST /api/parties/:code/ticket` and connects with
+`?ticket=`: a one-time ticket that expires after 60 s, so a token never lands
+in a URL or a log. Each user can create 20 parties an hour, and each socket
+can send bursts of 40 messages, then 10 a second.
+
 ## Deploy (when ready)
 
 ```sh
@@ -79,6 +89,57 @@ domains, and each key only for Firebase APIs. The Android key gets restricted
 to `app.watchparty.watch_party` plus its SHA-1 once a signing key exists.
 App Check (Play Integrity / App Attest) is the next layer, before launch.
 Real secrets (Cloudflare tokens, service accounts) never go in the repo.
+
+### Voice (prototype): Cloudflare Realtime
+
+Voice is off until the Worker has Cloudflare Realtime credentials; the app
+only shows the voice capsule when `GET /api/voice` says it is on.
+
+1. Cloudflare dashboard → Realtime → SFU → create an application. Copy its
+   App ID and App Token.
+2. Put the App ID in `server/wrangler.jsonc` under `vars` as
+   `REALTIME_APP_ID`, and store the token as a secret:
+   `cd server && npx wrangler secret put REALTIME_APP_TOKEN`.
+   Optional TURN for strict NATs: `REALTIME_TURN_KEY_ID` and the secret
+   `REALTIME_TURN_TOKEN`. For `wrangler dev`, put them in `server/.dev.vars`.
+3. Deploy. (The live Worker already has these set.)
+
+How it works: each member publishes one mic track to their own Realtime
+session and pulls everyone else's into the same peer connection, closing a
+pull when that person leaves. The party room proxies every SFU call so the
+token stays in the Worker, and only lets a member drive their own session and
+pull tracks from this party; who is in voice travels over the party socket. Not tested yet:
+echo and audio routing on real phones (the "voice echo test" below).
+
+### Real-device drift test
+
+The gate for Phase 0 is drift under 0.25 s between phones, including one in
+India and one abroad.
+
+1. Install a build on two or more phones and join the same room.
+2. The host pastes a YouTube link and plays it for at least 10 minutes. Try
+   a seek, a pause and a mobile-data/Wi-Fi switch along the way.
+3. On each guest phone, open **Sync stats** (chart icon in the room header).
+   It shows the drift now, the median, 95th percentile and worst, the share
+   of samples within 0.25 s, corrections, clock offset and best ping.
+4. Tap **Copy report** and paste it somewhere: a header plus one CSV row per
+   second (`at_ms,drift_s,corrected,rtt_ms`, last 10 minutes kept).
+
+Pass: 95th percentile under 0.25 s on every guest phone.
+
+### Google sign-in on Android (one-time, in the Firebase console)
+
+Google sign-in works on iOS and the web as is. On Android, Google only issues
+an ID token to apps whose signing certificate Firebase knows:
+
+1. Get the SHA-1 of the debug key: `cd app/android && ./gradlew signingReport`
+   (or `keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android`).
+2. Firebase console → Project settings → Your apps → the Android app
+   `app.watchparty.watch_party` → Add fingerprint → paste the SHA-1.
+3. Repeat with the release key's SHA-1 once a release signing key exists.
+
+No code or config change is needed afterwards; `firebase_options.dart` and the
+web client id in `auth_service.dart` already point at `watch-party-f3678`.
 
 ## Phase 0 status
 

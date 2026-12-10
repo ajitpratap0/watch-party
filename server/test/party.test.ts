@@ -1,56 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ServerMessage } from "../src/protocol";
 
-const BASE = "http://localhost";
-const PROJECT = "demo-watch-party";
-
-/** An unsigned token shaped like the Firebase Auth emulator's. */
-function emulatorToken(uid: string, claims: Record<string, unknown> = {}) {
-  const now = Math.floor(Date.now() / 1000);
-  const enc = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
-  return `${enc({ alg: "none", typ: "JWT" })}.${enc({
-    iss: `https://securetoken.google.com/${PROJECT}`,
-    aud: PROJECT,
-    sub: uid,
-    user_id: uid,
-    auth_time: now,
-    iat: now,
-    exp: now + 3600,
-    firebase: { sign_in_provider: "anonymous", identities: {} },
-    ...claims,
-  })}.`;
-}
-
-const api = (path: string, token?: string, init: RequestInit = {}, base = BASE) =>
-  exports.default.fetch(`${base}${path}`, {
-    ...init,
-    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), "content-type": "application/json", ...(init.headers ?? {}) },
-  });
-
-/** Open a party socket and collect messages. */
-async function join(code: string, token: string) {
-  const res = await exports.default.fetch(`${BASE}/parties/party-room/${code}?token=${token}`, {
-    headers: { upgrade: "websocket" },
-  });
-  expect(res.status).toBe(101);
-  const ws = res.webSocket!;
-  const inbox: ServerMessage[] = [];
-  const waiters: Array<() => void> = [];
-  ws.accept();
-  ws.addEventListener("message", (e) => {
-    inbox.push(JSON.parse(e.data as string));
-    waiters.splice(0).forEach((w) => w());
-  });
-  const next = async <T extends ServerMessage["t"]>(t: T): Promise<Extract<ServerMessage, { t: T }>> => {
-    for (;;) {
-      const i = inbox.findIndex((m) => m.t === t);
-      if (i >= 0) return inbox.splice(i, 1)[0] as any;
-      await new Promise<void>((r) => waiters.push(r));
-    }
-  };
-  return { ws, next, send: (m: unknown) => ws.send(JSON.stringify(m)) };
-}
+import { BASE, api, emulatorToken, join, openSocket, ticketFor } from "./helpers";
 
 describe("party API", () => {
   let alice: string;
@@ -91,11 +42,45 @@ describe("party API", () => {
     expect(got.live.state.version).toBe(0);
   });
 
-  it("rejects sockets without a session or for unknown parties", async () => {
-    const noAuth = await exports.default.fetch(`${BASE}/parties/party-room/ABCDEFGH`, { headers: { upgrade: "websocket" } });
-    expect(noAuth.status).toBe(401);
-    const missing = await exports.default.fetch(`${BASE}/parties/party-room/ZZZZZZZZ?token=${alice}`, { headers: { upgrade: "websocket" } });
-    expect(missing.status).toBe(404);
+  it("rejects sockets without a ticket, and tickets for unknown parties", async () => {
+    expect((await openSocket("ABCDEFGH", "")).status).toBe(401);
+    expect((await api("/api/parties/ZZZZZZZZ/ticket", alice, { method: "POST" })).status).toBe(404);
+  });
+
+  it("never takes an ID token from the URL", async () => {
+    const { id } = await (await api("/api/parties", alice, { method: "POST", body: "{}" })).json<{ id: string }>();
+    expect((await openSocket(id, `token=${alice}`)).status).toBe(401);
+    expect((await exports.default.fetch(`${BASE}/api/me?token=${alice}`)).status).toBe(401);
+  });
+
+  it("socket tickets work once, and only for their own party", async () => {
+    const mk = async () => (await (await api("/api/parties", alice, { method: "POST", body: "{}" })).json<{ id: string }>()).id;
+    const p1 = await mk();
+    const p2 = await mk();
+    const t = await ticketFor(p1, alice);
+    expect((await openSocket(p2, `ticket=${t}`)).status).toBe(401);
+    const ok = await openSocket(p1, `ticket=${t}`);
+    expect(ok.status).toBe(101);
+    ok.webSocket!.accept();
+    ok.webSocket!.close();
+    expect((await openSocket(p1, `ticket=${t}`)).status).toBe(401);
+  });
+
+  it("limits how many parties one user creates an hour", async () => {
+    const carol = emulatorToken("carol");
+    for (let i = 0; i < 20; i++) {
+      expect((await api("/api/parties", carol, { method: "POST", body: "{}" })).status).toBe(201);
+    }
+    expect((await api("/api/parties", carol, { method: "POST", body: "{}" })).status).toBe(429);
+  });
+
+  it("drops a flood of messages from one connection", async () => {
+    const { id } = await (await api("/api/parties", alice, { method: "POST", body: "{}" })).json<{ id: string }>();
+    const a = await join(id, alice);
+    await a.next("welcome");
+    for (let i = 0; i < 60; i++) a.send({ t: "ping", c: i });
+    expect((await a.next("err")).code).toBe("rate_limited");
+    a.ws.close();
   });
 
   it("syncs playback from the host, blocks guests, relays chat", async () => {
