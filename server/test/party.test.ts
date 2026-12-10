@@ -129,6 +129,78 @@ describe("party API", () => {
     b.ws.close();
   });
 
+  it("relays allow-listed reactions to everyone and rate-limits them silently", async () => {
+    const { id } = await (await api("/api/parties", alice, { method: "POST", body: "{}" })).json<{ id: string }>();
+    const a = await join(id, alice);
+    await a.next("welcome");
+    const b = await join(id, bob);
+    await b.next("welcome");
+
+    b.send({ t: "react", e: "🔥" });
+    const seen = await a.next("react");
+    expect(seen).toMatchObject({ t: "react", from: "bob", e: "🔥" });
+    expect(typeof seen.at).toBe("number");
+    // The sender gets its own reaction back.
+    expect(await b.next("react")).toMatchObject({ from: "bob", e: "🔥" });
+
+    b.send({ t: "react", e: "💩" });
+    expect((await b.next("err")).code).toBe("bad_message");
+
+    // A burst well over the budget: only about REACT_BURST get through, and no error is sent.
+    for (let i = 0; i < 30; i++) b.send({ t: "react", e: "👍" });
+    b.send({ t: "ping", c: 7 });
+    await b.next("pong");
+    let got = 0;
+    for (;;) {
+      const m = await Promise.race([a.next("react"), new Promise<null>((r) => setTimeout(() => r(null), 200))]);
+      if (!m) break;
+      got++;
+    }
+    expect(got).toBeGreaterThanOrEqual(9);
+    expect(got).toBeLessThan(15);
+    a.ws.close();
+    b.ws.close();
+  });
+
+  it("caps a party at 8 people, but lets members reconnect", async () => {
+    const { id } = await (await api("/api/parties", alice, { method: "POST", body: "{}" })).json<{ id: string }>();
+    const socks = [];
+    for (let i = 0; i < 8; i++) {
+      const s = await join(id, i === 0 ? alice : emulatorToken(`cap-${i}`));
+      await s.next("welcome");
+      socks.push(s);
+    }
+
+    // A ninth person is turned away with room_full and the dedicated close code.
+    const res = await openSocket(id, `ticket=${await ticketFor(id, emulatorToken("cap-9"))}`);
+    expect(res.status).toBe(101);
+    const ws = res.webSocket!;
+    const inbox: any[] = [];
+    const closed = new Promise<number>((r) => ws.addEventListener("close", (e) => r(e.code)));
+    ws.addEventListener("message", (e) => {
+      inbox.push(JSON.parse(e.data as string));
+    });
+    ws.accept();
+    expect(await closed).toBe(4002);
+    expect(inbox).toEqual([{ t: "err", code: "room_full", msg: expect.any(String) }]);
+
+    // Someone already in the room can open a second socket (a reconnect, another device).
+    const again = await join(id, emulatorToken("cap-3"));
+    const w = await again.next("welcome");
+    expect(w.members).toHaveLength(8);
+
+    // Once someone leaves, there is room again.
+    socks[7].ws.close(4000, "leaving");
+    for (;;) {
+      const m = await socks[0].next("members");
+      if (m.members.length === 7) break;
+    }
+    const tenth = await join(id, emulatorToken("cap-10"));
+    expect((await tenth.next("welcome")).members).toHaveLength(8);
+
+    for (const s of [...socks.slice(0, 7), again, tenth]) s.ws.close();
+  });
+
   it("promotes a guest when the host leaves", async () => {
     const { id } = await (await api("/api/parties", alice, { method: "POST", body: "{}" })).json<{ id: string }>();
     const a = await join(id, alice);

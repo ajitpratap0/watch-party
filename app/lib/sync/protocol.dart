@@ -3,6 +3,26 @@ library;
 
 const protocolVersion = 1;
 
+/// Most distinct people in one party; one person on two devices counts once.
+const maxMembers = 8;
+
+/// Close code the server uses to turn someone away from a full room, right
+/// after an `err` with code [ErrorCodes.roomFull].
+const roomFullCloseCode = 4002;
+
+/// The reactions anyone can send (server REACTIONS); anything else is refused.
+const reactions = ['❤️', '😂', '😮', '😢', '🔥', '👏', '🎉', '👍'];
+
+/// `code` values of [ServerError].
+abstract final class ErrorCodes {
+  static const badMessage = 'bad_message';
+  static const notHost = 'not_host';
+  static const rateLimited = 'rate_limited';
+  static const tooLong = 'too_long';
+  static const notYourSession = 'not_your_session';
+  static const roomFull = 'room_full';
+}
+
 class PlaybackState {
   const PlaybackState({
     required this.mediaId,
@@ -148,6 +168,12 @@ sealed class ServerMessage {
         );
       case 'voice':
         return VoiceUpdate(peers(j['peers']));
+      case 'react':
+        return ReactionReceived(
+          from: j['from'] as String,
+          emoji: j['e'] as String,
+          at: (j['at'] as num).toInt(),
+        );
       case 'err':
         return ServerError(j['code'] as String, j['msg'] as String);
     }
@@ -200,6 +226,20 @@ class ChatReceived extends ServerMessage {
   final ChatMessage message;
 }
 
+/// A reaction from user [from] (sent to everyone, the sender too).
+class ReactionReceived extends ServerMessage {
+  const ReactionReceived({
+    required this.from,
+    required this.emoji,
+    required this.at,
+  });
+  final String from;
+  final String emoji;
+
+  /// Server time (ms).
+  final int at;
+}
+
 class ServerError extends ServerMessage {
   const ServerError(this.code, this.message);
   final String code;
@@ -250,6 +290,9 @@ abstract final class Outgoing {
     'at': ?at,
   };
   static Map<String, Object?> chat(String text) => {'t': 'chat', 'text': text};
+
+  /// A quick reaction; [emoji] must be one of [reactions].
+  static Map<String, Object?> react(String emoji) => {'t': 'react', 'e': emoji};
   static Map<String, Object?> handOver(String userId) => {
     't': 'host',
     'to': userId,

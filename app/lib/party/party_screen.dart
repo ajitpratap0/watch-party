@@ -16,6 +16,8 @@ import '../ui/glass.dart';
 import '../voice/voice_service.dart';
 import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
 import 'party_session.dart';
+import 'reaction_overlay.dart';
+import 'room_full_view.dart';
 import 'player_sync.dart';
 import 'sync_health.dart';
 
@@ -291,6 +293,7 @@ class RoomView extends StatelessWidget {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
+        if (session.roomFull) return RoomFullView(title: title);
         return Scaffold(
           backgroundColor: Colors.transparent,
           body: AmbientBackdrop(
@@ -332,8 +335,7 @@ class RoomView extends StatelessWidget {
                         voice: voice,
                         onPassRemote: onPassRemote,
                       ),
-                    if (!typing && chatOn)
-                      _Reactions(onReact: session.sendChat),
+                    if (!typing) _Reactions(onReact: session.react),
                     if (session.isHost)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(
@@ -530,6 +532,9 @@ class _Stage extends StatelessWidget {
               Center(
                 child: Icon(Icons.smart_display, size: 40, color: s.outline),
               ),
+            Positioned.fill(
+              child: ReactionOverlay(reactions: session.reactions),
+            ),
             Positioned(
               top: 8,
               right: 8,
@@ -801,7 +806,7 @@ Future<void> _join(BuildContext context, CloudflareVoice v) async {
   }
 }
 
-/// Quick reactions; each goes to the room chat as an emoji.
+/// Quick reactions; each floats up over everyone's player.
 class _Reactions extends StatelessWidget {
   const _Reactions({required this.onReact});
   final ValueChanged<String> onReact;

@@ -13,6 +13,7 @@ class PartySession extends ChangeNotifier {
     _subs.add(
       client.status.listen((s) {
         status = s;
+        if (client.roomFull) roomFull = true;
         notifyListeners();
       }),
     );
@@ -39,6 +40,12 @@ class PartySession extends ChangeNotifier {
   String? lastChangeBy;
   final List<ChatMessage> chat = [];
   String? lastError;
+
+  /// The server turned us away: the party already has [maxMembers] people.
+  bool roomFull = false;
+
+  /// Reactions from everyone in the room, as they arrive.
+  Stream<ReactionReceived> get reactions => client.reactions;
 
   final _stateChanges = StreamController<PlaybackState>.broadcast();
 
@@ -74,11 +81,14 @@ class PartySession extends ChangeNotifier {
       case ChatReceived():
         chat.add(m.message);
         if (chat.length > 200) chat.removeAt(0);
+      case ReactionReceived():
+        return; // shown by the room's overlay, straight off [reactions]
       case VoiceUpdate():
         voicePeers = m.peers;
         voice?.updatePeers(voicePeers);
       case ServerError():
         lastError = m.message;
+        if (m.code == ErrorCodes.roomFull) roomFull = true;
       case Pong():
         return; // handled by the client's clock
     }
@@ -103,6 +113,9 @@ class PartySession extends ChangeNotifier {
   void handOver(String userId) => client.send(Outgoing.handOver(userId));
 
   void sendRaw(Map<String, Object?> message) => client.send(message);
+
+  /// Send a quick reaction (one of [reactions]) to everyone.
+  void react(String emoji) => client.send(Outgoing.react(emoji));
 
   void sendChat(String text) {
     final t = text.trim();
