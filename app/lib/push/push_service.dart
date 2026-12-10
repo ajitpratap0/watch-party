@@ -1,0 +1,326 @@
+// FCM registration tokens: see FirebasePushMessaging.
+// ignore_for_file: deprecated_member_use
+
+import 'dart:async';
+
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../api/api_client.dart';
+import '../links/invite_links.dart';
+
+/// What a party push carries (see server/src/push.ts): a title and body to
+/// show, and `data` {type, partyId, url}.
+class PushPayload {
+  const PushPayload({this.type, this.partyId, this.url, this.title, this.body});
+
+  /// From an FCM message's data and notification.
+  factory PushPayload.fromMessage(RemoteMessage m) => PushPayload.fromData(
+    m.data,
+    title: m.notification?.title,
+    body: m.notification?.body,
+  );
+
+  factory PushPayload.fromData(
+    Map<String, dynamic> data, {
+    String? title,
+    String? body,
+  }) {
+    String? str(String k) => data[k] is String ? data[k] as String : null;
+    return PushPayload(
+      type: str('type'),
+      partyId: str('partyId'),
+      url: str('url'),
+      title: title,
+      body: body,
+    );
+  }
+
+  /// "invite" or "party_started".
+  final String? type;
+  final String? partyId;
+  final String? url;
+  final String? title;
+  final String? body;
+
+  /// The party to open: the invite link's code, else a well-formed partyId.
+  /// Null for anything that isn't a party push.
+  String? get joinCode {
+    final u = url == null ? null : Uri.tryParse(url!);
+    final fromLink = u == null ? null : inviteCodeFrom(u);
+    if (fromLink != null) return fromLink;
+    final id = partyId?.trim().toUpperCase();
+    return id != null && isPartyCode(id) ? id : null;
+  }
+}
+
+/// The slice of FirebaseMessaging the app uses, so tests can fake it.
+abstract class PushMessaging {
+  Future<String?> getToken();
+  Stream<String> get onTokenRefresh;
+  Future<void> deleteToken();
+
+  /// Asks to show notifications (Android 13+ / iOS). True when allowed.
+  Future<bool> requestPermission();
+
+  /// The notification that launched the app from terminated, if any.
+  Future<PushPayload?> initialMessage();
+
+  /// Notifications tapped while the app was in the background.
+  Stream<PushPayload> get onOpened;
+
+  /// Messages that arrive while the app is in the foreground.
+  Stream<PushPayload> get onForeground;
+}
+
+/// Uses FCM registration tokens (getToken/onTokenRefresh), which the
+/// Worker's HTTP v1 `message.token` sends target. firebase_messaging 17
+/// deprecates them in favour of Installation-ID registration (register /
+/// onRegistered); move over once the server targets FIDs.
+class FirebasePushMessaging implements PushMessaging {
+  FirebasePushMessaging([FirebaseMessaging? messaging])
+    : _m = messaging ?? FirebaseMessaging.instance;
+  final FirebaseMessaging _m;
+
+  @override
+  Future<String?> getToken() => _m.getToken();
+  @override
+  Stream<String> get onTokenRefresh => _m.onTokenRefresh;
+  @override
+  Future<void> deleteToken() => _m.deleteToken();
+
+  @override
+  Future<bool> requestPermission() async {
+    final s = await _m.requestPermission();
+    return s.authorizationStatus == AuthorizationStatus.authorized ||
+        s.authorizationStatus == AuthorizationStatus.provisional;
+  }
+
+  @override
+  Future<PushPayload?> initialMessage() async {
+    final m = await _m.getInitialMessage();
+    return m == null ? null : PushPayload.fromMessage(m);
+  }
+
+  @override
+  Stream<PushPayload> get onOpened =>
+      FirebaseMessaging.onMessageOpenedApp.map(PushPayload.fromMessage);
+  @override
+  Stream<PushPayload> get onForeground =>
+      FirebaseMessaging.onMessage.map(PushPayload.fromMessage);
+}
+
+/// Push notifications for party invites.
+///
+/// - Registers this device's FCM token with the Worker once signed in, and
+///   again whenever FCM rotates it; [unregister] removes it before sign-out.
+/// - Asks for notification permission the first time you're in a room
+///   ([requestPermissionOnce]), never on launch.
+/// - A tapped notification queues its party on [links], the same path as an
+///   opened invite link; foreground messages go to [foreground] for an
+///   in-app banner.
+class PushService {
+  PushService({
+    required this.api,
+    required this.messaging,
+    required this.links,
+    String? platform,
+  }) : platform = platform ?? _platformName();
+
+  final ApiClient api;
+  final PushMessaging messaging;
+  final InviteLinks links;
+  final String platform;
+
+  final _foreground = StreamController<PushPayload>.broadcast();
+
+  /// Party pushes received while the app is open.
+  Stream<PushPayload> get foreground => _foreground.stream;
+
+  final _subs = <StreamSubscription<Object?>>[];
+  StreamSubscription<String>? _refreshSub;
+  String? _token;
+  String? _userId;
+  bool _asked = false;
+
+  /// The token last registered with the server.
+  String? get registeredToken => _token;
+
+  /// Starts listening for taps and foreground messages. Call once at launch.
+  Future<void> start() async {
+    _subs
+      ..add(messaging.onOpened.listen(_open))
+      ..add(
+        messaging.onForeground.listen((p) {
+          if (p.joinCode != null) _foreground.add(p);
+        }),
+      );
+    try {
+      final initial = await messaging.initialMessage();
+      if (initial != null) _open(initial);
+    } catch (e) {
+      debugPrint('push: no initial message ($e)');
+    }
+  }
+
+  void _open(PushPayload p) {
+    final code = p.joinCode;
+    if (code != null) links.open(code);
+  }
+
+  /// Signed in as [userId] (null: signed out). Registers the token for a new
+  /// user and keeps it registered when FCM rotates it.
+  Future<void> onAuthChanged(String? userId) async {
+    if (userId == _userId) return;
+    _userId = userId;
+    await _refreshSub?.cancel();
+    _refreshSub = null;
+    if (userId == null) return;
+    _refreshSub = messaging.onTokenRefresh.listen(_register);
+    try {
+      final t = await messaging.getToken();
+      if (t != null && _userId == userId) await _register(t);
+    } catch (e) {
+      // iOS without APNs set up, no Play services, offline: push just stays off.
+      debugPrint('push: no token ($e)');
+    }
+  }
+
+  Future<void> _register(String token) async {
+    try {
+      await api.registerDevice(token, platform);
+      _token = token;
+    } catch (e) {
+      debugPrint('push: register failed ($e)');
+    }
+  }
+
+  /// Removes this device from the signed-in account. Call before sign-out,
+  /// while the ID token still works.
+  Future<void> unregister() async {
+    final t = _token;
+    _userId = null;
+    await _refreshSub?.cancel();
+    _refreshSub = null;
+    if (t == null) return;
+    _token = null;
+    try {
+      await api.unregisterDevice(t);
+    } catch (e) {
+      debugPrint('push: unregister failed ($e)');
+    }
+  }
+
+  /// Asks for notification permission once per app run, after the user has
+  /// been in a room (so the prompt makes sense).
+  Future<void> requestPermissionOnce() async {
+    if (_asked) return;
+    _asked = true;
+    try {
+      await messaging.requestPermission();
+    } catch (e) {
+      debugPrint('push: permission request failed ($e)');
+    }
+  }
+
+  void dispose() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    _refreshSub?.cancel();
+    _foreground.close();
+  }
+
+  static String _platformName() {
+    if (kIsWeb) return 'web';
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android => 'android',
+      TargetPlatform.iOS => 'ios',
+      _ => 'other',
+    };
+  }
+}
+
+/// Makes the [PushService] reachable from rooms (for the permission prompt).
+/// Absent in tests and on platforms without push.
+class PushScope extends InheritedWidget {
+  const PushScope({super.key, required this.push, required super.child});
+  final PushService push;
+
+  static PushService? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<PushScope>()?.push;
+
+  @override
+  bool updateShouldNotify(PushScope old) => old.push != push;
+}
+
+/// Shows a banner with a Join button when a party push arrives while the
+/// app is open. Join goes through [links], like a tapped notification.
+class PushBanner extends StatefulWidget {
+  const PushBanner({
+    super.key,
+    required this.messages,
+    required this.links,
+    required this.child,
+  });
+  final Stream<PushPayload> messages;
+  final InviteLinks links;
+  final Widget child;
+
+  @override
+  State<PushBanner> createState() => _PushBannerState();
+}
+
+class _PushBannerState extends State<PushBanner> {
+  StreamSubscription<PushPayload>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = widget.messages.listen(_show);
+  }
+
+  @override
+  void didUpdateWidget(PushBanner old) {
+    super.didUpdateWidget(old);
+    if (old.messages != widget.messages) {
+      _sub?.cancel();
+      _sub = widget.messages.listen(_show);
+    }
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  void _show(PushPayload p) {
+    final code = p.joinCode;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (code == null || messenger == null) return;
+    final text = [
+      p.title,
+      p.body,
+    ].whereType<String>().where((s) => s.isNotEmpty).join('\n');
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            text.isEmpty ? 'You’re invited to a watch party' : text,
+          ),
+          duration: const Duration(seconds: 8),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: 'Join',
+            onPressed: () => widget.links.open(code),
+          ),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}

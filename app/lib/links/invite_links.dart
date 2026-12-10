@@ -16,6 +16,7 @@ const inviteBase = String.fromEnvironment(
 );
 
 /// Party codes: 8 chars from the server's alphabet (no 0/O, 1/I/L).
+bool isPartyCode(String s) => _code.hasMatch(s);
 final _code = RegExp(r'^[2-9ABCDEFGHJKMNPQRSTUVWXYZ]{8}$');
 
 /// The share link for a party: `<inviteBase>/j/<CODE>`.
@@ -67,6 +68,13 @@ class InviteLinks {
 
   /// The code waiting to be joined, if any.
   final pending = ValueNotifier<String?>(null);
+
+  /// Queues a party code from elsewhere (a tapped push notification), to be
+  /// joined the same way as an opened link.
+  void open(String code) {
+    final c = code.trim().toUpperCase();
+    if (_code.hasMatch(c)) pending.value = c;
+  }
 
   /// Takes the waiting code, so it's joined once.
   String? take() {

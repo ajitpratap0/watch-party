@@ -9,6 +9,7 @@ import '../home/home_screen.dart';
 import '../home/welcome_screen.dart';
 import '../links/invite_links.dart';
 import '../profile/profile_screen.dart';
+import '../push/push_service.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 
@@ -20,12 +21,16 @@ class AppShell extends StatelessWidget {
     required this.auth,
     required this.api,
     this.inviteLinks,
+    this.pushMessages,
   });
   final AuthService auth;
   final ApiClient api;
 
   /// Opened invite links; joined once signed in. Null: links are ignored.
   final InviteLinks? inviteLinks;
+
+  /// Party pushes that arrive while the app is open (shown as a banner).
+  final Stream<PushPayload>? pushMessages;
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +53,14 @@ class AppShell extends StatelessWidget {
         );
         final links = inviteLinks;
         if (links == null) return shell;
-        return InviteLinkJoiner(links: links, api: api, child: shell);
+        final messages = pushMessages;
+        return InviteLinkJoiner(
+          links: links,
+          api: api,
+          child: messages == null
+              ? shell
+              : PushBanner(messages: messages, links: links, child: shell),
+        );
       },
     );
   }

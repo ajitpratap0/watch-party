@@ -10,6 +10,7 @@ import '../prefs/app_prefs.dart';
 import '../sync/protocol.dart' show maxTitleLength;
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
+import 'invite_friends.dart';
 import 'party_screen.dart';
 
 /// The YouTube video id in a link or a bare id, or null.
@@ -92,7 +93,8 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     if (p == null || !mounted) return;
     await showModalBottomSheet<void>(
       context: context,
-      builder: (_) => InviteSheet(code: p.id, title: p.title),
+      isScrollControlled: true,
+      builder: (_) => InviteSheet(code: p.id, title: p.title, api: widget.api),
     );
   }
 
@@ -474,8 +476,11 @@ class _ModeTile extends StatelessWidget {
 
 /// "Invite to watch party": the room code to read out or copy.
 class InviteSheet extends StatelessWidget {
-  const InviteSheet({super.key, required this.code, this.title});
+  const InviteSheet({super.key, required this.code, this.title, this.api});
   final String code;
+
+  /// Signed-in API: adds "Invite friends" (push) under the link.
+  final ApiClient? api;
 
   /// The room's name, for the share message.
   final String? title;
@@ -484,8 +489,9 @@ class InviteSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final api = this.api;
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(
           SyncRoom.gutterXl,
           0,
@@ -552,6 +558,10 @@ class InviteSheet extends StatelessWidget {
                 },
               ),
             ),
+            if (api != null) ...[
+              const SizedBox(height: SyncRoom.gutterXl),
+              InviteFriendsPanel(api: api, code: code),
+            ],
           ],
         ),
       ),

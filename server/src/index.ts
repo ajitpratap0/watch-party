@@ -6,6 +6,7 @@ import { AuthError, isLocalRequest, verifyEmulatorIdToken, verifyFirebaseIdToken
 import { ensureFriendCode, friends } from "./friends";
 import { links } from "./links";
 import { PartyRoom, USER_HEADER, type VoiceOp } from "./party";
+import { devices, inviteFriends, inviteUrl, notifyFriendsOfStart } from "./push";
 import type { Member } from "./protocol";
 
 export { PartyRoom };
@@ -79,6 +80,9 @@ app.use("/api/parties/*", requireUser);
 app.use("/api/friends", requireUser);
 app.use("/api/friends/*", requireUser);
 app.route("/api/friends", friends);
+app.use("/api/devices", requireUser);
+app.use("/api/devices/*", requireUser);
+app.route("/api/devices", devices);
 
 app.get("/api/me", async (c) => c.json({ ...c.get("user"), friendCode: await ensureFriendCode(c.env.DB, c.get("user").id) }));
 
@@ -127,6 +131,9 @@ app.post("/api/parties", async (c) => {
   if (inserted.meta.changes === 0) return c.json({ error: "rate_limited" }, 429);
   const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
   await room.init({ hostUserId: user.id, title });
+  if (c.env.NOTIFY_FRIENDS_ON_START === "true") {
+    c.executionCtx.waitUntil(notifyFriendsOfStart(c.env, user, { id, title, url: inviteUrl(c.req.url, id) }));
+  }
   return c.json({ id, title, hostUserId: user.id }, 201);
 });
 
@@ -173,6 +180,9 @@ async function redeemTicket(ticket: string, partyId: string, env: Env): Promise<
     .first<{ id: string; name: string; image: string | null }>();
   return row ? { id: row.id, name: row.name || "Guest", image: row.image } : null;
 }
+
+/** Push an invite to accepted friends (see push.ts). */
+app.post("/api/parties/:id/invite", inviteFriends);
 
 const VOICE_OPS = new Set(["ice", "session", "tracks", "renegotiate", "close"]);
 

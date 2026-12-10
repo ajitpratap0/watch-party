@@ -24,11 +24,16 @@
     // signing cert. Empty serves an empty assetlinks.json (links open the browser).
     "ANDROID_CERT_SHA256": "",
     // Invite links (Universal Links): Apple developer team id (10 chars). Empty: no iOS app.
-    "APPLE_TEAM_ID": ""
+    "APPLE_TEAM_ID": "",
+    // Push "<friend> started a watch party" to the host's friends (at most once
+    // per host per 30 min). Invites are always pushed once FCM is configured.
+    "NOTIFY_FRIENDS_ON_START": "false"
   },
   "observability": { "enabled": true }
   // Firebase ID tokens are verified with Google's public keys (no secret).
   // Voice: REALTIME_APP_ID (var) plus REALTIME_APP_TOKEN (secret, `wrangler secret put`);
   // optional REALTIME_TURN_KEY_ID / REALTIME_TURN_TOKEN. Voice answers 503 until set.
+  // Push (FCM HTTP v1): FCM_SERVICE_ACCOUNT secret = the Firebase service account JSON
+  // (`wrangler secret put FCM_SERVICE_ACCOUNT`). Unset: pushes are skipped, logged once.
   // Local dev / CI only: FIREBASE_AUTH_EMULATOR_HOST in .dev.vars accepts emulator tokens on localhost.
 }

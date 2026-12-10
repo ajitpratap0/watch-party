@@ -111,6 +111,31 @@ token stays in the Worker, and only lets a member drive their own session and
 pull tracks from this party; who is in voice travels over the party socket. Not tested yet:
 echo and audio routing on real phones (the "voice echo test" below).
 
+### Push invites (FCM)
+
+In a room, the invite sheet lists your friends; checking some and tapping
+Send pushes them "<name> invited you to watch <title>". Tapping the
+notification (or Join on the in-app banner) opens the same join flow as an
+invite link. The Worker sends through FCM HTTP v1 with its own OAuth token
+(`server/src/fcm.ts`), so there is no Admin SDK and nothing to pay for.
+Until the secret below is set, pushes are skipped (logged once) and
+everything else works.
+
+1. Firebase console → Project settings → Service accounts → Generate new
+   private key (a JSON file). Check Cloud Messaging shows "Firebase Cloud
+   Messaging API (V1): Enabled".
+2. `cd server && npx wrangler secret put FCM_SERVICE_ACCOUNT < key.json`,
+   then delete `key.json`. Never commit it.
+3. `npm run db:migrate:remote` (adds `0005_push.sql`) and `npm run deploy`.
+4. Optional: `NOTIFY_FRIENDS_ON_START` = `"true"` in `wrangler.jsonc` also
+   tells friends when you start a party (at most once per 30 min).
+
+The app asks for notification permission (Android 13+) the first time you
+are in a room. iOS builds, but gets no token until an APNs key is uploaded
+(Firebase → Cloud Messaging → Apple app configuration) and the Push
+Notifications and Background Modes → Remote notifications capabilities are
+on in Xcode.
+
 ### Real-device drift test
 
 The gate for Phase 0 is drift under 0.25 s between phones, including one in

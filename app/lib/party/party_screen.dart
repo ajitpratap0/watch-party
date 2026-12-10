@@ -10,6 +10,7 @@ import '../api/api_client.dart';
 import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
 import '../prefs/app_prefs.dart';
+import '../push/push_service.dart';
 import '../sync/party_client.dart';
 import '../sync/protocol.dart';
 import '../theme/syncroom.dart';
@@ -109,6 +110,10 @@ class _PartyScreenState extends State<PartyScreen> {
     session.addListener(_onSession);
     voice.status.addListener(_onVoice);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _checkHealth());
+    // First time in a room: a good moment to ask for invite notifications.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) PushScope.maybeOf(context)?.requestPermissionOnce();
+    });
     if (widget.voiceOn) {
       widget.api.voiceEnabled().catchError((Object _) => false).then((on) {
         if (mounted) setState(() => _voiceAvailable = on);
@@ -216,7 +221,9 @@ class _PartyScreenState extends State<PartyScreen> {
 
   void _showInvite() => showModalBottomSheet<void>(
     context: context,
-    builder: (_) => InviteSheet(code: widget.code, title: widget.title),
+    isScrollControlled: true,
+    builder: (_) =>
+        InviteSheet(code: widget.code, title: widget.title, api: widget.api),
   );
 
   void _showStats() => showModalBottomSheet<void>(

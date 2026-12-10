@@ -18,4 +18,11 @@ export type Env = Cloudflare.Env & {
   ANDROID_CERT_SHA256?: string;
   /** Apple developer team id for apple-app-site-association. */
   APPLE_TEAM_ID?: string;
+  /**
+   * Firebase service account JSON (secret) for FCM push. Unset: every push is
+   * a silent no-op (logged once) and the rest of the API works as before.
+   */
+  FCM_SERVICE_ACCOUNT?: string;
+  /** "true" pushes "<friend> started a watch party" to the host's friends (throttled). */
+  NOTIFY_FRIENDS_ON_START?: string;
 };
