@@ -16,7 +16,7 @@
       "migrations_dir": "migrations"
     }
   ],
-  "vars": { "FIREBASE_PROJECT_ID": "watch-party-f3678" },
+  "vars": { "FIREBASE_PROJECT_ID": "watch-party-f3678", "REALTIME_APP_ID": "8e732e494b661fc5d6f52570d9906984" },
   "observability": { "enabled": true }
   // Firebase ID tokens are verified with Google's public keys (no secret).
   // Voice: REALTIME_APP_ID (var) plus REALTIME_APP_TOKEN (secret, `wrangler secret put`);
