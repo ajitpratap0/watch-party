@@ -8,7 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'api/api_client.dart';
 import 'auth/auth_service.dart';
 import 'firebase_options.dart';
-import 'home/home_screen.dart';
+import 'prefs/app_prefs.dart';
+import 'shell/app_shell.dart';
 import 'theme/syncroom.dart';
 
 /// --dart-define=AUTH_EMULATOR=10.0.2.2:9099 to sign in against the local Auth emulator.
@@ -23,10 +24,12 @@ Future<void> main() async {
     await FirebaseAuth.instance.useAuthEmulator(host, int.parse(port));
   }
   final auth = AuthService();
+  final prefs = await AppPrefs.load();
   runApp(
     WatchPartyApp(
       auth: auth,
       api: ApiClient(token: auth.idToken),
+      prefs: prefs,
     ),
   );
 }
@@ -40,19 +43,28 @@ Stream<LicenseEntry> _fontLicenses() async* {
 }
 
 class WatchPartyApp extends StatelessWidget {
-  const WatchPartyApp({super.key, required this.auth, required this.api});
+  const WatchPartyApp({
+    super.key,
+    required this.auth,
+    required this.api,
+    required this.prefs,
+  });
   final AuthService auth;
   final ApiClient api;
+  final AppPrefs prefs;
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Watch Party',
-      // SyncRoom is dark across all screens; the light theme is kept ready.
-      theme: SyncRoom.light(),
-      darkTheme: SyncRoom.dark(),
-      themeMode: ThemeMode.dark,
-      home: HomeScreen(auth: auth, api: api),
+    return PrefsScope(
+      prefs: prefs,
+      child: MaterialApp(
+        title: 'Watch Party',
+        // SyncRoom is dark across all screens; the light theme is kept ready.
+        theme: SyncRoom.light(),
+        darkTheme: SyncRoom.dark(),
+        themeMode: ThemeMode.dark,
+        home: AppShell(auth: auth, api: api),
+      ),
     );
   }
 }

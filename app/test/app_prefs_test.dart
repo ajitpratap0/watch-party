@@ -1,0 +1,50 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:watch_party/apps/streaming_apps.dart';
+import 'package:watch_party/prefs/app_prefs.dart';
+
+import 'support/harness.dart';
+
+void main() {
+  test('YouTube is always linked; others are linked on request', () async {
+    final prefs = await testPrefs();
+    expect(prefs.linkedApps, [StreamingApp.youtube]);
+    await prefs.setLinked(StreamingApp.netflix, true);
+    expect(prefs.isLinked(StreamingApp.netflix), isTrue);
+    await prefs.setLinked(StreamingApp.youtube, false);
+    expect(prefs.isLinked(StreamingApp.youtube), isTrue);
+
+    final again = AppPrefs(await SharedPreferences.getInstance());
+    expect(again.isLinked(StreamingApp.netflix), isTrue);
+  });
+
+  test('recent rooms: newest first, no duplicates, capped', () async {
+    final prefs = await testPrefs();
+    for (var i = 0; i < AppPrefs.maxRecent + 2; i++) {
+      await prefs.rememberRoom('R$i', 'Room $i');
+    }
+    await prefs.rememberRoom('R5', 'Room five');
+    final rooms = prefs.recentRooms;
+    expect(rooms.length, AppPrefs.maxRecent);
+    expect(rooms.first.code, 'R5');
+    expect(rooms.first.title, 'Room five');
+    expect(rooms.where((r) => r.code == 'R5').length, 1);
+
+    final again = AppPrefs(await SharedPreferences.getInstance());
+    expect(again.recentRooms.map((r) => r.code), rooms.map((r) => r.code));
+  });
+
+  test('join muted persists', () async {
+    final prefs = await testPrefs();
+    expect(prefs.joinMuted, isFalse);
+    await prefs.setJoinMuted(true);
+    expect(AppPrefs(await SharedPreferences.getInstance()).joinMuted, isTrue);
+  });
+
+  test('unknown app ids in storage are ignored', () async {
+    final prefs = await testPrefs({
+      'linked_apps': ['netflix', 'gone'],
+    });
+    expect(prefs.linkedApps.map((a) => a.id), ['netflix', 'youtube']);
+  });
+}
