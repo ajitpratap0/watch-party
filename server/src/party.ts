@@ -4,6 +4,10 @@ import {
   MAX_CHAT_LENGTH,
   HOST_GRACE_MS,
   LEAVE_CLOSE_CODE,
+  REACT_BURST,
+  REACT_PER_SEC,
+  ROOM_FULL_CLOSE_CODE,
+  canJoin,
   applyControl,
   applyHeartbeat,
   initialState,
@@ -29,6 +33,8 @@ interface ConnState {
   msgs: Bucket;
   /** When we last told this connection to slow down (one notice a second). */
   warnedAt?: number;
+  /** Reactions from this connection; dropped silently when empty. */
+  react?: Bucket;
   /** Where this connection's mic is published, while in voice. */
   voice?: { session: string; track: string };
 }
@@ -102,6 +108,12 @@ export class PartyRoom extends Server<Env> {
       return;
     }
     const user = JSON.parse(raw) as Member;
+    if (!canJoin(this.presentUserIds(conn.id), user.id)) {
+      // No state is set, so this socket never counts as a member.
+      this.send(conn, { t: "err", code: "room_full", msg: "This party is full" });
+      conn.close(ROOM_FULL_CLOSE_CODE, "room full");
+      return;
+    }
     const now = Date.now();
     conn.setState({ user, joinedAt: now, chat: { tokens: 5, at: now }, msgs: { tokens: MSG_BURST, at: now } });
 
@@ -121,6 +133,8 @@ export class PartyRoom extends Server<Env> {
   }
 
   onClose(conn: Connection, code: number) {
+    // Turned away before joining (unauthenticated, room full): nothing changed.
+    if (!conn.state) return;
     // The closing socket may still be listed; exclude it explicitly.
     // A host who leaves on purpose hands over at once; a dropped one gets the grace period.
     // Only the host's own deliberate leave skips the grace period; a guest
@@ -176,6 +190,14 @@ export class PartyRoom extends Server<Env> {
         conn.setState({ ...me, chat: bucket });
         if (!ok) return this.send(conn, { t: "err", code: "rate_limited", msg: "slow down" });
         this.broadcastMsg({ t: "chat", id: crypto.randomUUID(), from: me.user, text, at: now });
+        return;
+      }
+
+      case "react": {
+        const [ok, react] = takeToken(me.react ?? { tokens: REACT_BURST, at: now }, now, REACT_BURST, REACT_PER_SEC);
+        conn.setState({ ...me, react });
+        if (!ok) return;
+        this.broadcastMsg({ t: "react", from: me.user.id, e: msg.e, at: now });
         return;
       }
 

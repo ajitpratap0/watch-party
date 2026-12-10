@@ -49,6 +49,8 @@ export type ClientMessage =
   | { t: "hb"; pos: number; playing: boolean; at?: number }
   | { t: "chat"; text: string }
   | { t: "host"; to: string }
+  /** A quick emoji reaction; `e` must be one of REACTIONS. */
+  | { t: "react"; e: Reaction }
   /** Voice: "my mic is published as `track` in Realtime session `session`" (null: left voice). */
   | { t: "voice"; session: string | null; track: string | null };
 
@@ -75,9 +77,11 @@ export type ServerMessage =
   | { t: "members"; members: Member[]; host: string | null }
   | { t: "chat"; id: string; from: Member; text: string; at: number }
   | { t: "voice"; peers: VoicePeer[] }
+  /** A reaction from user `from`, sent to everyone (the sender too). Not kept in history. */
+  | { t: "react"; from: string; e: Reaction; at: number }
   | { t: "err"; code: ErrorCode; msg: string };
 
-export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long" | "voice_rejected";
+export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long" | "voice_rejected" | "room_full";
 
 export const MAX_CHAT_LENGTH = 500;
 export const MIN_RATE = 0.25;
@@ -90,6 +94,27 @@ export const MAX_LAG_MS = 5000;
 export const HOST_GRACE_MS = 20_000;
 /** WebSocket close code a client sends when it leaves on purpose (no grace period). */
 export const LEAVE_CLOSE_CODE = 4000;
+/** WebSocket close code the server uses to turn a member away from a full room (after an "err" room_full). */
+export const ROOM_FULL_CLOSE_CODE = 4002;
+/** Most distinct people (user ids) in one party; one person on two devices counts once. */
+export const MAX_MEMBERS = 8;
+
+/** The reactions anyone can send. Anything else is a bad message. */
+export const REACTIONS = ["❤️", "😂", "😮", "😢", "🔥", "👏", "🎉", "👍"] as const;
+export type Reaction = (typeof REACTIONS)[number];
+export const isReaction = (x: unknown): x is Reaction => (REACTIONS as readonly unknown[]).includes(x);
+/** Per-connection reaction budget: bursts of 10, then 3 a second. Over it, reactions are dropped silently. */
+export const REACT_BURST = 10;
+export const REACT_PER_SEC = 3;
+
+/**
+ * May `userId` open a socket in a room where `presentUserIds` are already
+ * connected? Someone already there (another device, a reconnect) always may.
+ */
+export function canJoin(presentUserIds: readonly string[], userId: string, max = MAX_MEMBERS): boolean {
+  if (presentUserIds.includes(userId)) return true;
+  return new Set(presentUserIds).size < max;
+}
 
 export function initialState(now: number): PlaybackState {
   return { mediaId: null, playing: false, position: 0, refTime: now, rate: 1, version: 0 };
@@ -193,6 +218,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return isStr(m.text) ? { t: "chat", text: m.text } : null;
     case "host":
       return isStr(m.to) ? { t: "host", to: m.to } : null;
+    case "react":
+      return isReaction(m.e) ? { t: "react", e: m.e } : null;
     case "voice": {
       const id = (x: unknown) => isStr(x) && VOICE_ID.test(x);
       if (m.session === null && m.track === null) return { t: "voice", session: null, track: null };
