@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,27 +8,134 @@ import '../party/room_flow.dart';
 import '../prefs/app_prefs.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
+import 'friend_models.dart';
+import 'friends_repository.dart';
 
-/// Figma "Friends & Crew Activity". There is no friends list on the server
-/// yet, so "Watching live now" shows your recent rooms, and inviting means
-/// sharing a room code.
-class FriendsScreen extends StatelessWidget {
-  const FriendsScreen({super.key, required this.api, required this.userName});
+/// Figma "Friends & Crew Activity": your friend code, requests, friends with
+/// what they're watching right now, and rooms you've been in.
+class FriendsScreen extends StatefulWidget {
+  const FriendsScreen({
+    super.key,
+    required this.api,
+    required this.userName,
+    this.repository,
+  });
   final ApiClient api;
   final String userName;
 
-  static String inviteText(String from) =>
+  /// Tests pass their own; otherwise the screen makes one.
+  final FriendsRepository? repository;
+
+  /// How often the list refreshes while it is on screen.
+  static const pollEvery = Duration(seconds: 30);
+
+  static String inviteText(String from, {String? code}) =>
       '${from.trim().isEmpty ? 'I' : from.trim()} '
       'want${from.trim().isEmpty ? '' : 's'} to watch with you on SyncRoom. '
-      'Get the app, tap Jump in, and enter the room code I send you.';
+      '${code == null ? 'Get the app, tap Jump in, and enter the room code I send you.' : 'Get the app and add me with my friend code: $code'}';
 
   @override
-  Widget build(BuildContext context) {
+  State<FriendsScreen> createState() => _FriendsScreenState();
+}
+
+class _FriendsScreenState extends State<FriendsScreen>
+    with WidgetsBindingObserver {
+  late final FriendsRepository _repo =
+      widget.repository ?? FriendsRepository(widget.api);
+  Timer? _poll;
+  bool _visible = false;
+  bool _foreground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Hidden behind another tab (IndexedStack) or a pushed route: stop polling.
+    _setVisible(Visibility.of(context) && TickerMode.valuesOf(context).enabled);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _sync();
+  }
+
+  void _setVisible(bool v) {
+    if (v == _visible) return;
+    _visible = v;
+    _sync();
+  }
+
+  void _sync() {
+    final on = _visible && _foreground;
+    if (on && _poll == null) {
+      // Coming back: refresh if the data is older than the poll interval.
+      _repo.refresh();
+      _poll = Timer.periodic(FriendsScreen.pollEvery, (_) => _repo.refresh());
+    } else if (!on) {
+      _poll?.cancel();
+      _poll = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _poll?.cancel();
+    if (widget.repository == null) _repo.dispose();
+    super.dispose();
+  }
+
+  void _toast(String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> _join(String code) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final error = await RoomFlow.join(context, widget.api, code);
+    if (error != null) {
+      messenger.showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
+  Future<void> _addFriend() => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (_) => _AddFriendSheet(
+      repo: _repo,
+      onDone: (msg) {
+        if (mounted) _toast(msg);
+      },
+    ),
+  );
+
+  Future<void> _run(Future<String?> action) async {
+    final error = await action;
+    if (error != null && mounted) _toast(error);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _repo,
+    builder: (context, _) => RefreshIndicator(
+      onRefresh: () => _repo.refresh(force: true),
+      child: _list(context),
+    ),
+  );
+
+  Widget _list(BuildContext context) {
     final prefs = PrefsScope.of(context);
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     final rooms = prefs.recentRooms;
+    final data = _repo.data;
+    final watching = data?.watching ?? const <Friend>[];
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(
         SyncRoom.pageMargin,
         SyncRoom.gutterLg,
@@ -36,6 +145,105 @@ class FriendsScreen extends StatelessWidget {
       children: [
         const SectionHeader('Your crew', large: true),
         const SizedBox(height: SyncRoom.gutterSm),
+        _CodeCard(code: data?.code, onAdd: _addFriend),
+        if (_repo.error != null) ...[
+          const SizedBox(height: SyncRoom.gutterSm),
+          GlassCard(
+            onTap: () => _repo.refresh(force: true),
+            child: Row(
+              children: [
+                Icon(Icons.cloud_off, color: s.error, size: 20),
+                const SizedBox(width: SyncRoom.gutterMd),
+                Expanded(
+                  child: Text(
+                    _repo.error!,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: s.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (data != null && data.incoming.isNotEmpty) ...[
+          const SizedBox(height: SyncRoom.section),
+          SectionHeader(
+            'Friend requests',
+            trailing: MonoLabel('${data.incoming.length} NEW'),
+          ),
+          for (final r in data.incoming)
+            _PersonRow(
+              name: r.name,
+              subtitle: 'Wants to watch with you',
+              actions: [
+                GlassIconButton(
+                  icon: Icons.close,
+                  tooltip: 'Decline',
+                  onPressed: () => _run(_repo.remove(r.id)),
+                ),
+                const SizedBox(width: SyncRoom.gutterSm),
+                _SmallFilled(
+                  label: 'Accept',
+                  onPressed: () => _run(_repo.accept(r.id)),
+                ),
+              ],
+            ),
+        ],
+        const SizedBox(height: SyncRoom.section),
+        SectionHeader(
+          'Friends',
+          trailing: MonoLabel(
+            watching.isEmpty
+                ? '${data?.friends.length ?? 0} FRIENDS'
+                : '${watching.length} LIVE',
+          ),
+        ),
+        if (data == null && _repo.error == null)
+          const Padding(
+            padding: EdgeInsets.all(SyncRoom.gutterLg),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (data != null && data.friends.isEmpty)
+          GlassCard(
+            padding: const EdgeInsets.all(SyncRoom.gutterLg),
+            child: Text(
+              'No friends yet. Share your code, or add a friend with '
+              'theirs, to see what they’re watching and jump in.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: s.onSurfaceVariant,
+              ),
+            ),
+          ),
+        for (final f in data?.friends ?? const <Friend>[])
+          _FriendRow(
+            friend: f,
+            onJoin: switch (f.presence) {
+              Watching(:final partyId) => () => _join(partyId),
+              Offline() => null,
+            },
+            onRemove: () => _confirmRemove(f),
+          ),
+        if (data != null && data.outgoing.isNotEmpty) ...[
+          const SizedBox(height: SyncRoom.section),
+          SectionHeader(
+            'Sent requests',
+            trailing: MonoLabel('${data.outgoing.length} WAITING'),
+          ),
+          for (final r in data.outgoing)
+            _PersonRow(
+              name: r.name,
+              subtitle: 'Request sent',
+              actions: [
+                GlassPillButton(
+                  dense: true,
+                  label: 'Cancel',
+                  onPressed: () => _run(_repo.remove(r.id)),
+                ),
+              ],
+            ),
+        ],
+        const SizedBox(height: SyncRoom.section),
         SectionHeader(
           'Rooms you’ve watched in',
           trailing: MonoLabel('${rooms.length} ROOMS'),
@@ -52,60 +260,16 @@ class FriendsScreen extends StatelessWidget {
             ),
           ),
         for (final r in rooms)
-          Padding(
-            padding: const EdgeInsets.only(bottom: SyncRoom.gutterSm),
-            child: GlassCard(
-              child: Row(
-                children: [
-                  InitialsAvatar(name: r.title, size: 48, ring: s.secondary),
-                  const SizedBox(width: SyncRoom.gutterMd),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          r.title,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        Text(
-                          'Room ${r.code}',
-                          style: SyncRoom.monoSmall(s.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                  ),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 40),
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                    ),
-                    onPressed: () async {
-                      final messenger = ScaffoldMessenger.of(context);
-                      final error = await RoomFlow.join(context, api, r.code);
-                      if (error != null) {
-                        messenger.showSnackBar(SnackBar(content: Text(error)));
-                      }
-                    },
-                    child: const Text('Join'),
-                  ),
-                ],
-              ),
-            ),
+          _PersonRow(
+            name: r.title,
+            subtitle: 'Room ${r.code}',
+            mono: true,
+            ring: s.secondary,
+            actions: [
+              _SmallFilled(label: 'Join', onPressed: () => _join(r.code)),
+            ],
           ),
         const SizedBox(height: SyncRoom.section),
-        const SectionHeader('Friends', trailing: MonoLabel('SOON')),
-        GlassCard(
-          padding: const EdgeInsets.all(SyncRoom.gutterLg),
-          child: Text(
-            'Friend lists and live activity are on the way. Until then, '
-            'start a room and send your crew the code.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: s.onSurfaceVariant,
-            ),
-          ),
-        ),
-        const SizedBox(height: SyncRoom.gutterSm),
         GlassCard(
           child: Row(
             children: [
@@ -131,16 +295,341 @@ class FriendsScreen extends StatelessWidget {
                 icon: Icons.content_copy,
                 label: 'Copy invite',
                 onPressed: () {
-                  Clipboard.setData(ClipboardData(text: inviteText(userName)));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Invite copied')),
+                  Clipboard.setData(
+                    ClipboardData(
+                      text: FriendsScreen.inviteText(
+                        widget.userName,
+                        code: data?.code,
+                      ),
+                    ),
                   );
+                  _toast('Invite copied');
                 },
               ),
             ],
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _confirmRemove(Friend f) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove ${f.name}?'),
+        content: const Text(
+          'You’ll stop seeing each other’s rooms. You can add them again '
+          'with their code.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await _run(_repo.remove(f.id));
+  }
+}
+
+/// "Watching Friday Movie Night · 12m" or "Last seen 3h ago".
+String presenceLabel(FriendPresence p, {DateTime? now}) {
+  final at = now ?? DateTime.now();
+  return switch (p) {
+    Watching(:final partyTitle) => 'Watching $partyTitle',
+    Offline(lastSeenAt: null) => 'Not watching',
+    Offline(:final lastSeenAt?) =>
+      'Last seen ${_ago(at.difference(lastSeenAt))}',
+  };
+}
+
+String _ago(Duration d) {
+  if (d.inMinutes < 1) return 'just now';
+  if (d.inHours < 1) return '${d.inMinutes}m ago';
+  if (d.inDays < 1) return '${d.inHours}h ago';
+  if (d.inDays < 30) return '${d.inDays}d ago';
+  return 'a while ago';
+}
+
+class _CodeCard extends StatelessWidget {
+  const _CodeCard({required this.code, required this.onAdd});
+  final String? code;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    return GlassCard(
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'YOUR FRIEND CODE',
+                  style: SyncRoom.monoSmall(s.onSurfaceVariant),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        code ?? '·······',
+                        overflow: TextOverflow.ellipsis,
+                        style: SyncRoom.monoSmall(s.onSurface)
+                            .copyWith(fontSize: 20, letterSpacing: 3),
+                      ),
+                    ),
+                    if (code != null)
+                      IconButton(
+                        tooltip: 'Copy code',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.content_copy, size: 18),
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: code!));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Friend code copied')),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          GlassPillButton(
+            dense: true,
+            icon: Icons.person_add_alt,
+            label: 'Add friend',
+            onPressed: onAdd,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FriendRow extends StatelessWidget {
+  const _FriendRow({required this.friend, this.onJoin, this.onRemove});
+  final Friend friend;
+  final VoidCallback? onJoin;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final live = friend.watching;
+    return _PersonRow(
+      name: friend.name,
+      subtitle: presenceLabel(friend.presence),
+      ring: live ? s.secondary : null,
+      live: live,
+      onLongPress: onRemove,
+      actions: [
+        if (onJoin != null)
+          _SmallFilled(label: 'Join', onPressed: onJoin!)
+        else if (onRemove != null)
+          GlassIconButton(
+            icon: Icons.more_horiz,
+            tooltip: 'Remove friend',
+            onPressed: onRemove,
+          ),
+      ],
+    );
+  }
+}
+
+class _PersonRow extends StatelessWidget {
+  const _PersonRow({
+    required this.name,
+    required this.subtitle,
+    this.actions = const [],
+    this.ring,
+    this.live = false,
+    this.mono = false,
+    this.onLongPress,
+  });
+  final String name;
+  final String subtitle;
+  final List<Widget> actions;
+  final Color? ring;
+  final bool live;
+  final bool mono;
+  final VoidCallback? onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: SyncRoom.gutterSm),
+      child: GestureDetector(
+        onLongPress: onLongPress,
+        child: GlassCard(
+          child: Row(
+            children: [
+              InitialsAvatar(
+                name: name,
+                size: 48,
+                ring: ring,
+                badge: live
+                    ? Container(
+                        width: 14,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: s.secondary,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: s.surface, width: 2),
+                        ),
+                      )
+                    : null,
+              ),
+              const SizedBox(width: SyncRoom.gutterMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: mono
+                          ? SyncRoom.monoSmall(s.onSurfaceVariant)
+                          : theme.textTheme.bodySmall?.copyWith(
+                              color: live ? s.secondary : s.onSurfaceVariant,
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: SyncRoom.gutterSm),
+              ...actions,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SmallFilled extends StatelessWidget {
+  const _SmallFilled({required this.label, required this.onPressed});
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => FilledButton(
+    style: FilledButton.styleFrom(
+      minimumSize: const Size(0, 40),
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+    ),
+    onPressed: onPressed,
+    child: Text(label),
+  );
+}
+
+class _AddFriendSheet extends StatefulWidget {
+  const _AddFriendSheet({required this.repo, required this.onDone});
+  final FriendsRepository repo;
+  final ValueChanged<String> onDone;
+
+  @override
+  State<_AddFriendSheet> createState() => _AddFriendSheetState();
+}
+
+class _AddFriendSheetState extends State<_AddFriendSheet> {
+  final _code = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _go() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final navigator = Navigator.of(context);
+    final r = await widget.repo.add(_code.text);
+    if (!mounted) return;
+    if (!r.ok) {
+      setState(() {
+        _busy = false;
+        _error = r.message;
+      });
+      return;
+    }
+    navigator.pop();
+    widget.onDone(r.message);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final mine = widget.repo.data?.code;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        SyncRoom.gutterXl,
+        0,
+        SyncRoom.gutterXl,
+        SyncRoom.gutterXl + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Add a friend', style: theme.textTheme.titleLarge),
+            const SizedBox(height: SyncRoom.gutterSm),
+            Text(
+              mine == null
+                  ? 'Enter the friend code they shared with you.'
+                  : 'Enter the friend code they shared with you. '
+                        'Yours is $mine.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: s.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: SyncRoom.gutterLg),
+            GlassField(
+              controller: _code,
+              hint: 'Friend code',
+              icon: Icons.person_add_alt,
+              textCapitalization: TextCapitalization.characters,
+              textInputAction: TextInputAction.go,
+              onSubmitted: (_) => _go(),
+              style: SyncRoom.monoSmall(s.onSurface)
+                  .copyWith(fontSize: 16, letterSpacing: 2),
+            ),
+            if (_error != null) HelperText(_error!, color: s.error),
+            const SizedBox(height: SyncRoom.gutterLg),
+            PrimaryPill(
+              label: 'Send request',
+              icon: Icons.send,
+              busy: _busy,
+              onPressed: _go,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

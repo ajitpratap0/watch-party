@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { getServerByName, routePartykitRequest } from "partyserver";
 import type { Env } from "./env";
 import { AuthError, isLocalRequest, verifyEmulatorIdToken, verifyFirebaseIdToken, type FirebaseUser } from "./firebase";
+import { ensureFriendCode, friends } from "./friends";
 import { PartyRoom, USER_HEADER } from "./party";
 import type { Member } from "./protocol";
 
@@ -68,8 +69,11 @@ async function requireUser(c: Ctx, next: Next) {
 app.use("/api/me", requireUser);
 app.use("/api/parties", requireUser);
 app.use("/api/parties/*", requireUser);
+app.use("/api/friends", requireUser);
+app.use("/api/friends/*", requireUser);
+app.route("/api/friends", friends);
 
-app.get("/api/me", (c) => c.json(c.get("user")));
+app.get("/api/me", async (c) => c.json({ ...c.get("user"), friendCode: await ensureFriendCode(c.env.DB, c.get("user").id) }));
 
 /** Guests pick a display name; signed-in users can change theirs. */
 app.put("/api/me", async (c) => {
