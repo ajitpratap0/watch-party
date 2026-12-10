@@ -1,0 +1,330 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/apps/companion.dart';
+import 'package:watch_party/apps/streaming_apps.dart';
+import 'package:watch_party/party/companion_room.dart';
+import 'package:watch_party/party/create_party_screen.dart';
+import 'package:watch_party/sync/protocol.dart';
+
+import 'support/harness.dart';
+
+PlaybackState _state({
+  String? mediaId = 'nf:80100172',
+  bool playing = true,
+  double position = 754,
+  int refTime = 10000,
+  int version = 4,
+}) => PlaybackState(
+  mediaId: mediaId,
+  playing: playing,
+  position: position,
+  refTime: refTime,
+  rate: 1,
+  version: version,
+  mediaTitle: 'Stranger Things',
+);
+
+/// Records what the panel sends instead of sending it.
+class _RecordingSession extends FakeSession {
+  final sent = <String>[];
+  int nowMs = 0;
+  @override
+  int serverNow() => nowMs;
+  @override
+  void countdown([double? pos]) => sent.add('countdown $pos');
+  @override
+  void reportPosition(double pos) => sent.add('at $pos');
+  void changed() => notifyListeners();
+}
+
+void main() {
+  group('registry', () {
+    test('looks apps up by media id; YouTube ids are not companion', () {
+      expect(CompanionApp.forMediaId('nf:80100172')?.name, 'Netflix');
+      expect(CompanionApp.forMediaId('pv:0QK1TABCDE')?.appId, 'prime');
+      expect(CompanionApp.forMediaId('dQw4w9WgXcQ'), isNull);
+      expect(CompanionApp.forMediaId('zz:1'), isNull);
+      expect(isCompanionId('hs:q-abc'), isTrue);
+      expect(isCompanionId(null), isFalse);
+    });
+
+    test('every non-YouTube streaming app has a companion entry', () {
+      for (final app in StreamingApp.all.where((a) => !a.playsInApp)) {
+        expect(CompanionApp.forAppId(app.id), isNotNull, reason: app.id);
+      }
+      expect(CompanionApp.forAppId('jiohotstar')?.prefix, 'hs');
+      final prefixes = CompanionApp.all.map((a) => a.prefix).toList();
+      expect(prefixes.toSet().length, prefixes.length);
+    });
+
+    test('mirrors server/src/companion.ts', () {
+      final server = File('../server/src/companion.ts');
+      if (!server.existsSync()) return;
+      final src = server.readAsStringSync();
+      final prefixes = RegExp(r'prefix: "([a-z0-9]+)"')
+          .allMatches(src)
+          .map((m) => m.group(1))
+          .toList();
+      final packages = RegExp(r'androidPackage: "([^"]+)"')
+          .allMatches(src)
+          .map((m) => m.group(1))
+          .toList();
+      expect(prefixes, CompanionApp.all.map((a) => a.prefix).toList());
+      expect(packages, CompanionApp.all.map((a) => a.androidPackage).toList());
+    });
+
+    test('deep-links a known title id, else searches, else opens the app', () {
+      final nf = CompanionApp.forMediaId('nf:1')!;
+      expect(
+        nf.launchUri('nf:80100172').toString(),
+        'https://www.netflix.com/title/80100172',
+      );
+      expect(
+        nf.launchUri('nf:q-abc', 'Stranger Things').toString(),
+        'https://www.netflix.com/search?q=Stranger%20Things',
+      );
+      final hs = CompanionApp.forMediaId('hs:x')!;
+      expect(
+        hs.launchUri('hs:q-abc', 'RRR & more').toString(),
+        'https://www.hotstar.com/in/explore?search_query=RRR%20%26%20more',
+      );
+      expect(
+        CompanionApp.forMediaId('z5:x')!.launchUri('z5:q-abc').toString(),
+        'https://www.zee5.com/',
+      );
+      expect(
+        nf.storeUrl,
+        'https://play.google.com/store/apps/details?id=com.netflix.mediaclient',
+      );
+    });
+
+    test('reads title ids from pasted links', () {
+      final nf = CompanionApp.forMediaId('nf:1')!;
+      final pv = CompanionApp.forMediaId('pv:1')!;
+      expect(
+        nf.refFromLink('https://www.netflix.com/in/title/80100172'),
+        '80100172',
+      );
+      expect(
+        nf.refFromLink('netflix.com/watch/81231974?trackId=1'),
+        '81231974',
+      );
+      expect(
+        pv.refFromLink('https://www.primevideo.com/detail/0QK1TABCDEFGH/'),
+        '0QK1TABCDEFGH',
+      );
+      expect(nf.refFromLink('hello'), isNull);
+      expect(
+        nf.mediaIdFor(link: 'netflix.com/title/80100172', nowMs: 1),
+        'nf:80100172',
+      );
+      final fresh = nf.mediaIdFor(link: '', nowMs: 1700000000000);
+      expect(fresh, startsWith('nf:q-'));
+      // Fits the server's MEDIA_ID check.
+      expect(RegExp(r'^[A-Za-z0-9_:\-]{1,64}$').hasMatch(fresh), isTrue);
+    });
+  });
+
+  group('countdown math', () {
+    test('playback holds at pos until the countdown ends', () {
+      final s = _state(refTime: 10000 + countdownMs);
+      expect(s.countdownRemaining(10000), countdownMs);
+      expect(s.expectedPosition(10000), 754);
+      expect(s.expectedPosition(12000), 754);
+      expect(s.countdownRemaining(10000 + countdownMs), 0);
+      expect(
+        s.expectedPosition(10000 + countdownMs + 2000),
+        closeTo(756, 1e-9),
+      );
+      expect(_state(playing: false).countdownRemaining(0), 0);
+    });
+
+    test('labels: get ready, 3, 2, 1, then nothing', () {
+      expect(countdownLabel(3500), 'Get ready');
+      expect(countdownLabel(3000), '3');
+      expect(countdownLabel(2001), '3');
+      expect(countdownLabel(2000), '2');
+      expect(countdownLabel(1000), '1');
+      expect(countdownLabel(1), '1');
+      expect(countdownLabel(0), isNull);
+      expect(countdownLabel(-50), isNull);
+    });
+  });
+
+  group('offset text', () {
+    test('advice says what to do', () {
+      expect(offsetAdvice(4.2), 'You’re 4s ahead, pause for 4s');
+      expect(offsetAdvice(-3.6), 'You’re 4s behind, skip ahead 4s');
+      expect(offsetAdvice(0.4), 'You’re in sync with the host');
+      expect(offsetAdvice(65), 'You’re 1:05 ahead, pause for 1:05');
+    });
+
+    test('chips and report offsets', () {
+      expect(offsetChip(4), '+4s');
+      expect(offsetChip(-2.4), '−2s');
+      expect(offsetChip(0.2), 'in sync');
+      final room = _state(position: 100, refTime: 0);
+      // At server time 10 s the room is at 110 s; the member said 114.
+      final r = PositionReport(from: 'u2', pos: 114, at: 10000);
+      expect(reportOffset(r, room), closeTo(4, 1e-9));
+    });
+  });
+
+  group('protocol', () {
+    test('decodes at reports and mediaTitle', () {
+      final m = ServerMessage.fromJson({
+        't': 'at',
+        'from': 'u2',
+        'pos': 754,
+        'at': 99,
+      });
+      expect(m, isA<PositionReport>());
+      expect((m as PositionReport).pos, 754.0);
+      final s = PlaybackState.fromJson({
+        'mediaId': 'nf:1',
+        'playing': false,
+        'position': 0,
+        'refTime': 1,
+        'rate': 1,
+        'version': 1,
+        'mediaTitle': 'Dark',
+      });
+      expect(s.mediaTitle, 'Dark');
+    });
+
+    test('encodes countdown, at and titled load', () {
+      expect(Outgoing.countdown(), {'t': 'ctl', 'op': 'countdown'});
+      expect(Outgoing.countdown(12.5), {
+        't': 'ctl',
+        'op': 'countdown',
+        'pos': 12.5,
+      });
+      expect(Outgoing.at(754), {'t': 'at', 'pos': 754.0});
+      expect(Outgoing.load('nf:1', title: 'Dark'), {
+        't': 'ctl',
+        'op': 'load',
+        'mediaId': 'nf:1',
+        'title': 'Dark',
+      });
+      expect(Outgoing.load('abc'), {
+        't': 'ctl',
+        'op': 'load',
+        'mediaId': 'abc',
+      });
+    });
+  });
+
+  group('CompanionPanel', () {
+    Future<_RecordingSession> pumpPanel(
+      WidgetTester tester, {
+      required PlaybackState state,
+      required int now,
+      bool host = true,
+    }) async {
+      final prefs = await testPrefs();
+      final s = _RecordingSession()..nowMs = now;
+      const me = Member(id: 'u1', name: 'Kabir');
+      const other = Member(id: 'u2', name: 'Priya');
+      s.show(
+        members: const [me, other],
+        me: me,
+        host: host ? 'u1' : 'u2',
+        state: state,
+      );
+      await tester.pumpWidget(
+        app(prefs, Scaffold(body: CompanionPanel(session: s))),
+      );
+      return s;
+    }
+
+    testWidgets('shows the countdown, then the host clock', (tester) async {
+      final s = await pumpPanel(
+        tester,
+        state: _state(refTime: 10000 + countdownMs),
+        now: 10000,
+      );
+      expect(find.text('Get ready'), findsOneWidget);
+      expect(find.text('Open in Netflix'), findsOneWidget);
+      expect(find.text('Stranger Things'), findsOneWidget);
+      s.nowMs = 12000;
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('2'), findsOneWidget);
+      s.nowMs = 10000 + countdownMs + 200;
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Play!'), findsOneWidget);
+      s.nowMs = 10000 + countdownMs + 5000;
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('12:39'), findsWidgets);
+      expect(find.text('HOST • PLAYING'), findsOneWidget);
+    });
+
+    testWidgets('the stepper reports a position and advises', (tester) async {
+      final s = await pumpPanel(
+        tester,
+        state: _state(playing: false, position: 754),
+        now: 0,
+        host: false,
+      );
+      expect(find.text('You’re in sync with the host'), findsOneWidget);
+      await tester.tap(find.text('+1'));
+      await tester.tap(find.text('+1'));
+      await tester.tap(find.text('+1'));
+      await tester.tap(find.text('+1'));
+      await tester.pump();
+      expect(find.text('You’re 4s ahead, pause for 4s'), findsOneWidget);
+      expect(find.text('12:38'), findsOneWidget);
+      await tester.tap(find.text('I’m here'));
+      expect(s.sent, ['at 758.0']);
+      // Guests can't start a countdown.
+      expect(find.textContaining('Start 3-2-1'), findsNothing);
+    });
+
+    testWidgets('the host starts a countdown from the stepper', (tester) async {
+      final s = await pumpPanel(
+        tester,
+        state: _state(playing: false, position: 754),
+        now: 0,
+      );
+      await tester.tap(find.text('−10'));
+      await tester.pump();
+      await tester.tap(find.textContaining('Start 3-2-1'));
+      expect(s.sent, ['countdown 744.0']);
+    });
+
+    testWidgets('member reports show as chips', (tester) async {
+      final s = await pumpPanel(
+        tester,
+        state: _state(playing: false, position: 754),
+        now: 0,
+      );
+      s.positionReports['u2'] = const PositionReport(
+        from: 'u2',
+        pos: 758,
+        at: 0,
+      );
+      s.changed();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Priya +4s'), findsOneWidget);
+    });
+  });
+
+  testWidgets('create: picking Netflix asks what you are watching', (
+    tester,
+  ) async {
+    tester.view.physicalSize = phone * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final prefs = await testPrefs();
+    await tester.pumpWidget(app(prefs, CreatePartyScreen(api: fakeApi())));
+    expect(find.text('Paste a YouTube link'), findsOneWidget);
+    await tester.tap(find.text('Netflix'));
+    await tester.pump();
+    expect(find.text('What are you watching?'), findsOneWidget);
+    expect(find.text('Paste a Netflix link (optional)'), findsOneWidget);
+    await tester.tap(find.text('Launch watch room'));
+    await tester.pump();
+    expect(find.text('Add what you’re watching on Netflix.'), findsOneWidget);
+  });
+}

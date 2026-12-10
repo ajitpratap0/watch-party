@@ -9,6 +9,8 @@
  * after correcting its own clock with the NTP-style ping/pong offset.
  */
 
+import { isValidCompanionId } from "./companion";
+
 export const PROTOCOL_VERSION = 1;
 
 export interface PlaybackState {
@@ -23,6 +25,8 @@ export interface PlaybackState {
   rate: number;
   /** Increments on every accepted change. */
   version: number;
+  /** Human title for companion-mode media ("Stranger Things S4E1"); null if not given. */
+  mediaTitle: string | null;
 }
 
 export interface Member {
@@ -39,8 +43,10 @@ export type ControlOp =
   | { op: "play"; pos?: number; at?: number }
   | { op: "pause"; pos?: number; at?: number }
   | { op: "seek"; pos: number; at?: number }
-  | { op: "load"; mediaId: string; pos?: number }
-  | { op: "rate"; rate: number };
+  | { op: "load"; mediaId: string; pos?: number; title?: string }
+  | { op: "rate"; rate: number }
+  /** Companion mode: everyone presses play together, COUNTDOWN_MS from now. */
+  | { op: "countdown"; pos?: number };
 
 /** Client → server */
 export type ClientMessage =
@@ -49,6 +55,8 @@ export type ClientMessage =
   | { t: "hb"; pos: number; playing: boolean; at?: number }
   | { t: "chat"; text: string }
   | { t: "host"; to: string }
+  /** Companion mode: "I'm at `pos` seconds" in my own streaming app. */
+  | { t: "at"; pos: number }
   /** Voice: "my mic is published as `track` in Realtime session `session`" (null: left voice). */
   | { t: "voice"; session: string | null; track: string | null };
 
@@ -75,6 +83,8 @@ export type ServerMessage =
   | { t: "members"; members: Member[]; host: string | null }
   | { t: "chat"; id: string; from: Member; text: string; at: number }
   | { t: "voice"; peers: VoicePeer[] }
+  /** A member's self-reported position `pos`, as of server time `at`. */
+  | { t: "at"; from: string; pos: number; at: number }
   | { t: "err"; code: ErrorCode; msg: string };
 
 export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long" | "voice_rejected";
@@ -90,15 +100,28 @@ export const MAX_LAG_MS = 5000;
 export const HOST_GRACE_MS = 20_000;
 /** WebSocket close code a client sends when it leaves on purpose (no grace period). */
 export const LEAVE_CLOSE_CODE = 4000;
+/** A countdown starts playback this long after the server accepts it (3-2-1 plus slack). */
+export const COUNTDOWN_MS = 3500;
+export const MAX_TITLE_LENGTH = 100;
+/** Largest self-reported position we accept (48 hours). */
+export const MAX_REPORT_POS = 48 * 3600;
 
 export function initialState(now: number): PlaybackState {
-  return { mediaId: null, playing: false, position: 0, refTime: now, rate: 1, version: 0 };
+  return { mediaId: null, playing: false, position: 0, refTime: now, rate: 1, version: 0, mediaTitle: null };
 }
 
-/** Where playback should be at server time `now`. */
+/**
+ * Where playback should be at server time `now`. A `refTime` in the future is
+ * a pending countdown: playback holds at `position` until then.
+ */
 export function expectedPosition(s: PlaybackState, now: number): number {
   if (!s.playing) return s.position;
-  return Math.max(0, s.position + ((now - s.refTime) / 1000) * s.rate);
+  return Math.max(0, s.position + (Math.max(0, now - s.refTime) / 1000) * s.rate);
+}
+
+/** Milliseconds until a pending countdown starts playback; 0 when none is pending. */
+export function countdownRemaining(s: PlaybackState, now: number): number {
+  return s.playing ? Math.max(0, s.refTime - now) : 0;
 }
 
 const clampPos = (p: number) => (Number.isFinite(p) && p > 0 ? p : 0);
@@ -119,6 +142,8 @@ export function catchUp(pos: number, at: number | undefined, now: number, playin
  */
 export function applyControl(s: PlaybackState, ctl: ControlOp, now: number): PlaybackState {
   const here = expectedPosition(s, now);
+  // Seeking or changing rate during a countdown keeps the countdown.
+  const keepRef = countdownRemaining(s, now) > 0 ? s.refTime : now;
   const next = (patch: Partial<PlaybackState>): PlaybackState => ({
     ...s,
     position: here,
@@ -135,11 +160,20 @@ export function applyControl(s: PlaybackState, ctl: ControlOp, now: number): Pla
     case "pause":
       return next({ playing: false, position: ctl.pos === undefined ? here : clampPos(ctl.pos) });
     case "seek":
+      if (keepRef !== now) return next({ position: clampPos(ctl.pos), refTime: keepRef });
       return next({ position: clampPos(catchUp(ctl.pos, ctl.at, now, s.playing, s.rate)) });
     case "load":
-      return next({ mediaId: ctl.mediaId, playing: false, position: clampPos(ctl.pos ?? 0), rate: 1 });
+      return next({
+        mediaId: ctl.mediaId,
+        mediaTitle: ctl.title ?? null,
+        playing: false,
+        position: clampPos(ctl.pos ?? 0),
+        rate: 1,
+      });
     case "rate":
-      return next({ rate: Math.min(MAX_RATE, Math.max(MIN_RATE, ctl.rate)) });
+      return next({ rate: Math.min(MAX_RATE, Math.max(MIN_RATE, ctl.rate)), refTime: keepRef });
+    case "countdown":
+      return next({ playing: true, position: ctl.pos === undefined ? here : clampPos(ctl.pos), refTime: now + COUNTDOWN_MS });
   }
 }
 
@@ -155,6 +189,8 @@ export function applyHeartbeat(
   now: number,
 ): PlaybackState | null {
   if (s.mediaId === null) return null;
+  // The host's player is still waiting for the countdown; it must not cancel it.
+  if (countdownRemaining(s, now) > 0) return null;
   const reported = catchUp(hb.pos, hb.at, now, hb.playing, s.rate);
   const drift = Math.abs(expectedPosition(s, now) - reported);
   if (hb.playing === s.playing && drift <= HEARTBEAT_TOLERANCE_S) return null;
@@ -168,6 +204,8 @@ const optAt = (m: any): { at?: number } | null =>
   m.at === undefined ? {} : isNum(m.at) ? { at: m.at } : null;
 /** YouTube ids are 11 chars of [A-Za-z0-9_-]; companion ids are prefixed, e.g. "nf:80100172". */
 const MEDIA_ID = /^[A-Za-z0-9_:\-]{1,64}$/;
+const isMediaId = (x: unknown): x is string =>
+  isStr(x) && MEDIA_ID.test(x) && (!x.includes(":") || isValidCompanionId(x));
 /** Realtime session ids and track names. */
 const VOICE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -193,6 +231,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return isStr(m.text) ? { t: "chat", text: m.text } : null;
     case "host":
       return isStr(m.to) ? { t: "host", to: m.to } : null;
+    case "at":
+      return isNum(m.pos) && m.pos >= 0 && m.pos <= MAX_REPORT_POS ? { t: "at", pos: m.pos } : null;
     case "voice": {
       const id = (x: unknown) => isStr(x) && VOICE_ID.test(x);
       if (m.session === null && m.track === null) return { t: "voice", session: null, track: null };
@@ -210,10 +250,23 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
           const at = optAt(m);
           return isNum(m.pos) && at ? { t: "ctl", op: "seek", pos: m.pos, ...at } : null;
         }
-        case "load":
-          if (!isStr(m.mediaId) || !MEDIA_ID.test(m.mediaId)) return null;
+        case "load": {
+          if (!isMediaId(m.mediaId)) return null;
           if (m.pos !== undefined && !isNum(m.pos)) return null;
-          return { t: "ctl", op: "load", mediaId: m.mediaId, ...(m.pos !== undefined ? { pos: m.pos } : {}) };
+          if (m.title !== undefined && !isStr(m.title)) return null;
+          const title = isStr(m.title) ? m.title.trim() : "";
+          if (title.length > MAX_TITLE_LENGTH) return null;
+          return {
+            t: "ctl",
+            op: "load",
+            mediaId: m.mediaId,
+            ...(m.pos !== undefined ? { pos: m.pos } : {}),
+            ...(title ? { title } : {}),
+          };
+        }
+        case "countdown":
+          if (m.pos !== undefined && !isNum(m.pos)) return null;
+          return { t: "ctl", op: "countdown", ...(m.pos !== undefined ? { pos: m.pos } : {}) };
         case "rate":
           return isNum(m.rate) ? { t: "ctl", op: "rate", rate: m.rate } : null;
       }

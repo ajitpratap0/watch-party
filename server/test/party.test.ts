@@ -185,6 +185,46 @@ describe("party API", () => {
     b.ws.close();
   });
 
+  it("companion mode: titled load, countdown, and rate-limited \"I'm at\" reports", async () => {
+    const { id } = await (await api("/api/parties", alice, { method: "POST", body: "{}" })).json<{ id: string }>();
+    const a = await join(id, alice);
+    await a.next("welcome");
+    const b = await join(id, bob);
+    await b.next("welcome");
+
+    a.send({ t: "ctl", op: "load", mediaId: "nf:80100172", title: "Stranger Things" });
+    expect((await b.next("state")).state).toMatchObject({ mediaId: "nf:80100172", mediaTitle: "Stranger Things", playing: false });
+
+    const before = Date.now();
+    a.send({ t: "ctl", op: "countdown", pos: 754 });
+    const cd = (await b.next("state")).state;
+    expect(cd).toMatchObject({ playing: true, position: 754 });
+    expect(cd.refTime).toBeGreaterThanOrEqual(before + 3500);
+    // A host heartbeat during the countdown changes nothing.
+    a.send({ t: "hb", pos: 0, playing: false });
+    // Guests can't start one.
+    b.send({ t: "ctl", op: "countdown" });
+    expect((await b.next("err")).code).toBe("not_host");
+
+    b.send({ t: "at", pos: 758 });
+    const at = await a.next("at");
+    expect(at).toMatchObject({ t: "at", from: "bob", pos: 758 });
+    expect(typeof at.at).toBe("number");
+    // Burst of 3, then slowed down.
+    b.send({ t: "at", pos: 759 });
+    b.send({ t: "at", pos: 760 });
+    b.send({ t: "at", pos: 761 });
+    expect((await b.next("err")).code).toBe("rate_limited");
+
+    // The heartbeat sent during the countdown never produced a state change.
+    a.send({ t: "ping", c: 1 });
+    await a.next("pong");
+    const snap = await (await api(`/api/parties/${id}`, alice)).json<{ live: { state: { playing: boolean; version: number } } }>();
+    expect(snap.live.state).toMatchObject({ playing: true, version: cd.version });
+    a.ws.close();
+    b.ws.close();
+  });
+
   it("promotes a guest when the host leaves", async () => {
     const { id } = await (await api("/api/parties", alice, { method: "POST", body: "{}" })).json<{ id: string }>();
     const a = await join(id, alice);

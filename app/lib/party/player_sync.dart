@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
+import '../apps/companion.dart';
 import '../sync/drift.dart';
 import '../sync/drift_stats.dart';
 import 'party_session.dart';
@@ -47,12 +48,16 @@ class PlayerSync {
   double get _roomPosition =>
       session.state.expectedPosition(session.serverNow());
 
+  /// Companion titles play in a streaming app; the YouTube player sits idle.
+  bool get _companion => isCompanionId(session.state.mediaId);
+
   bool get _localPlaying => player.value.playerState == PlayerState.playing;
   bool get _localBuffering => player.value.playerState == PlayerState.buffering;
 
   /// Host pressed play/pause on the YouTube controls.
   void _onPlayerValue(YoutubePlayerValue v) async {
     if (!session.isHost || _suppressed || session.state.mediaId == null) return;
+    if (_companion) return;
     final s = v.playerState;
     if (s == PlayerState.playing && !session.state.playing) {
       session.play(await player.currentTime);
@@ -65,6 +70,7 @@ class PlayerSync {
     // Until the clock is synced, the room position is a guess: comparing
     // against it would make guests jump and the host report a false seek.
     if (session.state.mediaId == null || !session.clockReady) return;
+    if (_companion) return;
     if (_needsCorrect) {
       // Catch up with the room first. A host who just rejoined must not
       // report a stale or empty player as a seek for everyone.
@@ -99,6 +105,15 @@ class PlayerSync {
   /// measure drift rather than the jump right after a host's seek).
   Future<void> _correct({bool sample = false}) async {
     if (_busy) return;
+    if (_companion) {
+      // Switched from a YouTube video to a companion title: stop the video.
+      if (_localMediaId != null) {
+        _localMediaId = null;
+        _suppress();
+        await player.pauseVideo();
+      }
+      return;
+    }
     if (!session.clockReady) {
       // The 1 s tick retries once the first pong has set the clock.
       _needsCorrect = true;

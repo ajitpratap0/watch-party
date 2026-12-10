@@ -45,7 +45,8 @@ Map<String, Future<Widget> Function()> figmaScreens() {
     hostUserId: 'u1',
   );
 
-  Future<Widget> room(SyncHealth health) async {
+  /// [companion]: a Netflix title in companion mode, with you as host.
+  Future<Widget> room(SyncHealth health, {bool companion = false}) async {
     final p = await prefs();
     final s = FakeSession();
     const aarav = Member(id: 'u1', name: 'Aarav');
@@ -55,13 +56,14 @@ Map<String, Future<Widget> Function()> figmaScreens() {
     s.show(
       members: const [aarav, priya, me],
       me: me,
-      host: 'u1',
+      host: companion ? 'u3' : 'u1',
       voice: const [
         VoicePeer(userId: 'u1', session: 's1', track: 't1'),
         VoicePeer(userId: 'u3', session: 's3', track: 't3'),
       ],
       state: PlaybackState(
-        mediaId: 'dQw4w9WgXcQ',
+        mediaId: companion ? 'nf:80100172' : 'dQw4w9WgXcQ',
+        mediaTitle: companion ? 'Stranger Things 4' : null,
         playing: true,
         position: 2538,
         refTime: now,
@@ -83,6 +85,11 @@ Map<String, Future<Widget> Function()> figmaScreens() {
         ),
       ],
     );
+    if (companion) {
+      s.positionReports
+        ..['u1'] = PositionReport(from: 'u1', pos: 2542, at: now)
+        ..['u2'] = PositionReport(from: 'u2', pos: 2538, at: now);
+    }
     final voice = VoiceService(api: api, session: s)..joined = true;
     return app(
       p,
@@ -144,5 +151,6 @@ Map<String, Future<Widget> Function()> figmaScreens() {
     'room_retry': () => room(const SyncHealth(SyncPhase.stuck, drift: -2)),
     'room_back_in_sync': () =>
         room(const SyncHealth(SyncPhase.recovered, drift: 0.1)),
+    'room_companion': () => room(SyncHealth.ok, companion: true),
   };
 }

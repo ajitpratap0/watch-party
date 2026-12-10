@@ -29,6 +29,8 @@ interface ConnState {
   msgs: Bucket;
   /** When we last told this connection to slow down (one notice a second). */
   warnedAt?: number;
+  /** Companion-mode "I'm at" reports (see AT_BURST). */
+  reports?: Bucket;
   /** Where this connection's mic is published, while in voice. */
   voice?: { session: string; track: string };
 }
@@ -36,6 +38,9 @@ interface ConnState {
 /** Per-connection message budget: bursts of 40, then 10 a second. */
 const MSG_BURST = 40;
 const MSG_PER_SEC = 10;
+/** "I'm at" reports: bursts of 3, then one every 2 seconds. */
+const AT_BURST = 3;
+const AT_PER_SEC = 0.5;
 
 interface RoomMeta {
   hostUserId: string;
@@ -63,7 +68,8 @@ export class PartyRoom extends Server<Env> {
       this.ctx.storage.get<number>("hostAwaySince"),
       this.ctx.storage.get<RoomMeta>("meta"),
     ]);
-    this.state = state ?? initialState(Date.now());
+    // States stored before `mediaTitle` existed lack it.
+    this.state = state ? { ...state, mediaTitle: state.mediaTitle ?? null } : initialState(Date.now());
     this.host = host ?? null;
     this.hostAwaySince = hostAwaySince ?? null;
     this.meta = meta ?? null;
@@ -193,6 +199,14 @@ export class PartyRoom extends Server<Env> {
         }
         conn.setState({ ...me, voice });
         this.broadcastMsg({ t: "voice", peers: this.voicePeers() });
+        return;
+      }
+
+      case "at": {
+        const [ok, reports] = takeToken(me.reports ?? { tokens: AT_BURST, at: now }, now, AT_BURST, AT_PER_SEC);
+        conn.setState({ ...me, reports });
+        if (!ok) return this.send(conn, { t: "err", code: "rate_limited", msg: "slow down" });
+        this.broadcastMsg({ t: "at", from: me.user.id, pos: msg.pos, at: now });
         return;
       }
 
