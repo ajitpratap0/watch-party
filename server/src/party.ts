@@ -22,6 +22,7 @@ import {
 } from "./protocol";
 import type { Env } from "./env";
 import { Sfu, SfuError, parseSessionDescription, parseTracks } from "./sfu";
+import { presenceJoin, presenceLeave, presenceSafely } from "./presence";
 
 /** Header the Worker sets after verifying the session; never trusted from clients. */
 export const USER_HEADER = "x-wp-user";
@@ -131,6 +132,9 @@ export class PartyRoom extends Server<Env> {
     }
     const now = Date.now();
     conn.setState({ user, joinedAt: now, chat: { tokens: 5, at: now }, msgs: { tokens: MSG_BURST, at: now } });
+    if (!this.hasOtherConnection(user.id, conn.id)) {
+      this.ctx.waitUntil(presenceSafely(presenceJoin(this.env.DB, user.id, this.name, now)));
+    }
 
     this.refreshHost();
     this.send(conn, {
@@ -154,6 +158,9 @@ export class PartyRoom extends Server<Env> {
     // Only the host's own deliberate leave skips the grace period; a guest
     // leaving must not cut short an absent host's grace.
     const user = (conn.state as ConnState | null)?.user.id;
+    if (user && !this.hasOtherConnection(user, conn.id)) {
+      this.ctx.waitUntil(presenceSafely(presenceLeave(this.env.DB, user, this.name)));
+    }
     this.refreshHost(conn.id, code === LEAVE_CLOSE_CODE && user === this.host);
     this.broadcastMembers(undefined, conn.id);
     if ((conn.state as ConnState | null)?.voice) this.broadcastVoice(conn.id);
@@ -351,6 +358,14 @@ export class PartyRoom extends Server<Env> {
       .filter((c) => c.id !== excludeConn && c.state)
       .sort((a, b) => a.state!.joinedAt - b.state!.joinedAt);
     return [...new Set(conns.map((c) => c.state!.user.id))];
+  }
+
+  /** Whether this user has a socket here besides `connId` (friends presence). */
+  private hasOtherConnection(userId: string, connId: string): boolean {
+    for (const c of this.getConnections<ConnState>()) {
+      if (c.id !== connId && c.state?.user.id === userId) return true;
+    }
+    return false;
   }
 
   private members(excludeConn?: string): Member[] {

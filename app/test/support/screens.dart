@@ -18,6 +18,7 @@ import 'harness.dart';
 Map<String, Future<Widget> Function()> figmaScreens() {
   final api = fakeApi({
     'GET /api/voice': {'enabled': true},
+    'GET /api/friends': sampleFriends(),
   });
   Future<AppPrefs> prefs() async {
     final p = await testPrefs({
@@ -165,5 +166,49 @@ Map<String, Future<Widget> Function()> figmaScreens() {
     'room_back_in_sync': () =>
         room(const SyncHealth(SyncPhase.recovered, drift: 0.1)),
     'room_companion': () => room(SyncHealth.ok, companion: true),
+  };
+}
+
+/// GET /api/friends sample: two friends live, one offline, one request each way.
+Map<String, Object?> sampleFriends() {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  return {
+    'code': 'K7Q2MXA',
+    'friends': [
+      {
+        'id': 'u1',
+        'name': 'Aarav',
+        'image': null,
+        'presence': {
+          'state': 'watching',
+          'partyId': 'K7Q2MX',
+          'partyTitle': 'Friday Movie Night',
+          'since': now - 720000,
+        },
+      },
+      {
+        'id': 'u2',
+        'name': 'Priya M.',
+        'image': null,
+        'presence': {
+          'state': 'watching',
+          'partyId': 'P3ZD8A',
+          'partyTitle': 'Cricket & Chill with a very long room name',
+          'since': now - 60000,
+        },
+      },
+      {
+        'id': 'u4',
+        'name': 'Rohan',
+        'image': null,
+        'presence': {'state': 'offline', 'lastSeenAt': now - 3 * 3600000},
+      },
+    ],
+    'incoming': [
+      {'id': 'u5', 'name': 'Meera', 'image': null, 'createdAt': now},
+    ],
+    'outgoing': [
+      {'id': 'u6', 'name': 'Dev', 'image': null, 'createdAt': now},
+    ],
   };
 }
