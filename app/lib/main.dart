@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api/api_client.dart';
 import 'auth/auth_service.dart';
 import 'firebase_options.dart';
+import 'links/invite_links.dart';
 import 'prefs/app_prefs.dart';
 import 'shell/app_shell.dart';
 import 'theme/syncroom.dart';
@@ -30,6 +31,7 @@ Future<void> main() async {
       auth: auth,
       api: ApiClient(token: auth.idToken),
       prefs: prefs,
+      inviteLinks: InviteLinks.fromPlatform(),
     ),
   );
 }
@@ -48,10 +50,12 @@ class WatchPartyApp extends StatelessWidget {
     required this.auth,
     required this.api,
     required this.prefs,
+    this.inviteLinks,
   });
   final AuthService auth;
   final ApiClient api;
   final AppPrefs prefs;
+  final InviteLinks? inviteLinks;
 
   @override
   Widget build(BuildContext context) {
@@ -63,7 +67,7 @@ class WatchPartyApp extends StatelessWidget {
         theme: SyncRoom.light(),
         darkTheme: SyncRoom.dark(),
         themeMode: ThemeMode.dark,
-        home: AppShell(auth: auth, api: api),
+        home: AppShell(auth: auth, api: api, inviteLinks: inviteLinks),
       ),
     );
   }

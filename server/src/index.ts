@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { getServerByName, routePartykitRequest } from "partyserver";
 import type { Env } from "./env";
 import { AuthError, isLocalRequest, verifyEmulatorIdToken, verifyFirebaseIdToken, type FirebaseUser } from "./firebase";
+import { links } from "./links";
 import { PartyRoom, USER_HEADER } from "./party";
 import type { Member } from "./protocol";
 
@@ -13,6 +14,9 @@ type Ctx = Context<{ Bindings: Env; Variables: Vars }>;
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 app.get("/health", (c) => c.json({ ok: true }));
+
+// Invite links: App Links / Universal Links files and /j/:code landing pages.
+app.route("/", links);
 
 const MAX_NAME = 40;
 const cleanName = (n: unknown) => (typeof n === "string" ? n.trim().slice(0, MAX_NAME) : "");

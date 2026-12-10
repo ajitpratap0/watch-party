@@ -10,4 +10,8 @@ export type Env = Cloudflare.Env & {
   CF_REALTIME_APP_ID?: string;
   /** Cloudflare Realtime app secret (`wrangler secret put CF_REALTIME_APP_SECRET`). */
   CF_REALTIME_APP_SECRET?: string;
+  /** Android signing cert SHA-256 fingerprints (comma-separated) for assetlinks.json. */
+  ANDROID_CERT_SHA256?: string;
+  /** Apple developer team id for apple-app-site-association. */
+  APPLE_TEAM_ID?: string;
 };

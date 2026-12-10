@@ -4,6 +4,7 @@ import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../api/api_client.dart';
 import '../apps/streaming_apps.dart';
+import '../links/invite_links.dart';
 import '../prefs/app_prefs.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
@@ -85,7 +86,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     if (p == null || !mounted) return;
     await showModalBottomSheet<void>(
       context: context,
-      builder: (_) => InviteSheet(code: p.id),
+      builder: (_) => InviteSheet(code: p.id, title: p.title),
     );
   }
 
@@ -216,9 +217,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                   const SectionHeader('4. Invite crew'),
                   Text(
                     _party == null
-                        ? 'Tap Invite for a room code to share. Friends enter '
-                              'it under Jump in.'
-                        : 'Share code ${_party!.id}. Friends enter it under '
+                        ? 'Tap Invite for a link to share. Friends can also '
+                              'enter the room code under Jump in.'
+                        : 'Share the invite link, or code ${_party!.id} for '
                               'Jump in.',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: s.onSurfaceVariant,
@@ -414,8 +415,11 @@ class _ModeTile extends StatelessWidget {
 
 /// "Invite to watch party": the room code to read out or copy.
 class InviteSheet extends StatelessWidget {
-  const InviteSheet({super.key, required this.code});
+  const InviteSheet({super.key, required this.code, this.title});
   final String code;
+
+  /// The room's name, for the share message.
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
@@ -436,7 +440,8 @@ class InviteSheet extends StatelessWidget {
             Text('Invite to watch party', style: theme.textTheme.titleLarge),
             const SizedBox(height: SyncRoom.gutterSm),
             Text(
-              'Friends tap Jump in on their home screen and enter this code.',
+              'Share the link: it opens the room in SyncRoom. Or friends tap '
+              'Jump in on their home screen and enter this code.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: scheme.onSurfaceVariant,
               ),
@@ -456,18 +461,37 @@ class InviteSheet extends StatelessWidget {
                     .copyWith(fontSize: 28, height: 1.2, letterSpacing: 6),
               ),
             ),
+            const SizedBox(height: SyncRoom.gutterSm),
+            Text(
+              inviteUri(code).toString(),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
             const SizedBox(height: SyncRoom.gutterLg),
             PrimaryPill(
-              icon: Icons.content_copy,
-              label: 'Copy room code',
+              icon: Icons.share,
+              label: 'Share invite',
               onPressed: () {
-                final messenger = ScaffoldMessenger.of(context);
-                Clipboard.setData(ClipboardData(text: code));
                 Navigator.of(context).pop();
-                messenger.showSnackBar(
-                  const SnackBar(content: Text('Room code copied')),
-                );
+                shareInvite(code, title: title);
               },
+            ),
+            const SizedBox(height: SyncRoom.gutterSm),
+            Center(
+              child: GlassPillButton(
+                icon: Icons.content_copy,
+                label: 'Copy room code',
+                onPressed: () {
+                  final messenger = ScaffoldMessenger.of(context);
+                  Clipboard.setData(ClipboardData(text: code));
+                  Navigator.of(context).pop();
+                  messenger.showSnackBar(
+                    const SnackBar(content: Text('Room code copied')),
+                  );
+                },
+              ),
             ),
           ],
         ),

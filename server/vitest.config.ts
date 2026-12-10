@@ -19,6 +19,9 @@ export default defineConfig(async () => {
             // Voice tests stub the Realtime API with a fetch spy; these are not real.
             CF_REALTIME_APP_ID: "test-app",
             CF_REALTIME_APP_SECRET: "test-secret",
+            // Invite link tests: a made-up cert (hex without colons, normalised) and team id.
+            ANDROID_CERT_SHA256: `${"ab".repeat(32)}, not-a-cert`,
+            APPLE_TEAM_ID: "ABCDE12345",
           },
         },
       }),
