@@ -51,7 +51,7 @@ class AppsScreen extends StatelessWidget {
             app: app,
             subtitle: app.playsInApp
                 ? 'Ready • plays inside SyncRoom'
-                : 'Linked • rooms coming soon',
+                : 'Linked • companion rooms',
             linked: true,
             trailing: app.playsInApp
                 ? Icon(Icons.check_circle, color: s.secondary, size: 20)

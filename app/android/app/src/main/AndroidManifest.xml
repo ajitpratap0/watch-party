@@ -48,5 +48,16 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- Companion mode: "Open in <app>" links (app/lib/apps/companion.dart). -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
+        <package android:name="com.netflix.mediaclient"/>
+        <package android:name="com.amazon.avod.thirdpartyclient"/>
+        <package android:name="in.startv.hotstar"/>
+        <package android:name="com.apple.atve.androidtv.appletv"/>
+        <package android:name="com.graymatrix.did"/>
+        <package android:name="com.sonyliv"/>
     </queries>
 </manifest>

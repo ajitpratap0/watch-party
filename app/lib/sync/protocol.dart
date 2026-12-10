@@ -23,6 +23,10 @@ abstract final class ErrorCodes {
   static const roomFull = 'room_full';
 }
 
+/// A countdown starts playback this long after the server accepts it.
+const countdownMs = 3500;
+const maxTitleLength = 100;
+
 class PlaybackState {
   const PlaybackState({
     required this.mediaId,
@@ -31,9 +35,11 @@ class PlaybackState {
     required this.refTime,
     required this.rate,
     required this.version,
+    this.mediaTitle,
   });
 
-  /// YouTube video id; null before anything is loaded.
+  /// YouTube video id, or a companion id like "nf:80100172"; null before
+  /// anything is loaded.
   final String? mediaId;
   final bool playing;
 
@@ -44,6 +50,9 @@ class PlaybackState {
   final int refTime;
   final double rate;
   final int version;
+
+  /// Human title for companion-mode media; null if not given.
+  final String? mediaTitle;
 
   static const empty = PlaybackState(
     mediaId: null,
@@ -61,14 +70,21 @@ class PlaybackState {
     refTime: (j['refTime'] as num).toInt(),
     rate: (j['rate'] as num).toDouble(),
     version: (j['version'] as num).toInt(),
+    mediaTitle: j['mediaTitle'] as String?,
   );
 
-  /// Where playback should be at server time [serverNowMs].
+  /// Where playback should be at server time [serverNowMs]. A [refTime] in
+  /// the future is a pending countdown: playback holds at [position].
   double expectedPosition(int serverNowMs) {
     if (!playing) return position;
-    final p = position + (serverNowMs - refTime) / 1000 * rate;
+    final dt = serverNowMs > refTime ? serverNowMs - refTime : 0;
+    final p = position + dt / 1000 * rate;
     return p < 0 ? 0 : p;
   }
+
+  /// Milliseconds until a pending countdown starts playback; 0 when none.
+  int countdownRemaining(int serverNowMs) =>
+      playing && refTime > serverNowMs ? refTime - serverNowMs : 0;
 }
 
 class Member {
@@ -174,6 +190,12 @@ sealed class ServerMessage {
           emoji: j['e'] as String,
           at: (j['at'] as num).toInt(),
         );
+      case 'at':
+        return PositionReport(
+          from: j['from'] as String,
+          pos: (j['pos'] as num).toDouble(),
+          at: (j['at'] as num).toInt(),
+        );
       case 'err':
         return ServerError(j['code'] as String, j['msg'] as String);
     }
@@ -240,6 +262,19 @@ class ReactionReceived extends ServerMessage {
   final int at;
 }
 
+/// Companion mode: a member's self-reported position [pos] ("I'm at
+/// 12:34"), as of server time [at].
+class PositionReport extends ServerMessage {
+  const PositionReport({
+    required this.from,
+    required this.pos,
+    required this.at,
+  });
+  final String from;
+  final double pos;
+  final int at;
+}
+
 class ServerError extends ServerMessage {
   const ServerError(this.code, this.message);
   final String code;
@@ -273,11 +308,25 @@ abstract final class Outgoing {
     'pos': pos,
     'at': ?at,
   };
-  static Map<String, Object?> load(String mediaId) => {
+
+  /// [title]: a human title, for companion-mode media (max 100 chars).
+  static Map<String, Object?> load(String mediaId, {String? title}) => {
     't': 'ctl',
     'op': 'load',
     'mediaId': mediaId,
+    'title': ?title,
   };
+
+  /// Companion mode (host): everyone presses play together in 3-2-1,
+  /// from [pos] (default: where the room is).
+  static Map<String, Object?> countdown([double? pos]) => {
+    't': 'ctl',
+    'op': 'countdown',
+    'pos': ?pos,
+  };
+
+  /// Companion mode: "I'm at [pos] seconds" in my own streaming app.
+  static Map<String, Object?> at(double pos) => {'t': 'at', 'pos': pos};
   static Map<String, Object?> rate(double rate) => {
     't': 'ctl',
     'op': 'rate',

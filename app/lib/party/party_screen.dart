@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../api/api_client.dart';
+import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
 import '../prefs/app_prefs.dart';
 import '../sync/party_client.dart';
@@ -14,6 +15,7 @@ import '../sync/protocol.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import '../voice/voice_service.dart';
+import 'companion_room.dart';
 import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
 import 'party_session.dart';
 import 'reaction_overlay.dart';
@@ -31,6 +33,7 @@ class PartyScreen extends StatefulWidget {
     required this.title,
     this.app = StreamingApp.youtube,
     this.initialVideoId,
+    this.initialTitle,
     this.voiceOn = true,
     this.chatOn = true,
   });
@@ -41,6 +44,9 @@ class PartyScreen extends StatefulWidget {
 
   /// Host only: a video to load as soon as the room is ready.
   final String? initialVideoId;
+
+  /// Host only: the human title for a companion-mode [initialVideoId].
+  final String? initialTitle;
 
   /// Room modes picked on the create screen.
   final bool voiceOn;
@@ -132,7 +138,7 @@ class _PartyScreenState extends State<PartyScreen> {
         session.status == ConnectionStatus.connected &&
         session.isHost &&
         session.state.mediaId == null) {
-      session.load(_pendingVideo!);
+      session.load(_pendingVideo!, title: widget.initialTitle);
       _pendingVideo = null;
     }
     // Joins and leaves show as small lines in the chat.
@@ -306,11 +312,20 @@ class RoomView extends StatelessWidget {
                   (box.maxWidth - 2 * SyncRoom.pageMargin) * 9 / 16,
                   box.maxHeight * 0.3,
                 );
+                // Companion titles play in each viewer's own app.
+                final companion = isCompanionId(session.state.mediaId);
+                final roomApp = companion
+                    ? StreamingApp.byId(
+                            CompanionApp.forMediaId(session.state.mediaId)!
+                                .appId,
+                          ) ??
+                          app
+                    : app;
                 return Column(
                   children: [
                     _RoomHeader(
                       title: title,
-                      app: app,
+                      app: roomApp,
                       session: session,
                       health: health,
                       onStats: onStats,
@@ -319,16 +334,21 @@ class RoomView extends StatelessWidget {
                     if (session.status != ConnectionStatus.connected)
                       const LinearProgressIndicator(minHeight: 2),
                     const SizedBox(height: SyncRoom.gutterLg),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: SyncRoom.pageMargin,
+                    // The companion panel steps aside while typing.
+                    if (!(companion && typing))
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: SyncRoom.pageMargin,
+                        ),
+                        child: companion
+                            ? CompanionPanel(session: session)
+                            : SizedBox(
+                                height: playerHeight,
+                                child: _Stage(session: session, player: player),
+                              ),
                       ),
-                      child: SizedBox(
-                        height: playerHeight,
-                        child: _Stage(session: session, player: player),
-                      ),
-                    ),
-                    if (!typing) _SyncCard(health: health, onResync: onResync),
+                    if (!typing && !companion)
+                      _SyncCard(health: health, onResync: onResync),
                     if (!typing)
                       _RoomControls(
                         session: session,

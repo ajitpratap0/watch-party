@@ -36,12 +36,17 @@ interface ConnState {
   warnedAt?: number;
   /** Reactions from this connection; dropped silently when empty. */
   react?: Bucket;
+  /** Companion-mode "I'm at" reports (see AT_BURST). */
+  reports?: Bucket;
   voice?: { sessionId: string; track: string; muted: boolean };
 }
 
 /** Per-connection message budget: bursts of 40, then 10 a second. */
 const MSG_BURST = 40;
 const MSG_PER_SEC = 10;
+/** "I'm at" reports: bursts of 3, then one every 2 seconds. */
+const AT_BURST = 3;
+const AT_PER_SEC = 0.5;
 
 export type VoiceOp = "ice" | "session" | "tracks" | "renegotiate" | "close";
 export interface VoiceResult {
@@ -83,7 +88,8 @@ export class PartyRoom extends Server<Env> {
       this.ctx.storage.get<number>("hostAwaySince"),
       this.ctx.storage.get<RoomMeta>("meta"),
     ]);
-    this.state = state ?? initialState(Date.now());
+    // States stored before `mediaTitle` existed lack it.
+    this.state = state ? { ...state, mediaTitle: state.mediaTitle ?? null } : initialState(Date.now());
     this.host = host ?? null;
     this.hostAwaySince = hostAwaySince ?? null;
     this.meta = meta ?? null;
@@ -290,6 +296,14 @@ export class PartyRoom extends Server<Env> {
         conn.setState({ ...me, react });
         if (!ok) return;
         this.broadcastMsg({ t: "react", from: me.user.id, e: msg.e, at: now });
+        return;
+      }
+
+      case "at": {
+        const [ok, reports] = takeToken(me.reports ?? { tokens: AT_BURST, at: now }, now, AT_BURST, AT_PER_SEC);
+        conn.setState({ ...me, reports });
+        if (!ok) return this.send(conn, { t: "err", code: "rate_limited", msg: "slow down" });
+        this.broadcastMsg({ t: "at", from: me.user.id, pos: msg.pos, at: now });
         return;
       }
 
