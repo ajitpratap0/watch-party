@@ -68,16 +68,18 @@ the app first calls `POST /api/parties/:code/ticket` and connects with
 in a URL or a log. Each user can create 20 parties an hour, and each socket
 can send bursts of 40 messages, then 10 a second.
 
-## Deploy (when ready)
+## Deploy
+
+The Worker and D1 database already exist (ids in `wrangler.jsonc`). To ship:
 
 ```sh
 cd server
-npx wrangler d1 create watch-party          # put the id in wrangler.jsonc
-# set FIREBASE_PROJECT_ID in wrangler.jsonc to watch-party-f3678
-npm run db:migrate:remote
-npm run deploy
+npm run deploy    # applies pending D1 migrations (--remote), then deploys
 ```
 
+`npm run deploy` always migrates first, so a new migration can't be
+forgotten. Write migrations so they are safe to apply before the new code is
+live (add tables and columns; don't drop or rename what running code uses).
 
 ### Firebase app keys
 
