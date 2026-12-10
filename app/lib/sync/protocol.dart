@@ -77,6 +77,33 @@ class ChatMessage {
   final int at;
 }
 
+/// One phone publishing its mic to the SFU (keyed by connection).
+class VoicePeer {
+  const VoicePeer({
+    required this.conn,
+    required this.userId,
+    required this.sessionId,
+    required this.track,
+    required this.muted,
+  });
+  final String conn;
+  final String userId;
+  final String sessionId;
+  final String track;
+  final bool muted;
+
+  /// Identity of the published track: pulls are keyed by this.
+  String get key => '$sessionId/$track';
+
+  factory VoicePeer.fromJson(Map<String, dynamic> j) => VoicePeer(
+    conn: j['conn'] as String,
+    userId: j['userId'] as String,
+    sessionId: j['sessionId'] as String,
+    track: j['track'] as String,
+    muted: j['muted'] as bool,
+  );
+}
+
 /// Server → client messages.
 sealed class ServerMessage {
   const ServerMessage();
@@ -85,6 +112,9 @@ sealed class ServerMessage {
     List<Member> members(Object? l) => (l as List)
         .map((m) => Member.fromJson(m as Map<String, dynamic>))
         .toList();
+    List<VoicePeer> peers(Object? l) => ((l as List?) ?? const [])
+        .map((p) => VoicePeer.fromJson(p as Map<String, dynamic>))
+        .toList();
     switch (j['t']) {
       case 'welcome':
         return Welcome(
@@ -92,6 +122,7 @@ sealed class ServerMessage {
           host: j['host'] as String?,
           state: PlaybackState.fromJson(j['state'] as Map<String, dynamic>),
           members: members(j['members']),
+          voice: peers(j['voice']),
           serverNow: (j['now'] as num).toInt(),
         );
       case 'pong':
@@ -115,14 +146,10 @@ sealed class ServerMessage {
             at: (j['at'] as num).toInt(),
           ),
         );
+      case 'voice':
+        return VoiceUpdate(peers(j['peers']));
       case 'err':
         return ServerError(j['code'] as String, j['msg'] as String);
-      case 'voice':
-        return VoiceUpdate(
-          (j['peers'] as List)
-              .map((p) => VoicePeer.fromJson(p as Map<String, dynamic>))
-              .toList(),
-        );
     }
     return null;
   }
@@ -134,13 +161,20 @@ class Welcome extends ServerMessage {
     required this.host,
     required this.state,
     required this.members,
+    this.voice = const [],
     required this.serverNow,
   });
   final Member you;
   final String? host;
   final PlaybackState state;
   final List<Member> members;
+  final List<VoicePeer> voice;
   final int serverNow;
+}
+
+class VoiceUpdate extends ServerMessage {
+  const VoiceUpdate(this.peers);
+  final List<VoicePeer> peers;
 }
 
 class Pong extends ServerMessage {
@@ -164,29 +198,6 @@ class MembersUpdate extends ServerMessage {
 class ChatReceived extends ServerMessage {
   const ChatReceived(this.message);
   final ChatMessage message;
-}
-
-/// A member in voice, and where to pull their mic from.
-class VoicePeer {
-  const VoicePeer({
-    required this.userId,
-    required this.session,
-    required this.track,
-  });
-  final String userId;
-  final String session;
-  final String track;
-
-  factory VoicePeer.fromJson(Map<String, dynamic> j) => VoicePeer(
-    userId: j['userId'] as String,
-    session: j['session'] as String,
-    track: j['track'] as String,
-  );
-}
-
-class VoiceUpdate extends ServerMessage {
-  const VoiceUpdate(this.peers);
-  final List<VoicePeer> peers;
 }
 
 class ServerError extends ServerMessage {
@@ -239,15 +250,14 @@ abstract final class Outgoing {
     'at': ?at,
   };
   static Map<String, Object?> chat(String text) => {'t': 'chat', 'text': text};
-
-  /// Announce where this member's mic is published; nulls mean "left voice".
-  static Map<String, Object?> voice(String? session, String? track) => {
-    't': 'voice',
-    'session': session,
-    'track': track,
-  };
   static Map<String, Object?> handOver(String userId) => {
     't': 'host',
     'to': userId,
   };
+  static Map<String, Object?> voice({
+    required String sessionId,
+    required String track,
+    required bool muted,
+  }) => {'t': 'voice', 'sessionId': sessionId, 'track': track, 'muted': muted};
+  static Map<String, Object?> voiceLeave() => {'t': 'voice', 'leave': true};
 }

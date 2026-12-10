@@ -14,8 +14,22 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Phone-test builds from CI are signed with one fixed test key, so Google
+    // sign-in works (its SHA-1 is registered in Firebase). Set by CI from the
+    // ANDROID_TEST_KEYSTORE_* secrets; local builds fall back to the debug key.
+    val testKeystore = System.getenv("WP_TEST_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (testKeystore != null) {
+            create("phoneTest") {
+                storeFile = testKeystore
+                storePassword = System.getenv("WP_TEST_KEYSTORE_PASSWORD")
+                keyAlias = "watchparty-test"
+                keyPassword = System.getenv("WP_TEST_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "app.watchparty.watch_party"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -30,6 +44,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (testKeystore != null) signingConfig = signingConfigs.getByName("phoneTest")
+        }
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.

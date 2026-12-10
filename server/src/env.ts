@@ -6,8 +6,12 @@ export type Env = Cloudflare.Env & {
   FIREBASE_AUTH_EMULATOR_HOST?: string;
   /** Optional override (ms) of how long a disconnected host keeps the role. Tests set "0". */
   HOST_GRACE_MS?: string;
-  /** Cloudflare Realtime app id (var). Voice is off until this and the secret are set. */
-  CF_REALTIME_APP_ID?: string;
-  /** Cloudflare Realtime app secret (`wrangler secret put CF_REALTIME_APP_SECRET`). */
-  CF_REALTIME_APP_SECRET?: string;
+  /** Cloudflare Realtime SFU app; voice is off (503) until both are set. The token is a secret. */
+  REALTIME_APP_ID?: string;
+  REALTIME_APP_TOKEN?: string;
+  /** Override the SFU API base (tests). */
+  REALTIME_API_BASE?: string;
+  /** Optional Cloudflare TURN key for clients behind strict NATs. The token is a secret. */
+  REALTIME_TURN_KEY_ID?: string;
+  REALTIME_TURN_TOKEN?: string;
 };

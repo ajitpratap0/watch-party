@@ -68,42 +68,19 @@ class ApiClient {
     return (jsonDecode(res.body) as Map<String, dynamic>)['enabled'] == true;
   }
 
-  /// Opens a Realtime session for this member in a party's voice.
-  Future<String> createVoiceSession(String code) async {
+  /// One voice signalling call, proxied by the party server to the SFU.
+  /// [op] is ice, session, tracks, renegotiate or close.
+  Future<Map<String, dynamic>> voice(
+    String code,
+    String op, [
+    Map<String, Object?> body = const {},
+  ]) async {
     final res = await _send(
       'POST',
-      '/api/parties/${code.toUpperCase()}/voice/sessions',
+      '/api/parties/${code.toUpperCase()}/voice/$op',
+      body,
     );
-    if (res.statusCode != 201) throw ApiException(res.statusCode, res.body);
-    return (jsonDecode(res.body) as Map<String, dynamic>)['sessionId']
-        as String;
-  }
-
-  /// Push or pull tracks; returns the Realtime API's answer as JSON.
-  Future<Map<String, dynamic>> voiceTracks(
-    String code,
-    String session,
-    Map<String, Object?> body,
-  ) => _voiceCall('POST', code, session, 'tracks', body);
-
-  /// Sends our SDP answer after a pull that needed renegotiation.
-  Future<Map<String, dynamic>> voiceRenegotiate(
-    String code,
-    String session,
-    Map<String, Object?> body,
-  ) => _voiceCall('PUT', code, session, 'renegotiate', body);
-
-  Future<Map<String, dynamic>> _voiceCall(
-    String method,
-    String code,
-    String session,
-    String action,
-    Map<String, Object?> body,
-  ) async {
-    final path =
-        '/api/parties/${code.toUpperCase()}/voice/sessions/$session/$action';
-    final res = await _send(method, path, body);
-    if (res.statusCode != 200) throw ApiException(res.statusCode, res.body);
+    if (res.statusCode >= 300) throw ApiException(res.statusCode, res.body);
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 

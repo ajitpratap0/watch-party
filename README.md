@@ -98,16 +98,17 @@ only shows the voice capsule when `GET /api/voice` says it is on.
 1. Cloudflare dashboard → Realtime → SFU → create an application. Copy its
    App ID and App Token.
 2. Put the App ID in `server/wrangler.jsonc` under `vars` as
-   `CF_REALTIME_APP_ID`, and store the token as a secret:
-   `cd server && npx wrangler secret put CF_REALTIME_APP_SECRET`.
-   For `wrangler dev`, put both in `server/.dev.vars` instead.
-3. Deploy (with `npm run db:migrate:remote` first, for the `voice_session`
-   table).
+   `REALTIME_APP_ID`, and store the token as a secret:
+   `cd server && npx wrangler secret put REALTIME_APP_TOKEN`.
+   Optional TURN for strict NATs: `REALTIME_TURN_KEY_ID` and the secret
+   `REALTIME_TURN_TOKEN`. For `wrangler dev`, put them in `server/.dev.vars`.
+3. Deploy. (The live Worker already has these set.)
 
 How it works: each member publishes one mic track to their own Realtime
-session and pulls everyone else's into the same peer connection. The Worker
-holds the secret, opens sessions, and only lets a member change their own
-session; who is in voice travels over the party socket. Not tested yet:
+session and pulls everyone else's into the same peer connection, closing a
+pull when that person leaves. The party room proxies every SFU call so the
+token stays in the Worker, and only lets a member drive their own session and
+pull tracks from this party; who is in voice travels over the party socket. Not tested yet:
 echo and audio routing on real phones (the "voice echo test" below).
 
 ### Real-device drift test

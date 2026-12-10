@@ -59,7 +59,7 @@ class _PartyScreenState extends State<PartyScreen> {
   late final PartySession session;
   late final YoutubePlayerController player;
   late final PlayerSync sync;
-  late final VoiceService voice;
+  late final CloudflareVoice voice;
   bool _voiceAvailable = false;
   final _chatInput = TextEditingController();
   final _videoInput = TextEditingController();
@@ -92,9 +92,14 @@ class _PartyScreenState extends State<PartyScreen> {
       ),
     );
     sync = PlayerSync(session, player);
-    voice = VoiceService(api: widget.api, session: session);
+    voice = CloudflareVoice(
+      api: widget.api,
+      code: widget.code,
+      announce: session.sendRaw,
+    );
+    session.voice = voice;
     session.addListener(_onSession);
-    voice.addListener(_onVoice);
+    voice.status.addListener(_onVoice);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _checkHealth());
     if (widget.voiceOn) {
       widget.api.voiceEnabled().catchError((Object _) => false).then((on) {
@@ -107,9 +112,10 @@ class _PartyScreenState extends State<PartyScreen> {
   void dispose() {
     _tick.cancel();
     session.removeListener(_onSession);
-    voice.removeListener(_onVoice);
+    voice.status.removeListener(_onVoice);
+    session.voice = null;
     sync.dispose();
-    voice.dispose();
+    unawaited(voice.dispose());
     session.dispose();
     player.close();
     _chatInput.dispose();
@@ -149,11 +155,14 @@ class _PartyScreenState extends State<PartyScreen> {
   final _names = <String, String>{};
 
   void _onVoice() {
+    final live = voice.status.value == VoiceStatus.live;
     // Profile setting: join rooms muted.
-    if (voice.joined && !_wasInVoice && !voice.muted) {
-      if (mounted && PrefsScope.of(context).joinMuted) voice.toggleMute();
+    if (live && !_wasInVoice && !voice.muted.value) {
+      if (mounted && PrefsScope.of(context).joinMuted) {
+        unawaited(voice.setMuted(true));
+      }
     }
-    _wasInVoice = voice.joined;
+    _wasInVoice = live;
   }
 
   void _checkHealth() {
@@ -204,8 +213,12 @@ class _PartyScreenState extends State<PartyScreen> {
 
   void _showStats() => showModalBottomSheet<void>(
     context: context,
-    builder: (_) =>
-        _StatsSheet(session: session, sync: sync, code: widget.code),
+    builder: (_) => _StatsSheet(
+      session: session,
+      sync: sync,
+      voice: voice,
+      code: widget.code,
+    ),
   );
 
   void _showRemote() => showModalBottomSheet<void>(
@@ -261,7 +274,7 @@ class RoomView extends StatelessWidget {
   final PartySession session;
   final Widget player;
   final ValueListenable<SyncHealth> health;
-  final VoiceService? voice;
+  final CloudflareVoice? voice;
   final bool chatOn;
   final List<RoomEvent> events;
   final TextEditingController chatInput;
@@ -668,7 +681,7 @@ class _RoomControls extends StatelessWidget {
   final PartySession session;
 
   /// Null when the server has no voice or the room turned it off.
-  final VoiceService? voice;
+  final CloudflareVoice? voice;
   final VoidCallback onPassRemote;
 
   @override
@@ -684,23 +697,26 @@ class _RoomControls extends StatelessWidget {
       child: v == null
           ? _capsule(context, null)
           : ListenableBuilder(
-              listenable: v,
+              listenable: Listenable.merge([v.status, v.muted]),
               builder: (context, _) => _capsule(context, v),
             ),
     );
   }
 
-  Widget _capsule(BuildContext context, VoiceService? v) {
+  Widget _capsule(BuildContext context, CloudflareVoice? v) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final inCall = v?.joined ?? false;
+    final status = v?.status.value ?? VoiceStatus.off;
+    final inCall = status == VoiceStatus.live;
+    final muted = v?.muted.value ?? false;
     final String label;
     if (v == null) {
       label = '${session.members.length} WATCHING';
-    } else if (v.error != null) {
-      label = 'VOICE • ERROR';
+    } else if (status == VoiceStatus.failed) {
+      label = 'VOICE • RETRY';
     } else {
-      label = 'VOICE • ${v.othersInVoice + (inCall ? 1 : 0)}';
+      // The server's list includes this phone once its mic is live.
+      label = 'VOICE • ${session.voicePeers.length}';
     }
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -716,7 +732,9 @@ class _RoomControls extends StatelessWidget {
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Tooltip(
-                  message: v?.error ?? '',
+                  message: status == VoiceStatus.failed
+                      ? 'Voice didn’t connect. Tap Join voice to retry.'
+                      : '',
                   child: StatusPill(
                     label,
                     tone: inCall || v == null
@@ -731,9 +749,9 @@ class _RoomControls extends StatelessWidget {
             if (v != null) ...[
               if (inCall) ...[
                 GlassIconButton(
-                  icon: v.muted ? Icons.mic_off : Icons.mic,
-                  tooltip: v.muted ? 'Unmute' : 'Mute',
-                  onPressed: v.toggleMute,
+                  icon: muted ? Icons.mic_off : Icons.mic,
+                  tooltip: muted ? 'Unmute' : 'Mute',
+                  onPressed: () => v.setMuted(!muted),
                 ),
                 const SizedBox(width: 4),
                 GlassIconButton(
@@ -747,7 +765,9 @@ class _RoomControls extends StatelessWidget {
                   dense: true,
                   icon: Icons.mic,
                   label: 'Join voice',
-                  onPressed: v.busy ? null : v.join,
+                  onPressed: status == VoiceStatus.joining
+                      ? null
+                      : () => _join(context, v),
                 ),
               const SizedBox(width: 4),
             ],
@@ -769,6 +789,15 @@ class _RoomControls extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+Future<void> _join(BuildContext context, CloudflareVoice v) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await v.join();
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text('Voice didn’t connect: $e')));
   }
 }
 
@@ -1082,10 +1111,12 @@ class _StatsSheet extends StatefulWidget {
   const _StatsSheet({
     required this.session,
     required this.sync,
+    required this.voice,
     required this.code,
   });
   final PartySession session;
   final PlayerSync sync;
+  final CloudflareVoice voice;
   final String code;
 
   @override
@@ -1109,6 +1140,16 @@ class _StatsSheetState extends State<_StatsSheet> {
 
   String _s(double? v) => v == null ? '–' : '${v.toStringAsFixed(3)} s';
 
+  String get _voiceLine {
+    final v = widget.voice;
+    final joinMs = v.lastJoinMs;
+    final peers = widget.session.voicePeers;
+    final unmuted = peers.where((p) => !p.muted).length;
+    return '${v.status.value.name}'
+        '${joinMs == null ? '' : ', joined in $joinMs ms'}'
+        ' · ${peers.length} on mic, $unmuted unmuted';
+  }
+
   void _copy() {
     final stats = widget.sync.stats;
     final clock = widget.session.client.clock;
@@ -1116,6 +1157,7 @@ class _StatsSheetState extends State<_StatsSheet> {
       '# room ${widget.code}',
       '# offset_ms ${clock.offsetMs}, best_rtt_ms ${clock.bestRttMs ?? ''}',
       '# samples ${stats.samples.length}, corrections ${stats.corrections}',
+      '# voice $_voiceLine',
       stats.toCsv(),
     ].join('\n');
     Clipboard.setData(ClipboardData(text: report));
@@ -1143,6 +1185,7 @@ class _StatsSheetState extends State<_StatsSheet> {
       ('Samples', '${stats.samples.length}'),
       ('Clock offset', '${clock.offsetMs} ms'),
       ('Best ping', clock.bestRttMs == null ? '–' : '${clock.bestRttMs} ms'),
+      ('Voice', _voiceLine),
     ];
     return SafeArea(
       child: Padding(

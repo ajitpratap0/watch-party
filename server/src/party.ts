@@ -17,6 +17,7 @@ import {
   type VoicePeer,
 } from "./protocol";
 import type { Env } from "./env";
+import { Sfu, SfuError, parseSessionDescription, parseTracks } from "./sfu";
 
 /** Header the Worker sets after verifying the session; never trusted from clients. */
 export const USER_HEADER = "x-wp-user";
@@ -29,13 +30,26 @@ interface ConnState {
   msgs: Bucket;
   /** When we last told this connection to slow down (one notice a second). */
   warnedAt?: number;
-  /** Where this connection's mic is published, while in voice. */
-  voice?: { session: string; track: string };
+  voice?: { sessionId: string; track: string; muted: boolean };
 }
 
 /** Per-connection message budget: bursts of 40, then 10 a second. */
 const MSG_BURST = 40;
 const MSG_PER_SEC = 10;
+
+export type VoiceOp = "ice" | "session" | "tracks" | "renegotiate" | "close";
+export interface VoiceResult {
+  status: number;
+  body: Record<string, unknown>;
+}
+/** RPC-friendly form: the body travels as a JSON string. */
+export interface VoiceReply {
+  status: number;
+  json: string;
+}
+
+/** SFU sessions are remembered per party so members can only pull each other's tracks. */
+const SFU_KEY = (sessionId: string) => `sfu:${sessionId}`;
 
 interface RoomMeta {
   hostUserId: string;
@@ -85,11 +99,6 @@ export class PartyRoom extends Server<Env> {
     await this.ctx.storage.put("meta", meta);
   }
 
-  /** Called by the Worker (RPC): Realtime sessions announced in voice right now. */
-  async voiceSessionIds(): Promise<string[]> {
-    return this.voicePeers().map((p) => p.session);
-  }
-
   /** Called by the Worker (RPC) for the lobby preview. */
   async snapshot() {
     return { state: this.state, host: this.host, members: this.members(), now: Date.now() };
@@ -113,11 +122,10 @@ export class PartyRoom extends Server<Env> {
       host: this.host,
       state: this.state,
       members: this.members(),
+      voice: this.voicePeers(),
       now,
     });
     this.broadcastMembers(conn.id);
-    // Always send it, so a reconnecting client drops anyone who left meanwhile.
-    this.send(conn, { t: "voice", peers: this.voicePeers() });
   }
 
   onClose(conn: Connection, code: number) {
@@ -128,9 +136,93 @@ export class PartyRoom extends Server<Env> {
     const user = (conn.state as ConnState | null)?.user.id;
     this.refreshHost(conn.id, code === LEAVE_CLOSE_CODE && user === this.host);
     this.broadcastMembers(undefined, conn.id);
-    if ((conn.state as ConnState | null)?.voice) {
-      this.broadcastMsg({ t: "voice", peers: this.voicePeers(conn.id) }, [conn.id]);
+    if ((conn.state as ConnState | null)?.voice) this.broadcastVoice(conn.id);
+  }
+
+  /**
+   * Called by the Worker (RPC) to proxy one SFU call for a member who is in
+   * the room. Checks that the session belongs to the caller and that pulled
+   * tracks come from sessions opened in this party.
+   */
+  async voice(userId: string, op: VoiceOp, bodyJson: string): Promise<VoiceReply> {
+    let body: any;
+    try {
+      body = JSON.parse(bodyJson || "{}");
+    } catch {
+      body = {};
     }
+    const res = await this.voiceCall(userId, op, body);
+    return { status: res.status, json: JSON.stringify(res.body) };
+  }
+
+  private async voiceCall(userId: string, op: VoiceOp, body: any): Promise<VoiceResult> {
+    const sfu = this.sfu();
+    if (!sfu) return { status: 503, body: { error: "voice_unavailable" } };
+    if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
+    try {
+      if (op === "ice") return { status: 200, body: { iceServers: await sfu.iceServers() } };
+      if (op === "session") {
+        const { sessionId } = await sfu.newSession();
+        await this.ctx.storage.put(SFU_KEY(sessionId), userId);
+        return { status: 201, body: { sessionId } };
+      }
+      const sessionId = body?.sessionId;
+      if (typeof sessionId !== "string" || (await this.ctx.storage.get<string>(SFU_KEY(sessionId))) !== userId) {
+        return { status: 403, body: { error: "not_your_session" } };
+      }
+      const sdp = parseSessionDescription(body.sessionDescription);
+      if (sdp === null) return { status: 400, body: { error: "bad_sdp" } };
+      switch (op) {
+        case "tracks": {
+          const tracks = parseTracks(body.tracks);
+          if (!tracks) return { status: 400, body: { error: "bad_tracks" } };
+          if (tracks[0].location === "local" && !sdp) return { status: 400, body: { error: "offer_required" } };
+          for (const t of tracks) {
+            if (t.location === "remote" && !(await this.ctx.storage.get(SFU_KEY(t.sessionId!)))) {
+              return { status: 403, body: { error: "unknown_session" } };
+            }
+          }
+          return { status: 200, body: (await sfu.newTracks(sessionId, { sessionDescription: sdp, tracks })) };
+        }
+        case "renegotiate":
+          if (!sdp) return { status: 400, body: { error: "answer_required" } };
+          return { status: 200, body: (await sfu.renegotiate(sessionId, sdp)) };
+        case "close": {
+          const mids = Array.isArray(body.mids) ? body.mids.filter((m: unknown) => typeof m === "string").slice(0, 32) : [];
+          if (!mids.length) return { status: 400, body: { error: "bad_tracks" } };
+          return {
+            status: 200,
+            body: (await sfu.closeTracks(sessionId, {
+              tracks: mids.map((mid: string) => ({ mid })),
+              force: body.force === true,
+              sessionDescription: sdp,
+            })),
+          };
+        }
+      }
+    } catch (e) {
+      if (e instanceof SfuError) return { status: 502, body: { error: "sfu_error", detail: e.message } };
+      throw e;
+    }
+    return { status: 404, body: { error: "unknown_op" } };
+  }
+
+  /** Overridable in tests. */
+  protected sfuFetch: typeof fetch = (input, init) => fetch(input, init);
+
+  private sfu(): Sfu | null {
+    const e = this.env;
+    if (!e.REALTIME_APP_ID || !e.REALTIME_APP_TOKEN) return null;
+    return new Sfu(
+      {
+        appId: e.REALTIME_APP_ID,
+        token: e.REALTIME_APP_TOKEN,
+        base: e.REALTIME_API_BASE || undefined,
+        turnKeyId: e.REALTIME_TURN_KEY_ID,
+        turnToken: e.REALTIME_TURN_TOKEN,
+      },
+      this.sfuFetch,
+    );
   }
 
   async onMessage(conn: Connection, raw: WSMessage) {
@@ -179,23 +271,6 @@ export class PartyRoom extends Server<Env> {
         return;
       }
 
-      case "voice": {
-        let voice: ConnState["voice"];
-        if (msg.session && msg.track) {
-          // Only a session this member opened for this party, with their own mic track name.
-          const owned = await this.env.DB.prepare("SELECT 1 FROM voice_session WHERE id = ? AND user_id = ? AND party_id = ?")
-            .bind(msg.session, me.user.id, this.name)
-            .first();
-          if (!owned || msg.track !== `mic-${me.user.id}`) {
-            return this.send(conn, { t: "err", code: "voice_rejected", msg: "unknown voice session" });
-          }
-          voice = { session: msg.session, track: msg.track };
-        }
-        conn.setState({ ...me, voice });
-        this.broadcastMsg({ t: "voice", peers: this.voicePeers() });
-        return;
-      }
-
       case "host": {
         if (!this.isHost(me.user.id)) return this.send(conn, { t: "err", code: "not_host", msg: "only the host can hand over" });
         if (!this.presentUserIds().includes(msg.to)) return;
@@ -203,6 +278,20 @@ export class PartyRoom extends Server<Env> {
         this.hostAwaySince = null;
         await this.ctx.storage.put({ host: this.host, hostAwaySince: null });
         this.broadcastMembers();
+        return;
+      }
+
+      case "voice": {
+        if ("leave" in msg) {
+          if (!me.voice) return;
+          conn.setState({ ...me, voice: undefined });
+        } else {
+          if ((await this.ctx.storage.get<string>(SFU_KEY(msg.sessionId))) !== me.user.id) {
+            return this.send(conn, { t: "err", code: "not_your_session", msg: "that voice session is not yours" });
+          }
+          conn.setState({ ...me, voice: { sessionId: msg.sessionId, track: msg.track, muted: msg.muted } });
+        }
+        this.broadcastVoice();
         return;
       }
     }
@@ -226,16 +315,6 @@ export class PartyRoom extends Server<Env> {
       .filter((c) => c.id !== excludeConn && c.state)
       .sort((a, b) => a.state!.joinedAt - b.state!.joinedAt);
     return [...new Set(conns.map((c) => c.state!.user.id))];
-  }
-
-  /** Everyone in voice, one entry per connection that published a mic. */
-  private voicePeers(excludeConn?: string): VoicePeer[] {
-    const peers: VoicePeer[] = [];
-    for (const c of this.getConnections<ConnState>()) {
-      if (c.id === excludeConn || !c.state?.voice) continue;
-      peers.push({ userId: c.state.user.id, ...c.state.voice });
-    }
-    return peers;
   }
 
   private members(excludeConn?: string): Member[] {
@@ -282,6 +361,20 @@ export class PartyRoom extends Server<Env> {
 
   private broadcastMsg(msg: ServerMessage, without: string[] = []) {
     this.broadcast(JSON.stringify(msg), without);
+  }
+
+  private voicePeers(excludeConn?: string): VoicePeer[] {
+    const out: VoicePeer[] = [];
+    for (const c of this.getConnections<ConnState>()) {
+      const st = c.state;
+      if (c.id === excludeConn || !st?.voice) continue;
+      out.push({ conn: c.id, userId: st.user.id, ...st.voice });
+    }
+    return out;
+  }
+
+  private broadcastVoice(excludeConn?: string) {
+    this.broadcastMsg({ t: "voice", peers: this.voicePeers(excludeConn) }, excludeConn ? [excludeConn] : []);
   }
 
   private broadcastMembers(skipConn?: string, excludeConn?: string) {

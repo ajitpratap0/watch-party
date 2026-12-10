@@ -1,46 +1,71 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_party/sync/protocol.dart';
-import 'package:watch_party/voice/sdp.dart';
+import 'package:watch_party/voice/voice_plan.dart';
+
+VoicePeer peer(String session, {String user = 'u', bool muted = false}) =>
+    VoicePeer(
+      conn: 'c-$session',
+      userId: user,
+      sessionId: session,
+      track: 'mic',
+      muted: muted,
+    );
 
 void main() {
-  group('audioMidOf', () {
-    test('finds the mid of the audio section', () {
-      const sdp =
-          'v=0\r\n'
-          'o=- 1 2 IN IP4 127.0.0.1\r\n'
-          'a=group:BUNDLE 0 1\r\n'
-          'm=video 9 UDP/TLS/RTP/SAVPF 96\r\n'
-          'a=mid:0\r\n'
-          'm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
-          'a=sendonly\r\n'
-          'a=mid:1\r\n';
-      expect(audioMidOf(sdp), '1');
+  group('planPulls', () {
+    test('pulls new peers, never our own session', () {
+      final plan = planPulls(
+        pulling: const [],
+        peers: [peer('me'), peer('a'), peer('b')],
+        mySessionId: 'me',
+      );
+      expect(plan.pull.map((p) => p.sessionId), ['a', 'b']);
+      expect(plan.close, isEmpty);
     });
 
-    test('returns null without an audio mid', () {
-      expect(audioMidOf('v=0\r\nm=audio 9 RTP/AVP 0\r\nm=video 9\r\n'), null);
-      expect(audioMidOf(''), null);
+    test('closes pulls for people who left, keeps the rest', () {
+      final plan = planPulls(
+        pulling: const ['a/mic', 'gone/mic'],
+        peers: [peer('a', muted: true), peer('c')],
+        mySessionId: 'me',
+      );
+      expect(plan.pull.map((p) => p.sessionId), ['c']);
+      expect(plan.close, ['gone/mic']);
+    });
+
+    test('muting does not cause a re-pull', () {
+      final plan = planPulls(
+        pulling: const ['a/mic'],
+        peers: [peer('a', muted: true)],
+        mySessionId: 'me',
+      );
+      expect(plan.isEmpty, isTrue);
     });
   });
 
-  test('voice messages round-trip', () {
-    final m = ServerMessage.fromJson({
-      't': 'voice',
-      'peers': [
-        {'userId': 'a', 'session': 's1', 'track': 'mic-a'},
-      ],
-    });
-    expect(m, isA<VoiceUpdate>());
-    expect((m as VoiceUpdate).peers.single.track, 'mic-a');
-    expect(Outgoing.voice('s1', 'mic-a'), {
-      't': 'voice',
-      'session': 's1',
-      'track': 'mic-a',
-    });
-    expect(Outgoing.voice(null, null), {
-      't': 'voice',
-      'session': null,
-      'track': null,
+  group('voice messages', () {
+    test('parses voice updates and welcome peers', () {
+      final m = ServerMessage.fromJson({
+        't': 'voice',
+        'peers': [
+          {
+            'conn': 'c1',
+            'userId': 'alice',
+            'sessionId': 's1',
+            'track': 'mic',
+            'muted': false,
+          },
+        ],
+      });
+      expect(m, isA<VoiceUpdate>());
+      expect((m as VoiceUpdate).peers.single.key, 's1/mic');
+      expect(Outgoing.voice(sessionId: 's1', track: 'mic', muted: true), {
+        't': 'voice',
+        'sessionId': 's1',
+        'track': 'mic',
+        'muted': true,
+      });
+      expect(Outgoing.voiceLeave(), {'t': 'voice', 'leave': true});
     });
   });
 }

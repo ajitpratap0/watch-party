@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { getServerByName, routePartykitRequest } from "partyserver";
 import type { Env } from "./env";
 import { AuthError, isLocalRequest, verifyEmulatorIdToken, verifyFirebaseIdToken, type FirebaseUser } from "./firebase";
-import { PartyRoom, USER_HEADER } from "./party";
+import { PartyRoom, USER_HEADER, type VoiceOp } from "./party";
 import type { Member } from "./protocol";
 
 export { PartyRoom };
@@ -13,6 +13,9 @@ type Ctx = Context<{ Bindings: Env; Variables: Vars }>;
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 app.get("/health", (c) => c.json({ ok: true }));
+
+/** Whether voice is configured, so the app can hide the voice controls when it isn't. */
+app.get("/api/voice", (c) => c.json({ enabled: Boolean(c.env.REALTIME_APP_ID && c.env.REALTIME_APP_TOKEN) }));
 
 const MAX_NAME = 40;
 const cleanName = (n: unknown) => (typeof n === "string" ? n.trim().slice(0, MAX_NAME) : "");
@@ -151,122 +154,6 @@ app.post("/api/parties/:id/ticket", async (c) => {
   return c.json({ ticket, expiresAt: now + TICKET_TTL_MS }, 201);
 });
 
-// --- Voice (prototype): Cloudflare Realtime SFU behind the Worker ------------
-// The app never sees the Realtime secret. It asks the Worker to open a session
-// and to push/pull audio tracks; the Worker forwards to the Realtime API after
-// checking the caller owns the session. Off until CF_REALTIME_APP_ID and
-// CF_REALTIME_APP_SECRET are set.
-
-const REALTIME_API = "https://rtc.live.cloudflare.com/v1/apps";
-const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
-
-const voiceEnabled = (env: Env) => !!(env.CF_REALTIME_APP_ID && env.CF_REALTIME_APP_SECRET);
-/** Realtime sessions one user may open per rolling hour (each costs on the app's account). */
-const MAX_VOICE_SESSIONS_PER_HOUR = 30;
-
-async function realtime(env: Env, path: string, method: string, body?: unknown): Promise<Response> {
-  const res = await fetch(`${REALTIME_API}/${env.CF_REALTIME_APP_ID}${path}`, {
-    method,
-    headers: { authorization: `Bearer ${env.CF_REALTIME_APP_SECRET}`, "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  // Pass through the API's JSON (session descriptions, track status) as is.
-  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
-}
-
-app.get("/api/voice", (c) => c.json({ enabled: voiceEnabled(c.env) }));
-
-app.post("/api/parties/:id/voice/sessions", async (c) => {
-  if (!voiceEnabled(c.env)) return c.json({ error: "voice_not_configured" }, 503);
-  const id = c.req.param("id").toUpperCase();
-  const exists = await c.env.DB.prepare("SELECT 1 FROM party WHERE id = ?").bind(id).first();
-  if (!exists) return c.json({ error: "not_found" }, 404);
-  const now = Date.now();
-  const [, recent] = await c.env.DB.batch<{ n: number }>([
-    c.env.DB.prepare("DELETE FROM voice_session WHERE created_at < ?").bind(now - 86_400_000),
-    c.env.DB.prepare("SELECT COUNT(*) AS n FROM voice_session WHERE user_id = ? AND created_at > ?").bind(
-      c.get("user").id,
-      now - 3_600_000,
-    ),
-  ]);
-  if ((recent.results[0]?.n ?? 0) >= MAX_VOICE_SESSIONS_PER_HOUR) return c.json({ error: "rate_limited" }, 429);
-  const res = await fetch(`${REALTIME_API}/${c.env.CF_REALTIME_APP_ID}/sessions/new`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${c.env.CF_REALTIME_APP_SECRET}` },
-  });
-  if (!res.ok) return c.json({ error: "realtime_error", status: res.status }, 502);
-  const { sessionId } = await res.json<{ sessionId?: string }>();
-  if (!sessionId || !SESSION_ID.test(sessionId)) return c.json({ error: "realtime_error" }, 502);
-  await c.env.DB.prepare("INSERT INTO voice_session (id, user_id, party_id, created_at) VALUES (?, ?, ?, ?)")
-    .bind(sessionId, c.get("user").id, id, Date.now())
-    .run();
-  return c.json({ sessionId }, 201);
-});
-
-/** The caller's own session in this party, or a response to return instead. */
-async function ownVoiceSession(c: Ctx): Promise<string | Response> {
-  if (!voiceEnabled(c.env)) return c.json({ error: "voice_not_configured" }, 503);
-  const sid = c.req.param("sid") ?? "";
-  if (!SESSION_ID.test(sid)) return c.json({ error: "not_found" }, 404);
-  const row = await c.env.DB.prepare("SELECT 1 FROM voice_session WHERE id = ? AND user_id = ? AND party_id = ?")
-    .bind(sid, c.get("user").id, (c.req.param("id") ?? "").toUpperCase())
-    .first();
-  return row ? sid : c.json({ error: "not_found" }, 404);
-}
-
-interface TrackRequest {
-  sessionDescription?: { type: "offer" | "answer"; sdp: string };
-  tracks: Array<{ location: "local" | "remote"; mid?: string; trackName: string; sessionId?: string }>;
-}
-
-/** Push this member's mic track, or pull others' tracks (by session + track name). */
-app.post("/api/parties/:id/voice/sessions/:sid/tracks", async (c) => {
-  const sid = await ownVoiceSession(c);
-  if (sid instanceof Response) return sid;
-  const body = await c.req.json<TrackRequest>().catch(() => null);
-  const ok =
-    body &&
-    Array.isArray(body.tracks) &&
-    body.tracks.length > 0 &&
-    body.tracks.length <= 32 &&
-    body.tracks.every(
-      (t) =>
-        typeof t === "object" &&
-        t !== null &&
-        (t.location === "local" || t.location === "remote") &&
-        typeof t.trackName === "string" &&
-        SESSION_ID.test(t.trackName) &&
-        (t.mid === undefined || (typeof t.mid === "string" && t.mid.length <= 32)) &&
-        (t.location === "local" || (typeof t.sessionId === "string" && SESSION_ID.test(t.sessionId))),
-    );
-  if (!ok || !body) return c.json({ error: "bad_request" }, 400);
-  // Pulls only from members in voice in this same room, and only while the
-  // caller is in voice there too: no listening in from outside or unseen.
-  if (body.tracks.some((t) => t.location === "remote")) {
-    const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, c.req.param("id").toUpperCase());
-    const live = new Set(await room.voiceSessionIds());
-    if (!live.has(sid) || body.tracks.some((t) => t.location === "remote" && !live.has(t.sessionId!))) {
-      return c.json({ error: "not_in_voice" }, 403);
-    }
-  }
-  return realtime(c.env, `/sessions/${sid}/tracks/new`, "POST", {
-    sessionDescription: body.sessionDescription,
-    // Forward only the fields the Realtime API expects.
-    tracks: body.tracks.map(({ location, mid, trackName, sessionId }) => ({ location, mid, trackName, sessionId })),
-  });
-});
-
-/** Answer the SFU's offer after a pull that needs renegotiation. */
-app.put("/api/parties/:id/voice/sessions/:sid/renegotiate", async (c) => {
-  const sid = await ownVoiceSession(c);
-  if (sid instanceof Response) return sid;
-  const body = await c.req.json<{ sessionDescription?: { type: string; sdp: string } }>().catch(() => null);
-  if (body?.sessionDescription?.type !== "answer" || typeof body.sessionDescription.sdp !== "string") {
-    return c.json({ error: "bad_request" }, 400);
-  }
-  return realtime(c.env, `/sessions/${sid}/renegotiate`, "PUT", { sessionDescription: body.sessionDescription });
-});
-
 /** Redeem a socket ticket once; returns the member it was issued to. */
 async function redeemTicket(ticket: string, partyId: string, env: Env): Promise<Member | null> {
   const used = await env.DB.prepare("DELETE FROM socket_ticket WHERE id = ? AND party_id = ? AND expires_at > ? RETURNING user_id")
@@ -278,6 +165,22 @@ async function redeemTicket(ticket: string, partyId: string, env: Env): Promise<
     .first<{ id: string; name: string; image: string | null }>();
   return row ? { id: row.id, name: row.name || "Guest", image: row.image } : null;
 }
+
+const VOICE_OPS = new Set(["ice", "session", "tracks", "renegotiate", "close"]);
+
+/** Voice signalling: the party server proxies the SFU so its secret stays here. */
+app.post("/api/parties/:id/voice/:op", async (c) => {
+  const id = c.req.param("id").toUpperCase();
+  const op = c.req.param("op");
+  if (!VOICE_OPS.has(op)) return c.json({ error: "unknown_op" }, 404);
+  const exists = await c.env.DB.prepare("SELECT 1 FROM party WHERE id = ?").bind(id).first();
+  if (!exists) return c.json({ error: "not_found" }, 404);
+  const body = await c.req.text();
+  if (body.length > 100_000) return c.json({ error: "too_large" }, 413);
+  const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
+  const res = await room.voice(c.get("user").id, op as VoiceOp, body);
+  return c.body(res.json, res.status as 200, { "content-type": "application/json" });
+});
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext) {

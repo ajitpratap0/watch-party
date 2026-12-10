@@ -16,9 +16,8 @@ export default defineConfig(async () => {
             FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099",
             // Hand the host role over at once so succession tests don't wait.
             HOST_GRACE_MS: "0",
-            // Voice tests stub the Realtime API with a fetch spy; these are not real.
-            CF_REALTIME_APP_ID: "test-app",
-            CF_REALTIME_APP_SECRET: "test-secret",
+            REALTIME_APP_ID: "test-app",
+            REALTIME_APP_TOKEN: "test-token",
           },
         },
       }),

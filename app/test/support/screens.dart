@@ -57,8 +57,20 @@ Map<String, Future<Widget> Function()> figmaScreens() {
       me: me,
       host: 'u1',
       voice: const [
-        VoicePeer(userId: 'u1', session: 's1', track: 't1'),
-        VoicePeer(userId: 'u3', session: 's3', track: 't3'),
+        VoicePeer(
+          conn: 'c1',
+          userId: 'u1',
+          sessionId: 's1',
+          track: 'mic',
+          muted: false,
+        ),
+        VoicePeer(
+          conn: 'c3',
+          userId: 'u3',
+          sessionId: 's3',
+          track: 'mic',
+          muted: false,
+        ),
       ],
       state: PlaybackState(
         mediaId: 'dQw4w9WgXcQ',
@@ -83,7 +95,8 @@ Map<String, Future<Widget> Function()> figmaScreens() {
         ),
       ],
     );
-    final voice = VoiceService(api: api, session: s)..joined = true;
+    final voice = CloudflareVoice(api: api, code: 'ROOM', announce: (_) {})
+      ..status.value = VoiceStatus.live;
     return app(
       p,
       RoomView(
