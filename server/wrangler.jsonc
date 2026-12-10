@@ -12,7 +12,7 @@
     {
       "binding": "DB",
       "database_name": "watch-party",
-      "database_id": "REPLACE_WITH_D1_ID",
+      "database_id": "4a2b01d2-3739-4ee3-8640-ca01331f03a1",
       "migrations_dir": "migrations"
     }
   ],
