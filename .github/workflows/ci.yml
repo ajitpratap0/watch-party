@@ -169,7 +169,7 @@ jobs:
       - name: Build debug APK
         env:
           WP_TEST_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_TEST_KEYSTORE_PASSWORD }}
-          API_BASE: ${{ vars.API_BASE }}
+          API_BASE: ${{ vars.API_BASE || 'https://watch-party.watchparty-f3678.workers.dev' }}
         run: flutter build apk --debug ${API_BASE:+--dart-define=API_BASE=$API_BASE}
       - uses: actions/upload-artifact@v7
         with:
