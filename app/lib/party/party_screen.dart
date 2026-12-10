@@ -216,7 +216,7 @@ class _PartyScreenState extends State<PartyScreen> {
 
   void _showInvite() => showModalBottomSheet<void>(
     context: context,
-    builder: (_) => InviteSheet(code: widget.code),
+    builder: (_) => InviteSheet(code: widget.code, title: widget.title),
   );
 
   void _showStats() => showModalBottomSheet<void>(

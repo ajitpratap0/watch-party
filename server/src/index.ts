@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { getServerByName, routePartykitRequest } from "partyserver";
 import type { Env } from "./env";
 import { AuthError, isLocalRequest, verifyEmulatorIdToken, verifyFirebaseIdToken, type FirebaseUser } from "./firebase";
+import { links } from "./links";
 import { PartyRoom, USER_HEADER, type VoiceOp } from "./party";
 import type { Member } from "./protocol";
 
@@ -16,6 +17,9 @@ app.get("/health", (c) => c.json({ ok: true }));
 
 /** Whether voice is configured, so the app can hide the voice controls when it isn't. */
 app.get("/api/voice", (c) => c.json({ enabled: Boolean(c.env.REALTIME_APP_ID && c.env.REALTIME_APP_TOKEN) }));
+
+// Invite links: App Links / Universal Links files and /j/:code landing pages.
+app.route("/", links);
 
 const MAX_NAME = 40;
 const cleanName = (n: unknown) => (typeof n === "string" ? n.trim().slice(0, MAX_NAME) : "");

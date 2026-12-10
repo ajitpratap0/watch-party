@@ -18,6 +18,9 @@ export default defineConfig(async () => {
             HOST_GRACE_MS: "0",
             REALTIME_APP_ID: "test-app",
             REALTIME_APP_TOKEN: "test-token",
+            // Invite link tests: a made-up cert (hex without colons, normalised) and team id.
+            ANDROID_CERT_SHA256: `${"ab".repeat(32)}, not-a-cert`,
+            APPLE_TEAM_ID: "ABCDE12345",
           },
         },
       }),
