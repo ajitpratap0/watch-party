@@ -4,6 +4,10 @@ import {
   MAX_CHAT_LENGTH,
   HOST_GRACE_MS,
   LEAVE_CLOSE_CODE,
+  REACT_BURST,
+  REACT_PER_SEC,
+  ROOM_FULL_CLOSE_CODE,
+  canJoin,
   applyControl,
   applyHeartbeat,
   initialState,
@@ -18,6 +22,7 @@ import {
 } from "./protocol";
 import type { Env } from "./env";
 import { Sfu, SfuError, parseSessionDescription, parseTracks } from "./sfu";
+import { presenceJoin, presenceLeave, presenceSafely } from "./presence";
 
 /** Header the Worker sets after verifying the session; never trusted from clients. */
 export const USER_HEADER = "x-wp-user";
@@ -30,12 +35,19 @@ interface ConnState {
   msgs: Bucket;
   /** When we last told this connection to slow down (one notice a second). */
   warnedAt?: number;
+  /** Reactions from this connection; dropped silently when empty. */
+  react?: Bucket;
+  /** Companion-mode "I'm at" reports (see AT_BURST). */
+  reports?: Bucket;
   voice?: { sessionId: string; track: string; muted: boolean };
 }
 
 /** Per-connection message budget: bursts of 40, then 10 a second. */
 const MSG_BURST = 40;
 const MSG_PER_SEC = 10;
+/** "I'm at" reports: bursts of 3, then one every 2 seconds. */
+const AT_BURST = 3;
+const AT_PER_SEC = 0.5;
 
 export type VoiceOp = "ice" | "session" | "tracks" | "renegotiate" | "close";
 export interface VoiceResult {
@@ -77,7 +89,8 @@ export class PartyRoom extends Server<Env> {
       this.ctx.storage.get<number>("hostAwaySince"),
       this.ctx.storage.get<RoomMeta>("meta"),
     ]);
-    this.state = state ?? initialState(Date.now());
+    // States stored before `mediaTitle` existed lack it.
+    this.state = state ? { ...state, mediaTitle: state.mediaTitle ?? null } : initialState(Date.now());
     this.host = host ?? null;
     this.hostAwaySince = hostAwaySince ?? null;
     this.meta = meta ?? null;
@@ -111,8 +124,17 @@ export class PartyRoom extends Server<Env> {
       return;
     }
     const user = JSON.parse(raw) as Member;
+    if (!canJoin(this.presentUserIds(conn.id), user.id)) {
+      // No state is set, so this socket never counts as a member.
+      this.send(conn, { t: "err", code: "room_full", msg: "This party is full" });
+      conn.close(ROOM_FULL_CLOSE_CODE, "room full");
+      return;
+    }
     const now = Date.now();
     conn.setState({ user, joinedAt: now, chat: { tokens: 5, at: now }, msgs: { tokens: MSG_BURST, at: now } });
+    if (!this.hasOtherConnection(user.id, conn.id)) {
+      this.ctx.waitUntil(presenceSafely(presenceJoin(this.env.DB, user.id, this.name, now)));
+    }
 
     this.refreshHost();
     this.send(conn, {
@@ -129,11 +151,16 @@ export class PartyRoom extends Server<Env> {
   }
 
   onClose(conn: Connection, code: number) {
+    // Turned away before joining (unauthenticated, room full): nothing changed.
+    if (!conn.state) return;
     // The closing socket may still be listed; exclude it explicitly.
     // A host who leaves on purpose hands over at once; a dropped one gets the grace period.
     // Only the host's own deliberate leave skips the grace period; a guest
     // leaving must not cut short an absent host's grace.
     const user = (conn.state as ConnState | null)?.user.id;
+    if (user && !this.hasOtherConnection(user, conn.id)) {
+      this.ctx.waitUntil(presenceSafely(presenceLeave(this.env.DB, user, this.name)));
+    }
     this.refreshHost(conn.id, code === LEAVE_CLOSE_CODE && user === this.host);
     this.broadcastMembers(undefined, conn.id);
     if ((conn.state as ConnState | null)?.voice) this.broadcastVoice(conn.id);
@@ -271,6 +298,22 @@ export class PartyRoom extends Server<Env> {
         return;
       }
 
+      case "react": {
+        const [ok, react] = takeToken(me.react ?? { tokens: REACT_BURST, at: now }, now, REACT_BURST, REACT_PER_SEC);
+        conn.setState({ ...me, react });
+        if (!ok) return;
+        this.broadcastMsg({ t: "react", from: me.user.id, e: msg.e, at: now });
+        return;
+      }
+
+      case "at": {
+        const [ok, reports] = takeToken(me.reports ?? { tokens: AT_BURST, at: now }, now, AT_BURST, AT_PER_SEC);
+        conn.setState({ ...me, reports });
+        if (!ok) return this.send(conn, { t: "err", code: "rate_limited", msg: "slow down" });
+        this.broadcastMsg({ t: "at", from: me.user.id, pos: msg.pos, at: now });
+        return;
+      }
+
       case "host": {
         if (!this.isHost(me.user.id)) return this.send(conn, { t: "err", code: "not_host", msg: "only the host can hand over" });
         if (!this.presentUserIds().includes(msg.to)) return;
@@ -315,6 +358,14 @@ export class PartyRoom extends Server<Env> {
       .filter((c) => c.id !== excludeConn && c.state)
       .sort((a, b) => a.state!.joinedAt - b.state!.joinedAt);
     return [...new Set(conns.map((c) => c.state!.user.id))];
+  }
+
+  /** Whether this user has a socket here besides `connId` (friends presence). */
+  private hasOtherConnection(userId: string, connId: string): boolean {
+    for (const c of this.getConnections<ConnState>()) {
+      if (c.id !== connId && c.state?.user.id === userId) return true;
+    }
+    return false;
   }
 
   private members(excludeConn?: string): Member[] {

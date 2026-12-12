@@ -14,4 +14,15 @@ export type Env = Cloudflare.Env & {
   /** Optional Cloudflare TURN key for clients behind strict NATs. The token is a secret. */
   REALTIME_TURN_KEY_ID?: string;
   REALTIME_TURN_TOKEN?: string;
+  /** Android signing cert SHA-256 fingerprints (comma-separated) for assetlinks.json. */
+  ANDROID_CERT_SHA256?: string;
+  /** Apple developer team id for apple-app-site-association. */
+  APPLE_TEAM_ID?: string;
+  /**
+   * Firebase service account JSON (secret) for FCM push. Unset: every push is
+   * a silent no-op (logged once) and the rest of the API works as before.
+   */
+  FCM_SERVICE_ACCOUNT?: string;
+  /** "true" pushes "<friend> started a watch party" to the host's friends (throttled). */
+  NOTIFY_FRIENDS_ON_START?: string;
 };

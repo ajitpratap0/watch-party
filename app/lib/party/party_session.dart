@@ -13,6 +13,7 @@ class PartySession extends ChangeNotifier {
     _subs.add(
       client.status.listen((s) {
         status = s;
+        if (client.roomFull) roomFull = true;
         notifyListeners();
       }),
     );
@@ -38,7 +39,16 @@ class PartySession extends ChangeNotifier {
   /// Who made the last playback change (user id).
   String? lastChangeBy;
   final List<ChatMessage> chat = [];
+
+  /// Companion mode: each member's latest "I'm at" report, by user id.
+  final Map<String, PositionReport> positionReports = {};
   String? lastError;
+
+  /// The server turned us away: the party already has [maxMembers] people.
+  bool roomFull = false;
+
+  /// Reactions from everyone in the room, as they arrive.
+  Stream<ReactionReceived> get reactions => client.reactions;
 
   final _stateChanges = StreamController<PlaybackState>.broadcast();
 
@@ -74,11 +84,16 @@ class PartySession extends ChangeNotifier {
       case ChatReceived():
         chat.add(m.message);
         if (chat.length > 200) chat.removeAt(0);
+      case ReactionReceived():
+        return; // shown by the room's overlay, straight off [reactions]
       case VoiceUpdate():
         voicePeers = m.peers;
         voice?.updatePeers(voicePeers);
       case ServerError():
         lastError = m.message;
+        if (m.code == ErrorCodes.roomFull) roomFull = true;
+      case PositionReport():
+        positionReports[m.from] = m;
       case Pong():
         return; // handled by the client's clock
     }
@@ -88,13 +103,20 @@ class PartySession extends ChangeNotifier {
   void _setState(PlaybackState s, {required String? by}) {
     // Ignore anything older than what we have (can happen around reconnects).
     if (s.version < state.version && by != null) return;
+    // Reports describe the previous title; drop them when it changes.
+    if (s.mediaId != state.mediaId) positionReports.clear();
     state = s;
     lastChangeBy = by;
     _stateChanges.add(s);
   }
 
   // --- host controls -------------------------------------------------------
-  void load(String mediaId) => client.send(Outgoing.load(mediaId));
+  void load(String mediaId, {String? title}) =>
+      client.send(Outgoing.load(mediaId, title: title));
+  void countdown([double? pos]) => client.send(Outgoing.countdown(pos));
+
+  /// Companion mode, anyone: "I'm at [pos]".
+  void reportPosition(double pos) => client.send(Outgoing.at(pos));
   void play(double pos) => client.send(Outgoing.play(pos, _at));
   void pause(double pos) => client.send(Outgoing.pause(pos, _at));
   void seek(double pos) => client.send(Outgoing.seek(pos, _at));
@@ -103,6 +125,9 @@ class PartySession extends ChangeNotifier {
   void handOver(String userId) => client.send(Outgoing.handOver(userId));
 
   void sendRaw(Map<String, Object?> message) => client.send(message);
+
+  /// Send a quick reaction (one of [reactions]) to everyone.
+  void react(String emoji) => client.send(Outgoing.react(emoji));
 
   void sendChat(String text) {
     final t = text.trim();

@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../friends/friend_models.dart';
+
 /// Server base URL. Override with --dart-define=API_BASE=https://...
 /// Default points the Android emulator at `wrangler dev` on the host.
 const apiBase = String.fromEnvironment(
@@ -59,6 +61,78 @@ class ApiClient {
     if (res.statusCode == 404) return null;
     if (res.statusCode != 200) throw ApiException(res.statusCode, res.body);
     return PartyInfo.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// Friends with live presence, pending requests and your friend code.
+  Future<FriendsData> friends() async {
+    final res = await _send('GET', '/api/friends');
+    if (res.statusCode != 200) throw ApiException(res.statusCode, res.body);
+    return FriendsData.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// Sends a friend request by code (accepts at once if they asked first).
+  Future<AddFriendResult> addFriend(String code) async {
+    final res = await _send('POST', '/api/friends', {'code': code});
+    if (res.statusCode != 200 && res.statusCode != 201) {
+      throw ApiException(res.statusCode, res.body);
+    }
+    return AddFriendResult.fromJson(
+      jsonDecode(res.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<void> acceptFriend(String userId) async {
+    final res = await _send(
+      'POST',
+      '/api/friends/${Uri.encodeComponent(userId)}/accept',
+    );
+    if (res.statusCode ~/ 100 != 2) {
+      throw ApiException(res.statusCode, res.body);
+    }
+  }
+
+  /// Declines, cancels or unfriends, whichever applies.
+  Future<void> removeFriend(String userId) async {
+    final res = await _send(
+      'DELETE',
+      '/api/friends/${Uri.encodeComponent(userId)}',
+    );
+    if (res.statusCode ~/ 100 != 2) {
+      throw ApiException(res.statusCode, res.body);
+    }
+  }
+
+  /// Registers (or refreshes) this device's push token for the signed-in user.
+  Future<void> registerDevice(String token, String platform) async {
+    final res = await _send('PUT', '/api/devices', {
+      'token': token,
+      'platform': platform,
+    });
+    if (res.statusCode != 200) throw ApiException(res.statusCode, res.body);
+  }
+
+  /// Forgets this device's push token (sign-out). Already gone counts as done.
+  Future<void> unregisterDevice(String token) async {
+    final res = await _send(
+      'DELETE',
+      '/api/devices/${Uri.encodeComponent(token)}',
+    );
+    if (res.statusCode ~/ 100 != 2 && res.statusCode != 404) {
+      throw ApiException(res.statusCode, res.body);
+    }
+  }
+
+  /// Pushes an invite to [userIds] (accepted friends). Returns how many.
+  Future<int> inviteFriends(String code, List<String> userIds) async {
+    final res = await _send(
+      'POST',
+      '/api/parties/${code.toUpperCase()}/invite',
+      {'userIds': userIds},
+    );
+    if (res.statusCode != 200) throw ApiException(res.statusCode, res.body);
+    return ((jsonDecode(res.body) as Map<String, dynamic>)['invited'] as num?)
+            ?.toInt() ??
+        userIds.length;
   }
 
   /// Whether the server has voice set up (Cloudflare Realtime credentials).

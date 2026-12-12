@@ -1,0 +1,168 @@
+/// Companion mode: streaming services that can't be embedded. Each viewer
+/// plays the title in their own app; the room only keeps the clock.
+///
+/// A companion media id is `<prefix>:<ref>`, e.g. "nf:80100172". `ref` is the
+/// service's own title id when we know it (then [CompanionApp.titleUrl]
+/// deep-links to it), or any other token (we then search by the room's
+/// `mediaTitle`).
+///
+/// Mirrors server/src/companion.ts 1:1; keep in step.
+library;
+
+class CompanionApp {
+  const CompanionApp({
+    required this.prefix,
+    required this.appId,
+    required this.name,
+    required this.androidPackage,
+    required this.homeUrl,
+    this.titleUrl,
+    this.idPattern,
+    this.searchUrl,
+  });
+
+  /// Media id prefix, before the colon.
+  final String prefix;
+
+  /// Matches `StreamingApp.id`.
+  final String appId;
+  final String name;
+  final String androidPackage;
+
+  /// App home, the last resort.
+  final String homeUrl;
+
+  /// Deep link to one title; `{id}` is the ref. Used only when the ref
+  /// matches [idPattern].
+  final String? titleUrl;
+  final String? idPattern;
+
+  /// Search by title; `{q}` is the URL-encoded title.
+  final String? searchUrl;
+
+  String get storeUrl =>
+      'https://play.google.com/store/apps/details?id=$androidPackage';
+
+  static const all = <CompanionApp>[
+    CompanionApp(
+      prefix: 'nf',
+      appId: 'netflix',
+      name: 'Netflix',
+      androidPackage: 'com.netflix.mediaclient',
+      homeUrl: 'https://www.netflix.com/',
+      titleUrl: 'https://www.netflix.com/title/{id}',
+      idPattern: r'^\d{5,12}$',
+      searchUrl: 'https://www.netflix.com/search?q={q}',
+    ),
+    CompanionApp(
+      prefix: 'pv',
+      appId: 'prime',
+      name: 'Prime Video',
+      androidPackage: 'com.amazon.avod.thirdpartyclient',
+      homeUrl: 'https://www.primevideo.com/',
+      titleUrl: 'https://www.primevideo.com/detail/{id}',
+      idPattern: r'^[A-Za-z0-9]{10,40}$',
+      searchUrl: 'https://www.primevideo.com/search/?phrase={q}',
+    ),
+    CompanionApp(
+      prefix: 'hs',
+      appId: 'jiohotstar',
+      name: 'JioHotstar',
+      androidPackage: 'in.startv.hotstar',
+      homeUrl: 'https://www.hotstar.com/',
+      searchUrl: 'https://www.hotstar.com/in/explore?search_query={q}',
+    ),
+    // JioCinema merged into JioHotstar; old links still resolve there.
+    CompanionApp(
+      prefix: 'jc',
+      appId: 'jiohotstar',
+      name: 'JioCinema',
+      androidPackage: 'in.startv.hotstar',
+      homeUrl: 'https://www.hotstar.com/',
+      searchUrl: 'https://www.hotstar.com/in/explore?search_query={q}',
+    ),
+    CompanionApp(
+      prefix: 'atv',
+      appId: 'appletv',
+      name: 'Apple TV',
+      androidPackage: 'com.apple.atve.androidtv.appletv',
+      homeUrl: 'https://tv.apple.com/',
+      searchUrl: 'https://tv.apple.com/search?term={q}',
+    ),
+    CompanionApp(
+      prefix: 'z5',
+      appId: 'zee5',
+      name: 'Zee5',
+      androidPackage: 'com.graymatrix.did',
+      homeUrl: 'https://www.zee5.com/',
+      searchUrl: 'https://www.zee5.com/search?q={q}',
+    ),
+    CompanionApp(
+      prefix: 'sl',
+      appId: 'sonyliv',
+      name: 'SonyLIV',
+      androidPackage: 'com.sonyliv',
+      homeUrl: 'https://www.sonyliv.com/',
+      searchUrl: 'https://www.sonyliv.com/search?searchTerm={q}',
+    ),
+  ];
+
+  /// The registry entry for a companion media id, or null (YouTube ids have
+  /// no colon).
+  static CompanionApp? forMediaId(String? mediaId) {
+    if (mediaId == null) return null;
+    final i = mediaId.indexOf(':');
+    if (i <= 0) return null;
+    final prefix = mediaId.substring(0, i);
+    for (final a in all) {
+      if (a.prefix == prefix) return a;
+    }
+    return null;
+  }
+
+  /// The primary entry for a `StreamingApp.id` (JioHotstar over JioCinema).
+  static CompanionApp? forAppId(String appId) {
+    for (final a in all) {
+      if (a.appId == appId) return a;
+    }
+    return null;
+  }
+
+  /// The title id in a pasted link ("netflix.com/title/80100172"), or null.
+  String? refFromLink(String link) {
+    final pattern = switch (prefix) {
+      'nf' => RegExp(r'netflix\.com/(?:[a-z-]+/)?(?:title|watch)/(\d{5,12})'),
+      'pv' => RegExp(
+        r'(?:primevideo\.com|amazon\.[a-z.]+)/(?:[^?#]*/)?(?:detail|dp)/([A-Za-z0-9]{10,40})',
+      ),
+      _ => null,
+    };
+    return pattern?.firstMatch(link)?.group(1);
+  }
+
+  /// A media id for a title: the title id from [link] when there is one,
+  /// else a fresh token (the room then searches by title).
+  String mediaIdFor({String? link, required int nowMs}) {
+    final ref = link == null ? null : refFromLink(link);
+    return '$prefix:${ref ?? 'q-${nowMs.toRadixString(36)}'}';
+  }
+
+  /// Where "Open in (app)" goes: the title itself, else a search for it,
+  /// else the app.
+  Uri launchUri(String mediaId, [String? title]) {
+    final ref = mediaId.substring(mediaId.indexOf(':') + 1);
+    final t = title?.trim() ?? '';
+    if (titleUrl != null &&
+        idPattern != null &&
+        RegExp(idPattern!).hasMatch(ref)) {
+      return Uri.parse(titleUrl!.replaceAll('{id}', ref));
+    }
+    if (searchUrl != null && t.isNotEmpty) {
+      return Uri.parse(searchUrl!.replaceAll('{q}', Uri.encodeComponent(t)));
+    }
+    return Uri.parse(homeUrl);
+  }
+}
+
+/// True for ids that play in a streaming app rather than inside SyncRoom.
+bool isCompanionId(String? mediaId) => CompanionApp.forMediaId(mediaId) != null;

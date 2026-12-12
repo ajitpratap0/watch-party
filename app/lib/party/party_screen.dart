@@ -7,15 +7,20 @@ import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../api/api_client.dart';
+import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
 import '../prefs/app_prefs.dart';
+import '../push/push_service.dart';
 import '../sync/party_client.dart';
 import '../sync/protocol.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import '../voice/voice_service.dart';
+import 'companion_room.dart';
 import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
 import 'party_session.dart';
+import 'reaction_overlay.dart';
+import 'room_full_view.dart';
 import 'player_sync.dart';
 import 'sync_health.dart';
 
@@ -29,6 +34,7 @@ class PartyScreen extends StatefulWidget {
     required this.title,
     this.app = StreamingApp.youtube,
     this.initialVideoId,
+    this.initialTitle,
     this.voiceOn = true,
     this.chatOn = true,
   });
@@ -39,6 +45,9 @@ class PartyScreen extends StatefulWidget {
 
   /// Host only: a video to load as soon as the room is ready.
   final String? initialVideoId;
+
+  /// Host only: the human title for a companion-mode [initialVideoId].
+  final String? initialTitle;
 
   /// Room modes picked on the create screen.
   final bool voiceOn;
@@ -101,6 +110,10 @@ class _PartyScreenState extends State<PartyScreen> {
     session.addListener(_onSession);
     voice.status.addListener(_onVoice);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _checkHealth());
+    // First time in a room: a good moment to ask for invite notifications.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) PushScope.maybeOf(context)?.requestPermissionOnce();
+    });
     if (widget.voiceOn) {
       widget.api.voiceEnabled().catchError((Object _) => false).then((on) {
         if (mounted) setState(() => _voiceAvailable = on);
@@ -130,7 +143,7 @@ class _PartyScreenState extends State<PartyScreen> {
         session.status == ConnectionStatus.connected &&
         session.isHost &&
         session.state.mediaId == null) {
-      session.load(_pendingVideo!);
+      session.load(_pendingVideo!, title: widget.initialTitle);
       _pendingVideo = null;
     }
     // Joins and leaves show as small lines in the chat.
@@ -208,7 +221,9 @@ class _PartyScreenState extends State<PartyScreen> {
 
   void _showInvite() => showModalBottomSheet<void>(
     context: context,
-    builder: (_) => InviteSheet(code: widget.code),
+    isScrollControlled: true,
+    builder: (_) =>
+        InviteSheet(code: widget.code, title: widget.title, api: widget.api),
   );
 
   void _showStats() => showModalBottomSheet<void>(
@@ -291,6 +306,7 @@ class RoomView extends StatelessWidget {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
+        if (session.roomFull) return RoomFullView(title: title);
         return Scaffold(
           backgroundColor: Colors.transparent,
           body: AmbientBackdrop(
@@ -303,11 +319,20 @@ class RoomView extends StatelessWidget {
                   (box.maxWidth - 2 * SyncRoom.pageMargin) * 9 / 16,
                   box.maxHeight * 0.3,
                 );
+                // Companion titles play in each viewer's own app.
+                final companion = isCompanionId(session.state.mediaId);
+                final roomApp = companion
+                    ? StreamingApp.byId(
+                            CompanionApp.forMediaId(session.state.mediaId)!
+                                .appId,
+                          ) ??
+                          app
+                    : app;
                 return Column(
                   children: [
                     _RoomHeader(
                       title: title,
-                      app: app,
+                      app: roomApp,
                       session: session,
                       health: health,
                       onStats: onStats,
@@ -316,24 +341,28 @@ class RoomView extends StatelessWidget {
                     if (session.status != ConnectionStatus.connected)
                       const LinearProgressIndicator(minHeight: 2),
                     const SizedBox(height: SyncRoom.gutterLg),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: SyncRoom.pageMargin,
+                    // The companion panel steps aside while typing.
+                    if (!(companion && typing))
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: SyncRoom.pageMargin,
+                        ),
+                        child: companion
+                            ? CompanionPanel(session: session)
+                            : SizedBox(
+                                height: playerHeight,
+                                child: _Stage(session: session, player: player),
+                              ),
                       ),
-                      child: SizedBox(
-                        height: playerHeight,
-                        child: _Stage(session: session, player: player),
-                      ),
-                    ),
-                    if (!typing) _SyncCard(health: health, onResync: onResync),
+                    if (!typing && !companion)
+                      _SyncCard(health: health, onResync: onResync),
                     if (!typing)
                       _RoomControls(
                         session: session,
                         voice: voice,
                         onPassRemote: onPassRemote,
                       ),
-                    if (!typing && chatOn)
-                      _Reactions(onReact: session.sendChat),
+                    if (!typing) _Reactions(onReact: session.react),
                     if (session.isHost)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(
@@ -530,6 +559,9 @@ class _Stage extends StatelessWidget {
               Center(
                 child: Icon(Icons.smart_display, size: 40, color: s.outline),
               ),
+            Positioned.fill(
+              child: ReactionOverlay(reactions: session.reactions),
+            ),
             Positioned(
               top: 8,
               right: 8,
@@ -801,7 +833,7 @@ Future<void> _join(BuildContext context, CloudflareVoice v) async {
   }
 }
 
-/// Quick reactions; each goes to the room chat as an emoji.
+/// Quick reactions; each floats up over everyone's player.
 class _Reactions extends StatelessWidget {
   const _Reactions({required this.onReact});
   final ValueChanged<String> onReact;

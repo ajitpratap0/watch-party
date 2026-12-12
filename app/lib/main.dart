@@ -1,14 +1,24 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart'
-    show LicenseEntry, LicenseEntryWithLineBreaks, LicenseRegistry;
+    show
+        LicenseEntry,
+        LicenseEntryWithLineBreaks,
+        LicenseRegistry,
+        TargetPlatform,
+        defaultTargetPlatform,
+        kIsWeb;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
 import 'api/api_client.dart';
 import 'auth/auth_service.dart';
 import 'firebase_options.dart';
+import 'links/invite_links.dart';
 import 'prefs/app_prefs.dart';
+import 'push/push_service.dart';
 import 'shell/app_shell.dart';
 import 'theme/syncroom.dart';
 
@@ -25,14 +35,33 @@ Future<void> main() async {
   }
   final auth = AuthService();
   final prefs = await AppPrefs.load();
+  final api = ApiClient(token: auth.idToken);
+  final links = InviteLinks.fromPlatform();
+  final push = _pushSupported
+      ? PushService(api: api, messaging: FirebasePushMessaging(), links: links)
+      : null;
+  if (push != null) {
+    // Register this device for whoever is signed in; unregister before sign-out.
+    auth.changes.listen((u) => push.onAuthChanged(u?.uid));
+    auth.beforeSignOut = push.unregister;
+    unawaited(push.start());
+  }
   runApp(
     WatchPartyApp(
       auth: auth,
-      api: ApiClient(token: auth.idToken),
+      api: api,
       prefs: prefs,
+      inviteLinks: links,
+      push: push,
     ),
   );
 }
+
+/// FCM push: Android now; iOS compiles but needs APNs set up to get a token.
+bool get _pushSupported =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
 
 /// The SyncRoom fonts ship under the SIL Open Font License.
 Stream<LicenseEntry> _fontLicenses() async* {
@@ -48,14 +77,18 @@ class WatchPartyApp extends StatelessWidget {
     required this.auth,
     required this.api,
     required this.prefs,
+    this.inviteLinks,
+    this.push,
   });
   final AuthService auth;
   final ApiClient api;
   final AppPrefs prefs;
+  final InviteLinks? inviteLinks;
+  final PushService? push;
 
   @override
   Widget build(BuildContext context) {
-    return PrefsScope(
+    final app = PrefsScope(
       prefs: prefs,
       child: MaterialApp(
         title: 'Watch Party',
@@ -63,8 +96,15 @@ class WatchPartyApp extends StatelessWidget {
         theme: SyncRoom.light(),
         darkTheme: SyncRoom.dark(),
         themeMode: ThemeMode.dark,
-        home: AppShell(auth: auth, api: api),
+        home: AppShell(
+          auth: auth,
+          api: api,
+          inviteLinks: inviteLinks,
+          pushMessages: push?.foreground,
+        ),
       ),
     );
+    final p = push;
+    return p == null ? app : PushScope(push: p, child: app);
   }
 }

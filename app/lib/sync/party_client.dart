@@ -44,6 +44,16 @@ class PartyClient {
   ConnectionStatus _current = ConnectionStatus.closed;
 
   Stream<ServerMessage> get messages => _messages.stream;
+
+  /// Reactions from anyone in the room (this member's own too).
+  late final Stream<ReactionReceived> reactions = messages
+      .where((m) => m is ReactionReceived)
+      .cast<ReactionReceived>();
+
+  /// True once the server turned us away because the room is full. The
+  /// client then stops reconnecting and stays [ConnectionStatus.closed].
+  bool get roomFull => _roomFull;
+  bool _roomFull = false;
   Stream<ConnectionStatus> get status => _status.stream;
   ConnectionStatus get currentStatus => _current;
 
@@ -144,6 +154,7 @@ class PartyClient {
     if (decoded is! Map<String, dynamic>) return;
     final msg = ServerMessage.fromJson(decoded);
     if (msg == null) return;
+    if (msg is ServerError && msg.code == ErrorCodes.roomFull) _roomFull = true;
     if (msg is Pong) {
       clock.addSample(
         sentMs: msg.clientSent,
@@ -157,6 +168,12 @@ class PartyClient {
   void _onDisconnect() {
     _pingTimer?.cancel();
     if (_closed) return;
+    if (_channel?.closeCode == roomFullCloseCode) _roomFull = true;
+    if (_roomFull) {
+      // Retrying can't help until someone leaves; let the user decide.
+      _setStatus(ConnectionStatus.closed);
+      return;
+    }
     _scheduleRetry();
   }
 

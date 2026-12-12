@@ -7,16 +7,30 @@ import '../auth/auth_service.dart';
 import '../friends/friends_screen.dart';
 import '../home/home_screen.dart';
 import '../home/welcome_screen.dart';
+import '../links/invite_links.dart';
 import '../profile/profile_screen.dart';
+import '../push/push_service.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 
 /// Signed out: the welcome screen. Signed in: Home, Friends and Apps under
 /// the floating glass top bar and bottom dock from the Figma file.
 class AppShell extends StatelessWidget {
-  const AppShell({super.key, required this.auth, required this.api});
+  const AppShell({
+    super.key,
+    required this.auth,
+    required this.api,
+    this.inviteLinks,
+    this.pushMessages,
+  });
   final AuthService auth;
   final ApiClient api;
+
+  /// Opened invite links; joined once signed in. Null: links are ignored.
+  final InviteLinks? inviteLinks;
+
+  /// Party pushes that arrive while the app is open (shown as a banner).
+  final Stream<PushPayload>? pushMessages;
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +40,7 @@ class AppShell extends StatelessWidget {
       builder: (context, snap) {
         final user = snap.data;
         if (user == null) return WelcomeScreen(auth: auth, api: api);
-        return SignedInShell(
+        final shell = SignedInShell(
           userName: user.displayName ?? '',
           isGuest: user.isAnonymous,
           api: api,
@@ -36,6 +50,16 @@ class AppShell extends StatelessWidget {
             ),
           ),
           onLinkGoogle: auth.signInWithGoogle,
+        );
+        final links = inviteLinks;
+        if (links == null) return shell;
+        final messages = pushMessages;
+        return InviteLinkJoiner(
+          links: links,
+          api: api,
+          child: messages == null
+              ? shell
+              : PushBanner(messages: messages, links: links, child: shell),
         );
       },
     );
