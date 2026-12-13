@@ -24,6 +24,27 @@ import 'room_full_view.dart';
 import 'player_sync.dart';
 import 'sync_health.dart';
 
+bool _roomInputReady(BuildContext context, PartySession session) {
+  if (session.ready) return true;
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text('Reconnecting. Try again when connected.')),
+  );
+  return false;
+}
+
+bool _chatInputReady(BuildContext context, PartySession session, String text) {
+  final message = text.trim();
+  if (message.isEmpty) return false;
+  if (!_roomInputReady(context, session)) return false;
+  if (message.length <= maxChatLength) return true;
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      content: Text('Keep messages to $maxChatLength characters.'),
+    ),
+  );
+  return false;
+}
+
 /// The live watch party room (Figma "Live Watch Party Room" and its
 /// resyncing, retry and back-in-sync states).
 class PartyScreen extends StatefulWidget {
@@ -140,11 +161,11 @@ class _PartyScreenState extends State<PartyScreen> {
   void _onSession() {
     // A video picked on the create screen plays once we hold the remote.
     if (_pendingVideo != null &&
-        session.status == ConnectionStatus.connected &&
+        session.ready &&
         session.isHost &&
         session.state.mediaId == null) {
       session.load(_pendingVideo!, title: widget.initialTitle);
-      _pendingVideo = null;
+      if (session.ready) _pendingVideo = null;
     }
     // Joins and leaves show as small lines in the chat.
     final ids = {for (final m in session.members) m.id};
@@ -210,13 +231,14 @@ class _PartyScreenState extends State<PartyScreen> {
       return;
     }
     session.load(id);
+    if (!_roomInputReady(context, session)) return;
     _videoInput.clear();
     FocusScope.of(context).unfocus();
   }
 
   void _sendChat() {
     session.sendChat(_chatInput.text);
-    _chatInput.clear();
+    if (_roomInputReady(context, session)) _chatInput.clear();
   }
 
   void _showInvite() => showModalBottomSheet<void>(
@@ -301,6 +323,14 @@ class RoomView extends StatelessWidget {
   final VoidCallback onInvite;
   final VoidCallback onPassRemote;
 
+  void _submitVideo(BuildContext context) {
+    if (session.isHost && _roomInputReady(context, session)) onLoadVideo();
+  }
+
+  void _submitChat(BuildContext context) {
+    if (_chatInputReady(context, session, chatInput.text)) onSend();
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -338,7 +368,7 @@ class RoomView extends StatelessWidget {
                       onStats: onStats,
                       onInvite: onInvite,
                     ),
-                    if (session.status != ConnectionStatus.connected)
+                    if (!session.ready)
                       const LinearProgressIndicator(minHeight: 2),
                     const SizedBox(height: SyncRoom.gutterLg),
                     // The companion panel steps aside while typing.
@@ -375,10 +405,10 @@ class RoomView extends StatelessWidget {
                           controller: videoInput,
                           hint: 'Paste a YouTube link',
                           icon: Icons.link,
-                          onSubmitted: (_) => onLoadVideo(),
+                          onSubmitted: (_) => _submitVideo(context),
                           suffix: IconButton(
                             tooltip: 'Play for everyone',
-                            onPressed: onLoadVideo,
+                            onPressed: () => _submitVideo(context),
                             icon: Icon(
                               Icons.play_circle,
                               color: Theme.of(context).colorScheme.primary,
@@ -392,7 +422,10 @@ class RoomView extends StatelessWidget {
                           : const SizedBox.shrink(),
                     ),
                     if (chatOn)
-                      _ChatDock(controller: chatInput, onSend: onSend),
+                      _ChatDock(
+                        controller: chatInput,
+                        onSend: () => _submitChat(context),
+                      ),
                   ],
                 );
               },
@@ -489,7 +522,7 @@ class _SyncStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
-    final connected = session.status == ConnectionStatus.connected;
+    final connected = session.ready;
     final String label;
     final Color color;
     String offBy() => health.ahead

@@ -27,6 +27,9 @@ abstract final class ErrorCodes {
 const countdownMs = 3500;
 const maxTitleLength = 100;
 
+/// Maximum trimmed chat length in UTF-16 code units, matching the server.
+const maxChatLength = 500;
+
 class PlaybackState {
   const PlaybackState({
     required this.mediaId,

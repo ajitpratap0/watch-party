@@ -70,12 +70,16 @@ void main() {
       party.id,
       PartyClient(uri: () => host.partySocketUri(party.id)),
     );
+    // YouTube rooms give the first connection the remote. Await the host's
+    // welcome so ticket lookup timing cannot swap the roles in this test.
+    await until(() => h.isHost, what: 'YouTube host joined first');
     final g = PartySession(
       party.id,
       PartyClient(uri: () => guest.partySocketUri(party.id)),
     );
     await until(
       () => h.isHost && g.members.length == 2 && h.members.length == 2,
+      what: 'both YouTube room members joined',
     );
     expect(g.isHost, isFalse);
 
@@ -114,10 +118,15 @@ void main() {
       what: 'host noticed the drop',
     );
     await until(
-      () => h.client.currentStatus == ConnectionStatus.connected,
-      what: 'host reconnected',
+      () => h.ready && h.isHost,
+      what: 'host welcomed after reconnect',
     );
     await watch.cancel();
+    h.sendChat('back online');
+    await until(
+      () => g.chat.any((message) => message.text == 'back online'),
+      what: 'guest received chat after reconnect',
+    );
     await Future<void>.delayed(const Duration(seconds: 5));
     expect(h.isHost, isTrue);
     expect(g.isHost, isFalse);
