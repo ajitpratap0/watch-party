@@ -31,28 +31,48 @@ class FriendsRepository extends ChangeNotifier {
 
   DateTime? _loadedAt;
   Future<void>? _inFlight;
+  int _refreshVersion = 0;
   bool _disposed = false;
 
   /// Reloads unless the last load is newer than [minInterval].
   Future<void> refresh({bool force = false}) {
-    if (_inFlight != null) return _inFlight!;
+    if (_disposed) return Future.value();
+    if (_inFlight != null) {
+      // A mutation completed after the current request started. All callers
+      // wait for one subsequent request instead of displaying its old result.
+      if (force) _refreshVersion++;
+      return _inFlight!;
+    }
     final at = _loadedAt;
     if (!force && at != null && _now().difference(at) < minInterval) {
       return Future.value();
     }
-    return _inFlight = _load().whenComplete(() => _inFlight = null);
+    return _inFlight = _load();
   }
 
   Future<void> _load() async {
     // No notify here: refresh() may run during build (didChangeDependencies).
     _loading = true;
     try {
-      _data = await api.friends();
-      _error = null;
-      _loadedAt = _now();
-    } catch (e) {
-      _error = 'Couldn’t load friends. Pull to try again.';
+      while (!_disposed) {
+        final version = _refreshVersion;
+        try {
+          final data = await api.friends();
+          if (_disposed) return;
+          if (version != _refreshVersion) continue;
+          _data = data;
+          _error = null;
+          _loadedAt = _now();
+        } catch (_) {
+          if (_disposed) return;
+          if (version != _refreshVersion) continue;
+          _error = 'Couldn’t load friends. Pull to try again.';
+        }
+        return;
+      }
     } finally {
+      // Completion listeners may themselves request a refresh.
+      _inFlight = null;
       _loading = false;
       _notify();
     }

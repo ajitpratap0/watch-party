@@ -27,6 +27,21 @@ class JoinPartyScreen extends StatefulWidget {
   State<JoinPartyScreen> createState() => _JoinPartyScreenState();
 }
 
+/// An invite remains open while its preview or the room replacing it is open.
+class JoinPartyRoute extends MaterialPageRoute<void> {
+  JoinPartyRoute({required ApiClient api, required PartyInfo party})
+    : super(
+        builder: (_) => JoinPartyScreen(api: api, party: party),
+      );
+
+  Future<void>? _roomClosed;
+
+  Future<void> show(BuildContext context) async {
+    await Navigator.of(context).push(this);
+    await _roomClosed;
+  }
+}
+
 class _JoinPartyScreenState extends State<JoinPartyScreen> {
   bool _voice = false;
 
@@ -41,7 +56,8 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
   void _join() {
     final prefs = PrefsScope.of(context);
     prefs.rememberRoom(widget.party.id, widget.party.title);
-    Navigator.of(context).pushReplacement(
+    final preview = ModalRoute.of(context);
+    final roomClosed = Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => PartyScreen(
           api: widget.api,
@@ -51,6 +67,7 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
         ),
       ),
     );
+    if (preview is JoinPartyRoute) preview._roomClosed = roomClosed;
   }
 
   @override
