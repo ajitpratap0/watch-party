@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -14,7 +15,7 @@ import 'support/screens.dart';
 
 /// An ApiClient over a handler, recording each request as "METHOD path".
 (ApiClient, List<String>) recordingApi(
-  http.Response Function(http.Request req) handle,
+  FutureOr<http.Response> Function(http.Request req) handle,
 ) {
   final calls = <String>[];
   final api = ApiClient(
@@ -103,6 +104,121 @@ void main() {
   });
 
   group('repository', () {
+    for (final mutation in ['accept', 'remove', 'add']) {
+      test('$mutation waits for data requested after the change', () async {
+        final stale = Completer<http.Response>();
+        final fresh = Completer<http.Response>();
+        var loads = 0;
+        final (api, calls) = recordingApi((req) {
+          if (req.method == 'GET') {
+            return ++loads == 1 ? stale.future : fresh.future;
+          }
+          if (req.method == 'DELETE') return http.Response('', 204);
+          return http.Response(
+            jsonEncode({
+              'status': 'accepted',
+              'user': {'id': 'b', 'name': 'Bob'},
+            }),
+            200,
+          );
+        });
+        final repo = FriendsRepository(api);
+        addTearDown(repo.dispose);
+        final shown = <String?>[];
+        repo.addListener(() => shown.add(repo.data?.code));
+        final poll = repo.refresh();
+        await Future<void>.delayed(Duration.zero);
+        var finished = false;
+        final changed = switch (mutation) {
+          'accept' => repo.accept('b'),
+          'remove' => repo.remove('b'),
+          _ => repo.add('ABCDEFG'),
+        };
+        unawaited(changed.then((_) => finished = true));
+        await Future<void>.delayed(Duration.zero);
+        stale.complete(http.Response(jsonEncode({'code': 'OLD'}), 200));
+        await Future<void>.delayed(Duration.zero);
+        expect(finished, isFalse);
+        expect(loads, 2);
+        expect(shown, isEmpty);
+        expect(repo.loading, isTrue);
+        fresh.complete(http.Response(jsonEncode({'code': 'NEW'}), 200));
+        await changed;
+        await poll;
+        expect(repo.data?.code, 'NEW');
+        expect(shown, ['NEW']);
+        expect(calls.where((c) => c == 'GET /api/friends'), hasLength(2));
+      });
+    }
+
+    test(
+      'ordinary refreshes coalesce and forced refreshes share one retry',
+      () async {
+        final first = Completer<http.Response>();
+        final second = Completer<http.Response>();
+        var loads = 0;
+        final (api, _) = recordingApi(
+          (_) => ++loads == 1 ? first.future : second.future,
+        );
+        final repo = FriendsRepository(api);
+        addTearDown(repo.dispose);
+        final poll = repo.refresh();
+        final ordinary = repo.refresh();
+        await Future<void>.delayed(Duration.zero);
+        expect(loads, 1);
+        final forced = repo.refresh(force: true);
+        final another = repo.refresh(force: true);
+        first.complete(http.Response('private stale failure', 500));
+        await Future<void>.delayed(Duration.zero);
+        expect(loads, 2);
+        expect(repo.error, isNull);
+        second.complete(http.Response(jsonEncode(sampleFriends()), 200));
+        await Future.wait([poll, ordinary, forced, another]);
+        expect(repo.data?.code, 'K7Q2MXA');
+        expect(repo.error, isNull);
+        expect(loads, 2);
+      },
+    );
+
+    test('a completion listener can request another forced refresh', () async {
+      var loads = 0;
+      final (api, _) = recordingApi(
+        (_) => http.Response(
+          jsonEncode({'code': ++loads == 1 ? 'OLD' : 'NEW'}),
+          200,
+        ),
+      );
+      final repo = FriendsRepository(api);
+      addTearDown(repo.dispose);
+      Future<void>? next;
+      repo.addListener(() {
+        if (repo.data?.code == 'OLD') next = repo.refresh(force: true);
+      });
+      await repo.refresh();
+      await next;
+      expect(loads, 2);
+      expect(repo.data?.code, 'NEW');
+    });
+
+    test('dispose discards an in-flight result and queued refresh', () async {
+      final response = Completer<http.Response>();
+      final (api, calls) = recordingApi((_) => response.future);
+      final repo = FriendsRepository(api);
+      var notifications = 0;
+      repo.addListener(() => notifications++);
+      final pending = repo.refresh();
+      final forced = repo.refresh(force: true);
+      await Future<void>.delayed(Duration.zero);
+      repo.dispose();
+      response.complete(http.Response(jsonEncode(sampleFriends()), 200));
+      await Future.wait([pending, forced]);
+      await repo.refresh(force: true);
+      expect(calls, ['GET /api/friends']);
+      expect(repo.data, isNull);
+      expect(repo.error, isNull);
+      expect(notifications, 0);
+    });
+
     test('refreshes at most once per interval unless forced', () async {
       var now = DateTime(2026, 1, 1);
       final (api, calls) = recordingApi(

@@ -80,32 +80,14 @@ export interface FriendRequest {
   createdAt: number;
 }
 
-async function counts(db: D1Database, me: string) {
-  const row = await db
-    .prepare(
-      `SELECT
-         SUM(CASE WHEN status = 'accepted' THEN 1 ELSE 0 END) AS friends,
-         SUM(CASE WHEN status = 'pending' AND requested_by = ?1 THEN 1 ELSE 0 END) AS outgoing
-       FROM friendship WHERE user_a = ?1 OR user_b = ?1`,
-    )
-    .bind(me)
-    .first<{ friends: number | null; outgoing: number | null }>();
-  return { friends: row?.friends ?? 0, outgoing: row?.outgoing ?? 0 };
-}
-
-/** Accept a request the other side sent; checks both friend caps. */
-async function accept(db: D1Database, me: string, other: string): Promise<"accepted" | "limit" | "none"> {
-  const [mine, theirs] = await Promise.all([counts(db, me), counts(db, other)]);
-  if (mine.friends >= MAX_FRIENDS || theirs.friends >= MAX_FRIENDS) return "limit";
-  const [a, b] = pair(me, other);
-  const res = await db
-    .prepare(
-      `UPDATE friendship SET status = 'accepted', accepted_at = ?
-       WHERE user_a = ? AND user_b = ? AND status = 'pending' AND requested_by = ?`,
-    )
-    .bind(Date.now(), a, b, other)
-    .run();
-  return res.meta.changes > 0 ? "accepted" : "none";
+/** Both users must still have room at the instant a pending request is accepted. */
+function acceptPending(db: D1Database, a: string, b: string, requester: string) {
+  return db.prepare(
+    `UPDATE friendship SET status = 'accepted', accepted_at = ?4
+     WHERE user_a = ?1 AND user_b = ?2 AND status = 'pending' AND requested_by = ?3
+       AND (SELECT COUNT(*) FROM friendship WHERE status = 'accepted' AND (user_a = ?1 OR user_b = ?1)) < ?5
+       AND (SELECT COUNT(*) FROM friendship WHERE status = 'accepted' AND (user_a = ?2 OR user_b = ?2)) < ?5`,
+  ).bind(a, b, requester, Date.now(), MAX_FRIENDS);
 }
 
 const publicUser = (r: { id: string; name: string; image: string | null }) => ({
@@ -169,37 +151,51 @@ friends.post("/", async (c) => {
   if (target.id === me) return c.json({ error: "self" }, 400);
   const user = publicUser(target);
   const [a, b] = pair(me, target.id);
-  const existing = await c.env.DB.prepare("SELECT status, requested_by FROM friendship WHERE user_a = ? AND user_b = ?")
-    .bind(a, b)
-    .first<{ status: string; requested_by: string }>();
-  if (existing?.status === "accepted") return c.json({ status: "accepted", user });
-  if (existing?.requested_by === me) return c.json({ status: "pending", user });
-  if (existing) {
-    // They asked first: accept.
-    const result = await accept(c.env.DB, me, target.id);
-    if (result === "limit") return c.json({ error: "friend_limit" }, 409);
-    return c.json({ status: "accepted", user });
-  }
-  const mine = await counts(c.env.DB, me);
-  if (mine.friends >= MAX_FRIENDS) return c.json({ error: "friend_limit" }, 409);
-  if (mine.outgoing >= MAX_PENDING_OUT) return c.json({ error: "too_many_requests" }, 429);
-  await c.env.DB.prepare(
-    `INSERT INTO friendship (user_a, user_b, status, requested_by, created_at)
-     VALUES (?, ?, 'pending', ?, ?) ON CONFLICT DO NOTHING`,
-  )
-    .bind(a, b, me, Date.now())
-    .run();
-  return c.json({ status: "pending", user }, 201);
+  // One D1 transaction serializes reciprocal requests and returns the outcome
+  // of this add even if another request immediately changes the same pair.
+  const db = c.env.DB;
+  const [, inserted, result] = await db.batch<{
+    status: "accepted" | "pending" | null; requested_by: string | null; full: number;
+  }>([
+    acceptPending(db, a, b, target.id),
+    db.prepare(
+      `INSERT INTO friendship (user_a, user_b, status, requested_by, created_at)
+       SELECT ?1, ?2, 'pending', ?3, ?4
+       WHERE (SELECT COUNT(*) FROM friendship WHERE status = 'accepted' AND (user_a = ?3 OR user_b = ?3)) < ?5
+         AND (SELECT COUNT(*) FROM friendship WHERE status = 'pending' AND requested_by = ?3
+              AND (user_a = ?3 OR user_b = ?3)) < ?6
+       ON CONFLICT(user_a, user_b) DO NOTHING`,
+    ).bind(a, b, me, Date.now(), MAX_FRIENDS, MAX_PENDING_OUT),
+    db.prepare(
+      `SELECT f.status, f.requested_by,
+              CASE WHEN f.status IS NULL THEN
+                (SELECT COUNT(*) FROM friendship WHERE status = 'accepted' AND (user_a = ?3 OR user_b = ?3)) >= ?4
+              ELSE 0 END AS full
+       FROM user u LEFT JOIN friendship f ON f.user_a = ?1 AND f.user_b = ?2 WHERE u.id = ?3`,
+    ).bind(a, b, me, MAX_FRIENDS),
+  ]);
+  const row = result.results[0];
+  if (row.status === "accepted") return c.json({ status: "accepted", user });
+  if (row.requested_by === me) return c.json({ status: "pending", user }, inserted.meta.changes ? 201 : 200);
+  // A reciprocal request still pending means one of the friend lists was full.
+  if (row.status === "pending" || row.full) return c.json({ error: "friend_limit" }, 409);
+  return c.json({ error: "too_many_requests" }, 429);
 });
 
 friends.post("/:userId/accept", async (c) => {
   const me = c.get("user").id;
   const other = c.req.param("userId");
   if (!USER_ID.test(other) || other === me) return c.json({ error: "not_found" }, 404);
-  const result = await accept(c.env.DB, me, other);
-  if (result === "limit") return c.json({ error: "friend_limit" }, 409);
-  if (result === "none") return c.json({ error: "not_found" }, 404);
-  return c.json({ status: "accepted" });
+  const [a, b] = pair(me, other);
+  const [updated, pending] = await c.env.DB.batch([
+    acceptPending(c.env.DB, a, b, other),
+    c.env.DB.prepare(
+      "SELECT 1 FROM friendship WHERE user_a = ? AND user_b = ? AND requested_by = ? AND status = 'pending'",
+    ).bind(a, b, other),
+  ]);
+  if (updated.meta.changes) return c.json({ status: "accepted" });
+  if (pending.results.length) return c.json({ error: "friend_limit" }, 409);
+  return c.json({ error: "not_found" }, 404);
 });
 
 /** Decline an incoming request, cancel an outgoing one, or unfriend. */

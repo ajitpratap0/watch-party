@@ -108,6 +108,10 @@ class InviteLinkJoiner extends StatefulWidget {
 }
 
 class _InviteLinkJoinerState extends State<InviteLinkJoiner> {
+  int _request = 0;
+  String? _lookingUp;
+  final _openCodes = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -119,8 +123,11 @@ class _InviteLinkJoinerState extends State<InviteLinkJoiner> {
   void didUpdateWidget(InviteLinkJoiner old) {
     super.didUpdateWidget(old);
     if (old.links != widget.links) {
+      _request++;
+      _lookingUp = null;
       old.links.pending.removeListener(_check);
       widget.links.pending.addListener(_check);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _check());
     }
   }
 
@@ -133,10 +140,31 @@ class _InviteLinkJoinerState extends State<InviteLinkJoiner> {
   Future<void> _check() async {
     if (!mounted || widget.links.pending.value == null) return;
     final code = widget.links.take()!;
+    if (code == _lookingUp) return;
+    final request = ++_request;
+    _lookingUp = null;
+    if (_openCodes.contains(code)) return;
+    _lookingUp = code;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    final error = await RoomFlow.join(context, widget.api, code);
-    if (error != null) {
-      messenger?.showSnackBar(SnackBar(content: Text('$error ($code)')));
+    var opened = false;
+    try {
+      final error = await RoomFlow.join(
+        context,
+        widget.api,
+        code,
+        isCurrent: () => mounted && request == _request,
+        onOpened: () {
+          opened = true;
+          _lookingUp = null;
+          _openCodes.add(code);
+        },
+      );
+      if (mounted && request == _request && error != null) {
+        messenger?.showSnackBar(SnackBar(content: Text('$error ($code)')));
+      }
+    } finally {
+      if (request == _request) _lookingUp = null;
+      if (opened) _openCodes.remove(code);
     }
   }
 
