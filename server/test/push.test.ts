@@ -270,6 +270,21 @@ describe("POST /api/parties/:id/invite", () => {
     expect(await res.json()).toEqual({ error: "party_ended" });
   });
 
+  it("requires current room membership even when a friend's presence is stale", async () => {
+    await befriend("bob", "carol");
+    await put(carol, { token: device("carol-phone") });
+    const code = await newParty(alice);
+    // A delayed presence update can outlive the last connection.
+    await env.DB.prepare(
+      "INSERT INTO presence (user_id, party_id, since, last_seen_at) VALUES ('bob', ?, 1, 1)",
+    ).bind(code).run();
+    const res = await invite(code, bob, ["carol"]);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "not_in_party" });
+    expect(google.sent).toHaveLength(0);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM invite_log WHERE sender_id = 'bob'").first("n")).toBe(0);
+  });
+
   it("allows members (not just the host) and rejects outsiders", async () => {
     await befriend("bob", "carol");
     await befriend("dave", "carol");

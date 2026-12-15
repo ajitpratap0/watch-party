@@ -22,14 +22,17 @@ class PartyClient {
     required this.uri,
     ChannelFactory? connect,
     int Function()? now,
-    this.pingInterval = const Duration(seconds: 10),
+    this.pingInterval = const Duration(seconds: 5),
   }) : _connect = connect ?? WebSocketChannel.connect,
        _now = now ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final UriBuilder uri;
   final ChannelFactory _connect;
   final int Function() _now;
+  // Three missed pongs still leave time to reconnect within the server's
+  // default 20-second host grace period.
   final Duration pingInterval;
+  static const _setupTimeout = Duration(seconds: 10);
 
   final clock = ClockSync();
   final _messages = StreamController<ServerMessage>.broadcast();
@@ -38,9 +41,16 @@ class PartyClient {
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _sub;
   Timer? _pingTimer;
+  Timer? _pongTimer;
+  Timer? _welcomeTimer;
   Timer? _retryTimer;
+  final _burstTimers = <Timer>[];
+  void Function()? _cancelSetup;
   int _attempt = 0;
+  int _generation = 0;
+  bool _started = false;
   bool _closed = false;
+  Future<void>? _closing;
   ConnectionStatus _current = ConnectionStatus.closed;
 
   Stream<ServerMessage> get messages => _messages.stream;
@@ -61,31 +71,91 @@ class PartyClient {
   int serverNow() => clock.serverNow(_now());
 
   void start() {
-    _closed = false;
-    _open();
+    if (_started || _closed) return;
+    _started = true;
+    unawaited(_open());
   }
 
   void send(Map<String, Object?> msg) {
     if (_current != ConnectionStatus.connected) return;
-    _channel?.sink.add(jsonEncode(msg));
+    try {
+      _channel?.sink.add(jsonEncode(msg));
+    } catch (_) {
+      _onDisconnect(_generation);
+    }
   }
 
   /// Close code that tells the server we left on purpose, so the host role
   /// passes on at once instead of waiting out the reconnect grace period.
   static const leaveCloseCode = 4000;
 
-  Future<void> close() async {
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
     _closed = true;
-    _pingTimer?.cancel();
-    _retryTimer?.cancel();
-    // Send the leave close code before dropping our listener: cancelling the
-    // stream first can close the socket without it, and the server would
-    // then treat a deliberate leave as a drop and hold the host role.
-    await _channel?.sink.close(leaveCloseCode, 'leaving');
-    await _sub?.cancel();
+    _generation++;
+    _stopTimers();
+    clock.reset();
+    final channel = _channel;
+    final sub = _sub;
+    _channel = null;
+    _sub = null;
     _setStatus(ConnectionStatus.closed);
+    await _release(channel, sub, leaving: true);
     await _messages.close();
     await _status.close();
+  }
+
+  bool _isCurrent(int generation) => !_closed && generation == _generation;
+
+  void _stopTimers() {
+    final cancelSetup = _cancelSetup;
+    _cancelSetup = null;
+    cancelSetup?.call();
+    _pingTimer?.cancel();
+    _pongTimer?.cancel();
+    _welcomeTimer?.cancel();
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    for (final timer in _burstTimers) {
+      timer.cancel();
+    }
+    _burstTimers.clear();
+  }
+
+  Future<T> _setup<T>(Future<T> operation) {
+    // End a pending setup on timeout or disposal, even if its underlying
+    // ticket lookup or handshake never completes.
+    final abort = Completer<T>();
+    void cancel() {
+      if (!abort.isCompleted) {
+        abort.completeError(StateError('connection attempt ended'));
+      }
+    }
+
+    _cancelSetup = cancel;
+    final timer = Timer(_setupTimeout, cancel);
+    return Future.any([operation, abort.future]).whenComplete(() {
+      timer.cancel();
+      if (identical(_cancelSetup, cancel)) _cancelSetup = null;
+    });
+  }
+
+  Future<void> _release(
+    WebSocketChannel? channel,
+    StreamSubscription<dynamic>? sub, {
+    bool leaving = false,
+  }) async {
+    // Send the intentional leave before cancelling the listener. Neither a
+    // dead socket nor a failed handshake may hold local cleanup indefinitely.
+    try {
+      await channel?.sink
+          .close(leaving ? leaveCloseCode : null, leaving ? 'leaving' : null)
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {}
+    try {
+      await sub?.cancel().timeout(const Duration(seconds: 10));
+    } catch (_) {}
   }
 
   void _setStatus(ConnectionStatus s) {
@@ -94,68 +164,85 @@ class PartyClient {
   }
 
   Future<void> _open() async {
+    if (_closed || _roomFull) return;
+    _retryTimer = null;
+    final generation = ++_generation;
     _setStatus(
       _attempt == 0
           ? ConnectionStatus.connecting
           : ConnectionStatus.reconnecting,
     );
-    final Uri url;
     try {
-      url = await uri();
+      final url = await _setup(uri());
+      if (!_isCurrent(generation)) return;
+      clock.reset();
+      final channel = _connect(url);
+      _channel = channel;
+      // Failed handshakes can also fail the stream before ready completes.
+      // Listen now so both error paths belong to the same connection attempt.
+      _sub = channel.stream.listen(
+        (data) {
+          if (_isCurrent(generation)) _onData(data, generation);
+        },
+        onDone: () => _onDisconnect(generation),
+        onError: (Object _) => _onDisconnect(generation),
+        cancelOnError: true,
+      );
+      // Keep welcome handlers from responding while send() still considers
+      // the connection unavailable. A paused listener still owns stream errors.
+      _sub!.pause();
+      await _setup(channel.ready);
     } catch (_) {
-      _scheduleRetry();
+      _onDisconnect(generation);
       return;
     }
-    if (_closed) return;
-    final channel = _connect(url);
-    _channel = channel;
-    try {
-      await channel.ready;
-    } catch (_) {
-      _scheduleRetry();
-      return;
-    }
-    if (_closed) return;
-    _attempt = 0;
-    clock.reset();
+    if (!_isCurrent(generation)) return;
     _setStatus(ConnectionStatus.connected);
-    _sub = channel.stream.listen(
-      _onData,
-      onDone: _onDisconnect,
-      onError: (_) => _onDisconnect(),
-      cancelOnError: true,
-    );
+    // A responsive socket alone is insufficient to resume the room.
+    _welcomeTimer = Timer(_setupTimeout, () => _onDisconnect(generation));
+    _sub?.resume();
     // A quick burst of pings gives a good clock estimate within a second.
     for (var i = 0; i < 5; i++) {
-      Future.delayed(
-        Duration(milliseconds: 150 * i),
-        () => send(Outgoing.ping(_now())),
+      _burstTimers.add(
+        Timer(Duration(milliseconds: 150 * i), () {
+          if (_isCurrent(generation)) send(Outgoing.ping(_now()));
+        }),
       );
     }
-    _pingTimer?.cancel();
-    _pingTimer = Timer.periodic(
-      pingInterval,
-      (_) => send(Outgoing.ping(_now())),
-    );
+    _pingTimer = Timer.periodic(pingInterval, (_) {
+      if (_isCurrent(generation)) send(Outgoing.ping(_now()));
+    });
+    _awaitPong(generation);
+  }
+
+  void _awaitPong(int generation) {
+    _pongTimer?.cancel();
+    _pongTimer = Timer(pingInterval * 3, () => _onDisconnect(generation));
   }
 
   /// Test hook: drop the socket as a flaky network would. The client
   /// reconnects as usual.
   Future<void> debugDropConnection() async => _channel?.sink.close();
 
-  void _onData(dynamic data) {
+  void _onData(dynamic data, int generation) {
     if (data is! String) return;
-    final Object? decoded;
+    final ServerMessage? msg;
     try {
-      decoded = jsonDecode(data);
+      final decoded = jsonDecode(data);
+      if (decoded is! Map<String, dynamic>) return;
+      msg = ServerMessage.fromJson(decoded);
     } catch (_) {
+      // A valid JSON document can still violate the wire protocol's types.
       return;
     }
-    if (decoded is! Map<String, dynamic>) return;
-    final msg = ServerMessage.fromJson(decoded);
     if (msg == null) return;
+    if (msg is Welcome) {
+      _welcomeTimer?.cancel();
+      _attempt = 0;
+    }
     if (msg is ServerError && msg.code == ErrorCodes.roomFull) _roomFull = true;
     if (msg is Pong) {
+      _awaitPong(generation);
       clock.addSample(
         sentMs: msg.clientSent,
         serverMs: msg.serverTime,
@@ -163,12 +250,20 @@ class PartyClient {
       );
     }
     if (!_messages.isClosed) _messages.add(msg);
+    if (_roomFull) _onDisconnect(generation);
   }
 
-  void _onDisconnect() {
-    _pingTimer?.cancel();
-    if (_closed) return;
+  void _onDisconnect(int generation) {
+    if (!_isCurrent(generation)) return;
     if (_channel?.closeCode == roomFullCloseCode) _roomFull = true;
+    _generation++;
+    _stopTimers();
+    clock.reset();
+    final channel = _channel;
+    final sub = _sub;
+    _channel = null;
+    _sub = null;
+    unawaited(_release(channel, sub));
     if (_roomFull) {
       // Retrying can't help until someone leaves; let the user decide.
       _setStatus(ConnectionStatus.closed);
@@ -178,12 +273,15 @@ class PartyClient {
   }
 
   void _scheduleRetry() {
-    if (_closed) return;
+    if (_closed || _retryTimer != null) return;
     _setStatus(ConnectionStatus.reconnecting);
     _attempt++;
     // 0.5s, 1s, 2s, 4s, capped at 8s, with jitter so a room doesn't stampede back.
-    final base = min(8000, 500 * pow(2, _attempt - 1).toInt());
+    final base = 500 * (1 << min(4, _attempt - 1));
     final jitter = Random().nextInt(base ~/ 2 + 1);
-    _retryTimer = Timer(Duration(milliseconds: base ~/ 2 + jitter), _open);
+    _retryTimer = Timer(
+      Duration(milliseconds: base ~/ 2 + jitter),
+      () => unawaited(_open()),
+    );
   }
 }

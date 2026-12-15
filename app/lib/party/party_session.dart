@@ -18,6 +18,7 @@ class PartySession extends ChangeNotifier {
     _subs.add(
       client.status.listen((s) {
         status = s;
+        if (s != ConnectionStatus.connected) _welcomed = false;
         if (client.roomFull) roomFull = true;
         notifyListeners();
       }),
@@ -30,6 +31,17 @@ class PartySession extends ChangeNotifier {
   final _subs = <StreamSubscription<dynamic>>[];
 
   ConnectionStatus status = ConnectionStatus.connecting;
+  bool _welcomed = false;
+
+  /// Keep the last room visible while reconnecting, but wait for a new
+  /// membership snapshot before accepting input. A write can fail before
+  /// the client's asynchronous status notification reaches this session.
+  bool get ready =>
+      status == ConnectionStatus.connected &&
+      client.currentStatus == ConnectionStatus.connected &&
+      _welcomed &&
+      !roomFull;
+
   Member? me;
   String? hostId;
   List<Member> members = const [];
@@ -81,6 +93,7 @@ class PartySession extends ChangeNotifier {
   void _onMessage(ServerMessage m) {
     switch (m) {
       case Welcome():
+        _welcomed = true;
         me = m.you;
         hostId = m.host;
         members = m.members;
@@ -156,7 +169,9 @@ class PartySession extends ChangeNotifier {
   void sendChat(String text) {
     if (!chatOn) return;
     final t = text.trim();
-    if (t.isNotEmpty) client.send(Outgoing.chat(t));
+    if (ready && t.isNotEmpty && t.length <= maxChatLength) {
+      client.send(Outgoing.chat(t));
+    }
   }
 
   @override
