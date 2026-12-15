@@ -323,6 +323,7 @@ void main() {
         expect(push.registeredToken, 'fcm-token-2');
         await push.unregister();
         expect(calls.where((c) => c.method == 'DELETE').map((c) => c.path), [
+          '/api/devices/fcm-token-1',
           '/api/devices/fcm-token-2',
         ]);
       },

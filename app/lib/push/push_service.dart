@@ -235,6 +235,11 @@ class PushService {
         }
       }
     } catch (e) {
+      // A lost response or server failure can follow a successful write.
+      // Keep that token for sign-out cleanup without claiming it registered.
+      if (e is! ApiException || e.status >= 500) {
+        _registeredTokens.add(token);
+      }
       debugPrint('push: registration failed (${e.runtimeType})');
     }
   });
