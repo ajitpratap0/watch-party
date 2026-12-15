@@ -21,6 +21,8 @@ class _Client extends PartyClient {
   @override
   Stream<ServerMessage> get messages => incoming.stream;
   @override
+  ConnectionStatus currentStatus = ConnectionStatus.closed;
+  @override
   void start() {}
   @override
   void send(Map<String, Object?> msg) => sent.add(msg);
@@ -37,6 +39,7 @@ class _Client extends PartyClient {
     String? host = 'host',
   }) {
     const guest = {'id': 'guest', 'name': 'Guest'};
+    currentStatus = ConnectionStatus.connected;
     incoming.add(
       ServerMessage.fromJson({
         't': 'welcome',
@@ -201,6 +204,16 @@ void main() {
       await tester.tap(find.byTooltip('Share title'));
       expect(client.sent, isEmpty);
       await tester.enterText(find.byType(TextField), '  Our movie  ');
+      // The socket can fail before the session receives the status update.
+      client.currentStatus = ConnectionStatus.reconnecting;
+      await tester.tap(find.byTooltip('Share title'));
+      expect(client.sent, isEmpty);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '  Our movie  ',
+      );
+      client.welcome(appId: 'netflix', host: 'guest', chatOn: false);
+      await tester.pump();
       await tester.tap(find.byTooltip('Share title'));
       final load = client.sent.single;
       expect(load['mediaId'], startsWith('nf:'));
