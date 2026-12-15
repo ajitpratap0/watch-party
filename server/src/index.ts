@@ -119,21 +119,37 @@ app.post("/api/parties", async (c) => {
   const user = c.get("user");
   const body = parseRoomCreate(await c.req.text(), `${user.name}'s party`);
   if (!body) return c.json({ error: "bad_request" }, 400);
+  const key = c.req.header("Idempotency-Key") ?? null;
+  if (key !== null && !/^[a-zA-Z0-9_-]{16,64}$/.test(key)) return c.json({ error: "bad_request" }, 400);
   const { title, ...options } = body;
-  const id = partyCode();
+  const originalOptions = key === null ? null : JSON.stringify([options.appId, options.chatOn, options.voiceOn]);
+  let id = partyCode();
   const now = Date.now();
-  // Count and insert in one statement, so parallel requests can't slip past the limit.
+  // Enforce the quota and claim the key in one statement, even for parallel retries.
   const inserted = await c.env.DB.prepare(
-    `INSERT INTO party (id, host_user_id, title, created_at)
-     SELECT ?1, ?2, ?3, ?4
-     WHERE (SELECT COUNT(*) FROM party WHERE host_user_id = ?2 AND created_at > ?5) < ?6`,
+    `INSERT INTO party (id, host_user_id, title, created_at, creation_key, creation_options)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6
+     WHERE (SELECT COUNT(*) FROM party WHERE host_user_id = ?2 AND created_at > ?7) < ?8
+     ON CONFLICT(host_user_id, creation_key) DO NOTHING`,
   )
-    .bind(id, user.id, title, now, now - 3_600_000, MAX_PARTIES_PER_HOUR)
+    .bind(id, user.id, title, now, key, originalOptions, now - 3_600_000, MAX_PARTIES_PER_HOUR)
     .run();
-  if (inserted.meta.changes === 0) return c.json({ error: "rate_limited" }, 429);
+  const created = inserted.meta.changes > 0;
+  if (!created) {
+    // A retry still works when the first request took the last available slot.
+    const prior = key === null ? null : await c.env.DB.prepare(
+      "SELECT id, title, creation_options FROM party WHERE host_user_id = ? AND creation_key = ?",
+    ).bind(user.id, key).first<{ id: string; title: string; creation_options: string }>();
+    if (!prior) return c.json({ error: "rate_limited" }, 429);
+    if (prior.title !== title || prior.creation_options !== originalOptions) {
+      return c.json({ error: "idempotency_conflict" }, 409);
+    }
+    id = prior.id;
+  }
   const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
+  // Also finish a previous attempt interrupted between D1 and the room RPC.
   await room.init({ hostUserId: user.id, title, ...options });
-  if (c.env.NOTIFY_FRIENDS_ON_START === "true") {
+  if (created && c.env.NOTIFY_FRIENDS_ON_START === "true") {
     c.executionCtx.waitUntil(notifyFriendsOfStart(c.env, user, { id, title, url: inviteUrl(c.req.url, id) }));
   }
   return c.json({ id, title, hostUserId: user.id, ...options }, 201);

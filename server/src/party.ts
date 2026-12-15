@@ -113,6 +113,8 @@ export class PartyRoom extends Server<Env> {
 
   /** Called by the Worker (RPC) right after the party row is created in D1. */
   async init(meta: RoomMeta) {
+    // A retried create must never re-reserve the creator's seat or reset control.
+    if (this.meta) return;
     this.meta = { ...meta, creatorPending: Boolean(meta.appId && meta.appId !== "youtube") };
     await this.ctx.storage.put("meta", this.meta);
   }

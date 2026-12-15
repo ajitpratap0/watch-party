@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:math';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
@@ -46,6 +49,8 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   PartyInfo? _party;
   bool _busy = false;
   String? _error;
+  (String, String, bool, bool)? _creationSettings;
+  String? _creationKey;
 
   bool get _settingsLocked => _busy || _party != null;
 
@@ -82,8 +87,19 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       _error = null;
     });
     try {
+      // Retain an intent across an uncertain response. An edited room is a
+      // separate intent, even if an earlier request reached the Worker.
+      final settings = (_title, _app.id, _chat, _voice);
+      if (_creationSettings != settings) {
+        final random = Random.secure();
+        _creationKey = base64Url.encode(
+          List<int>.generate(24, (_) => random.nextInt(256)),
+        );
+        _creationSettings = settings;
+      }
       final p = await widget.api.createParty(
         title: _title,
+        idempotencyKey: _creationKey,
         appId: _app.id,
         chatOn: _chat,
         voiceOn: _voice,
@@ -103,7 +119,8 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       if (mounted) {
         setState(() {
           _error = e is ApiTimeoutException
-              ? 'Couldn’t confirm room creation. Trying again may create another room.'
+              ? 'Couldn’t confirm the room. Retry here with the same settings. '
+                    'Older servers may create another room.'
               : 'Couldn’t open a room. Try again.';
         });
       }
