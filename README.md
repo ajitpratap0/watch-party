@@ -62,6 +62,22 @@ including a new host after a handover. Older rooms default to enabled chat
 and voice, and to YouTube when no media is loaded. If an older server omits
 the service and there's no media yet, the preview shows a waiting message.
 
+### Retrying room creation
+
+If the connection drops while creating a room, retry from the same screen
+with the same name, service, chat and voice settings. The app sends the same
+random `Idempotency-Key` on that manual retry. Changing the submitted settings
+or opening a new creation screen starts a separate request. The app never
+resends a timed-out creation automatically.
+
+Apply `0007_party_creation_key.sql` before deploying the updated Worker.
+Older Workers can create another room on retry. The updated endpoint accepts
+an optional key of 16–64 letters, digits, underscores or hyphens. For the
+same signed-in user and key, it returns the original room with HTTP 201,
+even if the first request filled the hourly quota. Reusing a key for
+different room settings returns HTTP 409. Requests without a key continue
+to create independent rooms.
+
 ## Run locally
 
 Sign-in is Firebase Auth (Google, and guest via anonymous auth). Locally,
@@ -167,6 +183,12 @@ invite link. The Worker sends through FCM HTTP v1 with its own OAuth token
 When the secret is absent or invalid, the Worker skips pushes and logs the
 configuration problem. Party rooms, friend lists and shareable invite links do
 not require FCM.
+
+An accepted invitation means the Worker received the request. Delivery
+still depends on the push service and the recipient's device. On sign-out
+the app tries to remove even registrations whose responses were lost.
+Cleanup can miss a registration if the write finishes after removal or if
+the phone is offline during sign-out.
 
 1. Firebase console → Project settings → Service accounts → Generate new
    private key (a JSON file). Check Cloud Messaging shows "Firebase Cloud
