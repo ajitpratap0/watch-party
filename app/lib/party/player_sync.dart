@@ -5,6 +5,8 @@ import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import '../apps/companion.dart';
 import '../sync/drift.dart';
 import '../sync/drift_stats.dart';
+import '../sync/party_client.dart';
+import '../sync/protocol.dart' show PlaybackState;
 import 'party_session.dart';
 
 /// Keeps a [YoutubePlayerController] in step with a [PartySession].
@@ -13,7 +15,14 @@ import 'party_session.dart';
 /// YouTube controls are detected and sent to the room. Changes we make to
 /// the player ourselves are briefly "suppressed" so they don't echo back.
 class PlayerSync {
-  PlayerSync(this.session, this.player, {this.policy = const DriftPolicy()}) {
+  PlayerSync(
+    this.session,
+    this.player, {
+    this.policy = const DriftPolicy(),
+    this.now = DateTime.now,
+  }) {
+    _trackRun();
+    session.addListener(_trackRun);
     _subs.add(session.stateChanges.listen((_) => _correct()));
     _subs.add(player.stream.listen(_onPlayerValue));
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
@@ -22,9 +31,20 @@ class PlayerSync {
   final PartySession session;
   final YoutubePlayerController player;
   final DriftPolicy policy;
+  final DateTime Function() now;
 
   /// How far this player has been from the room, for the drift test.
   final stats = DriftStats();
+  (String?, bool)? _run;
+
+  // The guest drift target applies to one video. Preserve samples on
+  // reconnect, but never mix host readings with a guest's measurements.
+  void _trackRun() {
+    final run = (session.state.mediaId, session.isHost);
+    if (_run == run) return;
+    _run = run;
+    stats.clear();
+  }
 
   /// Host seeks larger than this (s) are treated as intentional.
   static const hostSeekThreshold = 1.0;
@@ -41,9 +61,9 @@ class PlayerSync {
   /// the next tick runs it, for the host too, before anything else.
   bool _needsCorrect = true;
 
-  bool get _suppressed => DateTime.now().isBefore(_suppressUntil);
+  bool get _suppressed => now().isBefore(_suppressUntil);
   void _suppress([Duration d = const Duration(milliseconds: 1500)]) =>
-      _suppressUntil = DateTime.now().add(d);
+      _suppressUntil = now().add(d);
 
   double get _roomPosition =>
       session.state.expectedPosition(session.serverNow());
@@ -53,6 +73,13 @@ class PlayerSync {
 
   bool get _localPlaying => player.value.playerState == PlayerState.playing;
   bool get _localBuffering => player.value.playerState == PlayerState.buffering;
+
+  // A welcome replaces the playback state, even on a same-role reconnect.
+  // Discard a read that crossed a reset, a playback change or a disconnect.
+  (int, PlaybackState)? get _sampleContext =>
+      session.status == ConnectionStatus.connected && session.clockReady
+      ? (stats.generation, session.state)
+      : null;
 
   /// Host pressed play/pause on the YouTube controls.
   void _onPlayerValue(YoutubePlayerValue v) async {
@@ -81,10 +108,14 @@ class PlayerSync {
         !_suppressed &&
         !_localBuffering &&
         _localMediaId == session.state.mediaId) {
+      final reading = _sampleContext;
       final local = await player.currentTime;
+      if (!session.isHost) return;
       final room = _roomPosition;
       // A bigger gap is the host scrubbing, not drift; it's reported below.
-      if ((local - room).abs() <= hostSeekThreshold) {
+      if (reading != null &&
+          reading == _sampleContext &&
+          (local - room).abs() <= hostSeekThreshold) {
         _record(local, room, corrected: false);
       }
       // Host scrubbed the timeline: tell the room.
@@ -92,8 +123,8 @@ class PlayerSync {
         session.seek(local);
         return;
       }
-      if (DateTime.now().difference(_lastHeartbeat) > heartbeatEvery) {
-        _lastHeartbeat = DateTime.now();
+      if (now().difference(_lastHeartbeat) > heartbeatEvery) {
+        _lastHeartbeat = now();
         session.heartbeat(local, _localPlaying);
       }
       return;
@@ -123,6 +154,7 @@ class PlayerSync {
     _busy = true;
     try {
       final s = session.state;
+      final reading = sample ? _sampleContext : null;
       // Read the player first, then the room, so both describe one moment.
       final local = await player.currentTime;
       final room = _roomPosition;
@@ -136,7 +168,7 @@ class PlayerSync {
         localBuffering: _localBuffering,
       );
       // Right after our own seek or load the player is still settling.
-      if (sample && !_suppressed) {
+      if (reading != null && reading == _sampleContext && !_suppressed) {
         _record(local, room, corrected: c is! NoCorrection);
       }
       switch (c) {
@@ -180,7 +212,7 @@ class PlayerSync {
     }
     stats.add(
       DriftSample(
-        at: DateTime.now().millisecondsSinceEpoch,
+        at: now().millisecondsSinceEpoch,
         drift: local - room,
         corrected: corrected,
         rttMs: session.client.clock.bestRttMs,
@@ -190,6 +222,7 @@ class PlayerSync {
 
   void dispose() {
     _tick.cancel();
+    session.removeListener(_trackRun);
     for (final s in _subs) {
       s.cancel();
     }

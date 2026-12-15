@@ -379,10 +379,57 @@ void main() {
       expect(post.body, {
         'userIds': ['u2', 'u3'],
       });
-      expect(find.text('Invites sent to 2 friends'), findsOneWidget);
-      expect(find.text('Invited'), findsNWidgets(2));
+      expect(
+        find.text('Invites requested for 2 friends. Delivery isn’t confirmed.'),
+        findsOneWidget,
+      );
+      expect(find.text('Invite requested'), findsNWidgets(2));
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('one accepted invite does not claim notification delivery', (
+      tester,
+    ) async {
+      await mount(tester);
+      await tester.tap(find.text('Priya'));
+      await tester.pump();
+      await tester.tap(find.text('Send invite to 1 friend'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Invite requested. Delivery isn’t confirmed.'),
+        findsOneWidget,
+      );
+      expect(find.text('Invite requested'), findsOneWidget);
+    });
+
+    testWidgets(
+      'a timed-out invite keeps selection without retrying or claiming delivery',
+      (tester) async {
+        final calls = await mount(
+          tester,
+          onInvite: () => throw ApiTimeoutException(),
+        );
+        await tester.tap(find.text('Priya'));
+        await tester.pump();
+        await tester.tap(find.text('Send invite to 1 friend'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            'Couldn’t confirm the invite. Check with your friend or share the room link.',
+          ),
+          findsOneWidget,
+        );
+        final selected = tester.widget<CheckboxListTile>(
+          find.byKey(const ValueKey('invite-u2')),
+        );
+        expect(selected.value, isTrue);
+        expect(selected.onChanged, isNotNull);
+        expect(find.text('Invite requested'), findsNothing);
+        expect(calls.where((call) => call.method == 'POST'), hasLength(1));
+        await tester.pump(const Duration(seconds: 10));
+        expect(calls.where((call) => call.method == 'POST'), hasLength(1));
+      },
+    );
 
     testWidgets('shows why an invite failed', (tester) async {
       await mount(tester, onInvite: () => json({'error': 'rate_limited'}, 429));

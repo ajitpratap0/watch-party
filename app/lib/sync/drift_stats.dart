@@ -25,10 +25,15 @@ class DriftSample {
 class DriftStats {
   DriftStats({this.capacity = 600});
 
-  /// Samples kept (600 is 10 minutes at one a second).
+  /// Samples kept. Pauses and buffering can make 600 samples span more than
+  /// ten minutes because only steady playback contributes measurements.
   final int capacity;
   final _samples = <DriftSample>[];
   int _corrections = 0;
+  int _generation = 0;
+
+  /// Position reads started before a reset must stay out of the next run.
+  int get generation => _generation;
 
   List<DriftSample> get samples => List.unmodifiable(_samples);
   int get corrections => _corrections;
@@ -43,14 +48,20 @@ class DriftStats {
   }
 
   void clear() {
+    _generation++;
     _samples.clear();
     _corrections = 0;
   }
 
   /// The [p]th percentile (0 to 1) of absolute drift, in seconds.
   double? percentile(double p) {
-    if (_samples.isEmpty) return null;
     final sorted = _samples.map((s) => s.drift.abs()).toList()..sort();
+    return percentileOfSorted(sorted, p);
+  }
+
+  /// Shared percentile convention for an ascending list of absolute drift.
+  static double? percentileOfSorted(List<double> sorted, double p) {
+    if (sorted.isEmpty) return null;
     final i = ((sorted.length - 1) * p.clamp(0, 1)).round();
     return sorted[i];
   }
@@ -63,9 +74,12 @@ class DriftStats {
   }
 
   /// CSV for pasting into a sheet: one row per sample.
-  String toCsv() {
+  String toCsv() => samplesToCsv(_samples);
+
+  /// Encode live samples or a captured snapshot with the same CSV schema.
+  static String samplesToCsv(Iterable<DriftSample> samples) {
     final rows = ['at_ms,drift_s,corrected,rtt_ms'];
-    for (final s in _samples) {
+    for (final s in samples) {
       rows.add(
         '${s.at},${s.drift.toStringAsFixed(3)},'
         '${s.corrected ? 1 : 0},${s.rttMs ?? ''}',

@@ -69,6 +69,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
 
   /// The room is created on first need (Invite or Launch), once.
   Future<PartyInfo?> _ensureParty() async {
+    if (_busy) return null;
     if (_party != null) return _party;
     setState(() {
       _busy = true;
@@ -80,7 +81,11 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       return p;
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Couldn’t open a room. Try again.');
+        setState(() {
+          _error = e is ApiTimeoutException
+              ? 'Couldn’t confirm room creation. Trying again may create another room.'
+              : 'Couldn’t open a room. Try again.';
+        });
       }
       return null;
     } finally {
@@ -282,27 +287,32 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                       color: s.onSurfaceVariant,
                     ),
                   ),
-                  if (_error != null) HelperText(_error!, color: s.error),
                   const SizedBox(height: SyncRoom.gutterXl),
                 ],
               ),
             ),
             GlassDock(
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  GlassPillButton(
-                    label: 'Invite',
-                    icon: Icons.share,
-                    onPressed: _busy ? null : _invite,
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: PrimaryPill(
-                      label: 'Launch watch room',
-                      icon: Icons.play_arrow,
-                      busy: _busy,
-                      onPressed: _launch,
-                    ),
+                  if (_error != null) HelperText(_error!, color: s.error),
+                  Row(
+                    children: [
+                      GlassPillButton(
+                        label: 'Invite',
+                        icon: Icons.share,
+                        onPressed: _busy ? null : _invite,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: PrimaryPill(
+                          label: 'Launch watch room',
+                          icon: Icons.play_arrow,
+                          busy: _busy,
+                          onPressed: _busy ? null : _launch,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

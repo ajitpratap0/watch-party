@@ -1,9 +1,12 @@
 # Watch Party
 
-Watch YouTube together, in sync, each on your own phone, with chat (voice next).
+Watch YouTube together on your phones with synced playback, chat, reactions
+and optional voice. Companion mode provides a shared countdown for titles
+each person plays in their own streaming app.
 
-Flutter app on top of an all-Cloudflare backend. Architecture and roadmap:
-[plan doc](https://claude.ai/artifact/AXadDXuqghyPMQy1xKFjV3).
+The Flutter app connects to a Cloudflare Worker. See the
+[release roadmap](docs/roadmap.md), [phone test](docs/phone-test.md) and
+[original plan](https://claude.ai/artifact/AXadDXuqghyPMQy1xKFjV3).
 
 ```
 app/      Flutter app (Android + iOS)
@@ -146,13 +149,16 @@ India and one abroad.
 1. Install a build on two or more phones and join the same room.
 2. The host pastes a YouTube link and plays it for at least 10 minutes. Try
    a seek, a pause and a mobile-data/Wi-Fi switch along the way.
-3. On each guest phone, open **Sync stats** (chart icon in the room header).
-   It shows the drift now, the median, 95th percentile and worst, the share
-   of samples within 0.25 s, corrections, clock offset and best ping.
-4. Tap **Copy report** and paste it somewhere: a header plus one CSV row per
-   second (`at_ms,drift_s,corrected,rtt_ms`, last 10 minutes kept).
+3. On each guest phone, open **Sync stats** from the room header. Review
+   absolute drift, the share below 0.25 s, corrections, sample span, gaps,
+   clock offset, best ping and voice connection timing.
+4. Tap **Copy report** before changing the title or passing the remote.
+   The app keeps up to 600 steady-playback samples. The report includes
+   the summary and CSV rows (`at_ms,drift_s,corrected,rtt_ms`).
 
-Pass: 95th percentile under 0.25 s on every guest phone.
+Each guest's 95th percentile of absolute drift must be below 0.25 s.
+Use the [phone checklist](docs/phone-test.md) to assess sampling gaps,
+network recovery and echo alongside that number.
 
 ### Google sign-in on Android (one-time, in the Firebase console)
 
@@ -175,7 +181,7 @@ web client id in `auth_service.dart` already point at `watch-party-f3678`.
 - [x] Flutter: YouTube player kept in sync, clock sync, reconnects, chat
 - [ ] Real-device drift test (India + abroad), gate: drift under 0.25 s
 - [ ] Voice echo test on Android + iPhone
-- [ ] Cloudflare Realtime voice prototype (port of Cloudflare's video-room example)
+- [x] Cloudflare Realtime voice prototype with mic controls and peer audio
 - [x] Firebase project `watch-party-f3678`: Anonymous + Google sign-in on, Android/iOS apps registered, `firebase_options.dart` filled
 - [ ] Add the debug/release SHA-1 fingerprints to the Android app in the Firebase console (needed for Google sign-in on Android)
 - [ ] Apple sign-in (needs an Apple developer account)

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -22,6 +23,14 @@ class ApiException implements Exception {
   String toString() => 'ApiException($status): $body';
 }
 
+/// No response arrived before the request deadline. A mutation may already
+/// have reached the server, so callers must not retry it automatically.
+class ApiTimeoutException implements Exception {
+  @override
+  String toString() =>
+      'The request timed out. Check your connection and try again.';
+}
+
 class PartyInfo {
   PartyInfo({required this.id, required this.title, required this.hostUserId});
   final String id;
@@ -36,13 +45,22 @@ class PartyInfo {
 
 /// Talks to the Worker. Every call carries a fresh Firebase ID token.
 class ApiClient {
-  ApiClient({required this.token, http.Client? httpClient, Uri? base})
-    : _http = httpClient ?? http.Client(),
-      base = base ?? Uri.parse(apiBase);
+  ApiClient({
+    required this.token,
+    http.Client? httpClient,
+    Uri? base,
+    this.requestTimeout = const Duration(seconds: 8),
+  }) : assert(requestTimeout > Duration.zero),
+       _http = httpClient ?? http.Client(),
+       base = base ?? Uri.parse(apiBase);
 
   final Uri base;
   final TokenProvider token;
   final http.Client _http;
+
+  /// One budget for token lookup, response headers and the full body. The
+  /// default also fits within the party socket's ten-second setup deadline.
+  final Duration requestTimeout;
 
   /// Tell the server our display name (guests) and make sure our user row exists.
   Future<void> setName(String name) async {
@@ -178,11 +196,33 @@ class ApiClient {
     String path, [
     Map<String, Object?>? body,
   ]) async {
-    final t = await token();
-    final req = http.Request(method, base.resolve(path))
-      ..headers['content-type'] = 'application/json'
-      ..headers.addAll({if (t != null) 'authorization': 'Bearer $t'});
-    if (body != null) req.body = jsonEncode(body);
-    return http.Response.fromStream(await _http.send(req));
+    final abort = Completer<void>();
+    var expired = false;
+
+    Future<http.Response> perform() async {
+      final t = await token();
+      // Future.timeout cannot cancel token lookup. Never let its late result
+      // start a mutation after the caller has already received a timeout.
+      if (expired) throw ApiTimeoutException();
+      final req =
+          http.AbortableRequest(
+              method,
+              base.resolve(path),
+              abortTrigger: abort.future,
+            )
+            ..headers['content-type'] = 'application/json'
+            ..headers.addAll({if (t != null) 'authorization': 'Bearer $t'});
+      if (body != null) req.body = jsonEncode(body);
+      return http.Response.fromStream(await _http.send(req));
+    }
+
+    return perform().timeout(
+      requestTimeout,
+      onTimeout: () {
+        expired = true;
+        abort.complete();
+        throw ApiTimeoutException();
+      },
+    );
   }
 }

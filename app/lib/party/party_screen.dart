@@ -11,8 +11,10 @@ import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
 import '../prefs/app_prefs.dart';
 import '../push/push_service.dart';
+import '../sync/drift_stats.dart';
 import '../sync/party_client.dart';
 import '../sync/protocol.dart';
+import '../sync/sync_report.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import '../voice/voice_service.dart';
@@ -228,11 +230,13 @@ class _PartyScreenState extends State<PartyScreen> {
 
   void _showStats() => showModalBottomSheet<void>(
     context: context,
-    builder: (_) => _StatsSheet(
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => SyncStatsSheet(
       session: session,
-      sync: sync,
+      stats: sync.stats,
       voice: voice,
-      code: widget.code,
+      localPlaying: () => player.value.playerState == PlayerState.playing,
     ),
   );
 
@@ -1139,23 +1143,24 @@ class _RemoteSheet extends StatelessWidget {
 }
 
 /// Live sync numbers for the real-device drift test, with a CSV export.
-class _StatsSheet extends StatefulWidget {
-  const _StatsSheet({
+class SyncStatsSheet extends StatefulWidget {
+  const SyncStatsSheet({
+    super.key,
     required this.session,
-    required this.sync,
+    required this.stats,
     required this.voice,
-    required this.code,
+    required this.localPlaying,
   });
   final PartySession session;
-  final PlayerSync sync;
-  final CloudflareVoice voice;
-  final String code;
+  final DriftStats stats;
+  final VoiceService voice;
+  final bool Function() localPlaying;
 
   @override
-  State<_StatsSheet> createState() => _StatsSheetState();
+  State<SyncStatsSheet> createState() => _StatsSheetState();
 }
 
-class _StatsSheetState extends State<_StatsSheet> {
+class _StatsSheetState extends State<SyncStatsSheet> {
   late final Timer _tick;
 
   @override
@@ -1170,104 +1175,201 @@ class _StatsSheetState extends State<_StatsSheet> {
     super.dispose();
   }
 
-  String _s(double? v) => v == null ? '–' : '${v.toStringAsFixed(3)} s';
+  bool _copying = false;
+  String? _notice;
 
-  String get _voiceLine {
-    final v = widget.voice;
-    final joinMs = v.lastJoinMs;
-    final peers = widget.session.voicePeers;
-    final unmuted = peers.where((p) => !p.muted).length;
-    return '${v.status.value.name}'
-        '${joinMs == null ? '' : ', joined in $joinMs ms'}'
-        ' · ${peers.length} on mic, $unmuted unmuted';
+  String _seconds(double? v) => v == null ? '–' : '${v.toStringAsFixed(3)} s';
+  String _ms(int? v) => v == null ? '–' : '$v ms';
+
+  SyncReport _snapshot() {
+    final session = widget.session;
+    final clock = session.client.clock;
+    final connected = session.status == ConnectionStatus.connected;
+    final timed = connected && clock.hasEstimate;
+    final voice = widget.voice;
+    final peers = session.voicePeers;
+    final unmuted = peers.where((peer) => !peer.muted).length;
+    final joinMs = voice.lastJoinMs;
+    final voiceState = voice.status.value;
+    final voiceLine = [
+      if (voiceState == VoiceStatus.live && joinMs == null)
+        'transport pending'
+      else
+        voiceState.name,
+      if (joinMs != null) 'last connection in $joinMs ms',
+      if (connected && session.me != null)
+        '${peers.length} on mic, $unmuted unmuted',
+    ].join(' · ');
+    return SyncReport.capture(
+      stats: widget.stats,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+      playing:
+          timed &&
+          session.state.mediaId != null &&
+          !isCompanionId(session.state.mediaId) &&
+          session.state.playing &&
+          widget.localPlaying(),
+      role: session.me == null
+          ? 'unknown'
+          : session.isHost
+          ? 'host'
+          : 'guest',
+      connection: session.status.name,
+      voice: voiceLine,
+      clockOffsetMs: timed ? clock.offsetMs : null,
+      bestRttMs: timed ? clock.bestRttMs : null,
+    );
   }
 
-  void _copy() {
-    final stats = widget.sync.stats;
-    final clock = widget.session.client.clock;
-    final report = [
-      '# room ${widget.code}',
-      '# offset_ms ${clock.offsetMs}, best_rtt_ms ${clock.bestRttMs ?? ''}',
-      '# samples ${stats.samples.length}, corrections ${stats.corrections}',
-      '# voice $_voiceLine',
-      stats.toCsv(),
-    ].join('\n');
-    Clipboard.setData(ClipboardData(text: report));
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Sync report copied')));
+  Future<void> _copy() async {
+    if (_copying) return;
+    final report = _snapshot().toText();
+    setState(() {
+      _copying = true;
+      _notice = null;
+    });
+    String notice;
+    try {
+      await Clipboard.setData(ClipboardData(text: report));
+      notice = 'Report copied';
+    } catch (_) {
+      notice = 'Couldn’t copy. Try again.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _copying = false;
+      _notice = notice;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final stats = widget.sync.stats;
-    final clock = widget.session.client.clock;
-    final within = stats.withinGate();
+    final report = _snapshot();
+    final share = report.underGate;
     final rows = <(String, String)>[
-      ('Now', _s(stats.latest?.drift)),
-      ('Median', _s(stats.percentile(0.5))),
-      ('95th percentile', _s(stats.percentile(0.95))),
-      ('Worst', _s(stats.percentile(1))),
+      ('Now', _seconds(report.currentDrift)),
+      ('Median', _seconds(report.median)),
       (
-        'Within 0.25 s',
-        within == null ? '–' : '${(within * 100).toStringAsFixed(0)}%',
+        '95th percentile',
+        report.p95UnderTarget == true &&
+                _seconds(report.p95) == _seconds(SyncReport.targetSeconds)
+            ? '<${_seconds(SyncReport.targetSeconds)}'
+            : _seconds(report.p95),
       ),
-      ('Corrections', '${stats.corrections}'),
-      ('Samples', '${stats.samples.length}'),
-      ('Clock offset', '${clock.offsetMs} ms'),
-      ('Best ping', clock.bestRttMs == null ? '–' : '${clock.bestRttMs} ms'),
-      ('Voice', _voiceLine),
+      ('Worst', _seconds(report.worst)),
+      (
+        'Under 0.25 s',
+        share == null
+            ? '–'
+            : '${(share * 100).toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '')}%',
+      ),
+      ('Corrections', '${report.corrections}'),
+      ('Samples', '${report.sampleCount}'),
+      (
+        'Sample span',
+        _seconds(
+          report.sampleSpanMs == null ? null : report.sampleSpanMs! / 1000,
+        ),
+      ),
+      (
+        'Longest gap',
+        _seconds(
+          report.longestGapMs == null ? null : report.longestGapMs! / 1000,
+        ),
+      ),
+      ('Clock offset', _ms(report.clockOffsetMs)),
+      ('Best ping', _ms(report.bestRttMs)),
     ];
     return SafeArea(
+      top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          SyncRoom.gutterXl,
-          0,
-          SyncRoom.gutterXl,
-          SyncRoom.gutterXl,
-        ),
-        child: ListView(
-          shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text('Sync stats', style: theme.textTheme.titleLarge),
             const SizedBox(height: SyncRoom.gutterSm),
             Text(
-              'How far this phone is from the room while both play. '
-              'The goal is under 0.25 s.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
+              '${report.role.toUpperCase()} · ${report.connection}',
+              style: SyncRoom.monoSmall(scheme.primary),
+            ),
+            const SizedBox(height: SyncRoom.gutterMd),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  Text(
+                    report.sampleCount == 0
+                        ? 'Drift readings start when both players are playing the same YouTube video.'
+                        : 'Guest target • 95th percentile below 0.25 s during playback.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: SyncRoom.gutterMd),
+                  for (final (label, value) in rows)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              label,
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                          ),
+                          const SizedBox(width: SyncRoom.gutterSm),
+                          Flexible(
+                            child: Text(
+                              value,
+                              textAlign: TextAlign.end,
+                              style: SyncRoom.monoSmall(scheme.onSurface),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  const Divider(),
+                  Text('Voice', style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 4),
+                  Text(
+                    report.voice,
+                    style: SyncRoom.monoSmall(scheme.onSurfaceVariant),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: SyncRoom.gutterLg),
-            for (final (label, value) in rows)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(label, style: theme.textTheme.bodyMedium),
-                    ),
-                    Text(value, style: SyncRoom.monoSmall(scheme.onSurface)),
-                  ],
+            if (_notice case final notice?)
+              Semantics(
+                liveRegion: true,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: SyncRoom.gutterSm),
+                  child: Text(notice, style: theme.textTheme.bodyMedium),
                 ),
               ),
-            const SizedBox(height: SyncRoom.gutterLg),
-            Row(
+            const SizedBox(height: SyncRoom.gutterMd),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: SyncRoom.gutterSm,
+              runSpacing: SyncRoom.gutterSm,
               children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => setState(stats.clear),
-                    child: const Text('Reset'),
-                  ),
+                OutlinedButton(
+                  onPressed: _copying || report.sampleCount == 0
+                      ? null
+                      : () => setState(() {
+                          widget.stats.clear();
+                          _notice = null;
+                        }),
+                  child: const Text('Reset'),
                 ),
-                const SizedBox(width: SyncRoom.gutterMd),
-                Expanded(
-                  child: FilledButton.icon(
-                    icon: const Icon(Icons.content_copy),
-                    label: const Text('Copy report'),
-                    onPressed: stats.samples.isEmpty ? null : _copy,
-                  ),
+                FilledButton.icon(
+                  icon: const Icon(Icons.content_copy),
+                  label: const Text('Copy report'),
+                  onPressed: _copying ? null : _copy,
                 ),
               ],
             ),
