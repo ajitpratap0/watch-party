@@ -2,8 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 /// A streaming service a room can watch on (Figma "Connected apps").
 ///
-/// Only YouTube plays inside SyncRoom today. The others are linked for
-/// companion mode, where everyone watches in their own app.
+/// Only YouTube plays inside SyncRoom. Other services use companion mode,
+/// where everyone watches in their own app.
 class StreamingApp {
   const StreamingApp({
     required this.id,
@@ -22,7 +22,7 @@ class StreamingApp {
   final Color background;
   final Color foreground;
 
-  /// One line for the "Available to link" list.
+  /// One line for the "More apps to save" list.
   final String blurb;
 
   /// Plays inside SyncRoom (no account to link, rooms work today).

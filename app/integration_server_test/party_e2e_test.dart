@@ -51,6 +51,103 @@ void main() {
   final base = Platform.environment['WP_API'];
   final emulator = Platform.environment['WP_AUTH_EMULATOR'] ?? '127.0.0.1:9099';
 
+  test(
+    'a quiet companion room keeps its settings across a host change',
+    () async {
+      final owner = ApiClient(
+        base: Uri.parse(base!),
+        token: await emulatorGuest(emulator),
+      );
+      final viewer = ApiClient(
+        base: Uri.parse(base),
+        token: await emulatorGuest(emulator),
+      );
+      final party = await owner.createParty(
+        title: 'Movie night',
+        appId: 'netflix',
+        chatOn: false,
+        voiceOn: false,
+      );
+      final preview = (await viewer.getParty(party.id))!;
+      expect(preview.mediaId, isNull);
+      expect(
+        (preview.appId, preview.chatOn, preview.voiceOn),
+        ('netflix', false, false),
+      );
+
+      PartySession connect(ApiClient api) {
+        final session = PartySession(
+          party.id,
+          PartyClient(uri: () => api.partySocketUri(party.id)),
+        );
+        addTearDown(session.dispose);
+        return session;
+      }
+
+      final guest = connect(viewer);
+      await until(() => guest.me != null, what: 'early invitee joined');
+      expect(guest.hostId, isNull);
+      expect(guest.isHost, isFalse);
+      final host = connect(owner);
+      await until(
+        () =>
+            host.isHost &&
+            guest.hostId == host.me?.id &&
+            host.members.length == 2,
+        what: 'creator has the remote',
+      );
+      for (final session in [host, guest]) {
+        expect(
+          (session.appId, session.chatOn, session.voiceOn),
+          ('netflix', false, false),
+        );
+      }
+      host.load('nf:80100171', title: 'Opening movie');
+      await until(() => guest.state.mediaId == 'nf:80100171');
+      host.handOver(guest.me!.id);
+      await until(
+        () => guest.isHost && !host.isHost,
+        what: 'remote transferred',
+      );
+
+      // Bypass the app controls to verify that the server enforces both modes.
+      final rejected = guest.client.messages.firstWhere(
+        (m) => m is ServerError,
+      );
+      guest.client.send(Outgoing.chat('should be blocked'));
+      expect(
+        await rejected.timeout(const Duration(seconds: 3)),
+        isA<ServerError>().having(
+          (e) => e.code,
+          'code',
+          ErrorCodes.chatDisabled,
+        ),
+      );
+      await expectLater(
+        viewer.voice(party.id, 'session'),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.status, 'status', 403)
+              .having(
+                (e) => jsonDecode(e.body)['error'],
+                'error',
+                'voice_disabled',
+              ),
+        ),
+      );
+      guest.load('nf:80100172', title: 'Movie night');
+      await until(() => host.state.mediaId == 'nf:80100172');
+      expect(host.chat, isEmpty);
+      final rejoined = connect(owner);
+      await until(() => rejoined.me != null);
+      expect(
+        (rejoined.appId, rejoined.chatOn, rejoined.voiceOn),
+        ('netflix', false, false),
+      );
+    },
+    skip: base == null ? 'set WP_API to run against a server' : false,
+  );
+
   test('two guests share a party: clock, playback, chat', () async {
     final host = ApiClient(
       base: Uri.parse(base!),
@@ -70,12 +167,16 @@ void main() {
       party.id,
       PartyClient(uri: () => host.partySocketUri(party.id)),
     );
+    // YouTube rooms give the first connection the remote. Await the host's
+    // welcome so ticket lookup timing cannot swap the roles in this test.
+    await until(() => h.isHost, what: 'YouTube host joined first');
     final g = PartySession(
       party.id,
       PartyClient(uri: () => guest.partySocketUri(party.id)),
     );
     await until(
       () => h.isHost && g.members.length == 2 && h.members.length == 2,
+      what: 'both YouTube room members joined',
     );
     expect(g.isHost, isFalse);
 
@@ -83,8 +184,13 @@ void main() {
     await until(() => g.client.clock.hasEstimate);
     expect(g.client.clock.offsetMs.abs(), lessThan(50));
 
+    // A guest opening a link should see what is playing before connecting.
+    h.load('nf:80100172', title: 'Movie night');
+    await until(() => g.state.mediaId == 'nf:80100172');
+    expect((await guest.getParty(party.id))?.mediaId, 'nf:80100172');
     h.load('dQw4w9WgXcQ');
     await until(() => g.state.mediaId == 'dQw4w9WgXcQ');
+    expect((await guest.getParty(party.id))?.mediaId, 'dQw4w9WgXcQ');
     h.play(0);
     await until(() => g.state.playing);
     await Future<void>.delayed(const Duration(milliseconds: 500));

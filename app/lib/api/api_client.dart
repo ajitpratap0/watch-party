@@ -32,15 +32,44 @@ class ApiTimeoutException implements Exception {
 }
 
 class PartyInfo {
-  PartyInfo({required this.id, required this.title, required this.hostUserId});
+  PartyInfo({
+    required this.id,
+    required this.title,
+    required this.hostUserId,
+    this.mediaId,
+    this.appId,
+    this.chatOn = true,
+    this.voiceOn = true,
+  });
   final String id;
   final String title;
   final String hostUserId;
+  final String? mediaId;
+  final String? appId;
+  final bool chatOn;
+  final bool voiceOn;
   factory PartyInfo.fromJson(Map<String, dynamic> j) => PartyInfo(
     id: j['id'] as String,
     title: j['title'] as String,
     hostUserId: j['hostUserId'] as String,
+    appId: switch (j['appId']) {
+      final String id when id.isNotEmpty => id,
+      _ => null,
+    },
+    chatOn: _modeFromJson(j, 'chatOn'),
+    voiceOn: _modeFromJson(j, 'voiceOn'),
+    mediaId: switch (j['live']) {
+      {'state': {'mediaId': final String id}} when id.isNotEmpty => id,
+      _ => null,
+    },
   );
+
+  static bool _modeFromJson(Map<String, dynamic> json, String key) {
+    if (!json.containsKey(key)) return true;
+    final value = json[key];
+    if (value is bool) return value;
+    throw FormatException('Invalid room mode: $key');
+  }
 }
 
 /// Talks to the Worker. Every call carries a fresh Firebase ID token.
@@ -68,8 +97,18 @@ class ApiClient {
     if (res.statusCode != 200) throw ApiException(res.statusCode, res.body);
   }
 
-  Future<PartyInfo> createParty({String? title}) async {
-    final res = await _send('POST', '/api/parties', {'title': ?title});
+  Future<PartyInfo> createParty({
+    String? title,
+    String appId = 'youtube',
+    bool chatOn = true,
+    bool voiceOn = true,
+  }) async {
+    final res = await _send('POST', '/api/parties', {
+      'title': ?title,
+      'appId': appId,
+      'chatOn': chatOn,
+      'voiceOn': voiceOn,
+    });
     if (res.statusCode != 201) throw ApiException(res.statusCode, res.body);
     return PartyInfo.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }

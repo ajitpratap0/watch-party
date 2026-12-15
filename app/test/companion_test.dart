@@ -310,6 +310,22 @@ void main() {
     });
   });
 
+  testWidgets('create offers SonyLIV alongside the other companion services', (
+    tester,
+  ) async {
+    tester.view.physicalSize = phone * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      app(await testPrefs(), CreatePartyScreen(api: fakeApi())),
+    );
+    expect(find.text('SonyLIV'), findsOneWidget);
+    await tester.ensureVisible(find.text('SonyLIV'));
+    await tester.tap(find.text('SonyLIV'));
+    await tester.pump();
+    expect(find.text('Paste a SonyLIV link (optional)'), findsOneWidget);
+  });
+
   testWidgets('create: picking Netflix asks what you are watching', (
     tester,
   ) async {

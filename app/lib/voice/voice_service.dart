@@ -59,6 +59,11 @@ class CloudflareVoice implements VoiceService {
   MediaStream? _mic;
   String? _sessionId;
   List<VoicePeer> _peers = const [];
+  bool _wantsVoice = false;
+  bool _disposed = false;
+  int _intent = 0;
+
+  bool _active(int intent) => !_disposed && _wantsVoice && intent == _intent;
 
   /// Pulled tracks: "session/track" → transceiver mid.
   final _pulling = <String, String>{};
@@ -67,14 +72,22 @@ class CloudflareVoice implements VoiceService {
   Future<void> _queue = Future.value();
   Future<void> _serial(Future<void> Function() step) {
     final next = _queue.then((_) => step());
-    _queue = next.catchError((Object e, StackTrace st) {
-      debugPrint('voice: $e\n$st');
+    _queue = next.catchError((Object e) {
+      // Signalling exceptions can carry private upstream response bodies.
+      debugPrint('voice: operation failed (${e.runtimeType})');
     });
     return next;
   }
 
   @override
-  Future<void> join() => _serial(() async {
+  Future<void> join() {
+    if (_disposed) return Future.value();
+    _wantsVoice = true;
+    return _join(_intent);
+  }
+
+  Future<void> _join(int intent) => _serial(() async {
+    if (!_active(intent)) return;
     if (status.value == VoiceStatus.live ||
         status.value == VoiceStatus.joining) {
       return;
@@ -84,7 +97,9 @@ class CloudflareVoice implements VoiceService {
     status.value = VoiceStatus.joining;
     try {
       await _configureAudio();
+      if (!_active(intent)) return;
       final ice = await api.voice(code, 'ice');
+      if (!_active(intent)) return;
       final pc = await createPeerConnection({
         'iceServers': ice['iceServers'],
         'bundlePolicy': 'max-bundle',
@@ -106,7 +121,7 @@ class CloudflareVoice implements VoiceService {
       }
 
       pc.onConnectionState = (s) {
-        if (!identical(_pc, pc)) return;
+        if (!_active(intent) || !identical(_pc, pc)) return;
         connected = s == RTCPeerConnectionState.RTCPeerConnectionStateConnected;
         if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
             s == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
@@ -115,9 +130,13 @@ class CloudflareVoice implements VoiceService {
         }
         measureJoin();
         if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
-          unawaited(_restart());
+          unawaited(_restart(intent));
         }
       };
+      if (!_active(intent)) {
+        await _teardown();
+        return;
+      }
 
       _mic = await navigator.mediaDevices.getUserMedia({
         'audio': {
@@ -127,6 +146,10 @@ class CloudflareVoice implements VoiceService {
         },
         'video': false,
       });
+      if (!_active(intent)) {
+        await _teardown();
+        return;
+      }
       final track = _mic!.getAudioTracks().first;
       track.enabled = !muted.value;
       final tx = await pc.addTransceiver(
@@ -139,8 +162,16 @@ class CloudflareVoice implements VoiceService {
       );
 
       _sessionId = (await api.voice(code, 'session'))['sessionId'] as String;
+      if (!_active(intent)) {
+        await _teardown();
+        return;
+      }
       final offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
+      if (!_active(intent)) {
+        await _teardown();
+        return;
+      }
       final res = await api.voice(code, 'tracks', {
         'sessionId': _sessionId,
         'sessionDescription': {'type': 'offer', 'sdp': offer.sdp},
@@ -152,6 +183,11 @@ class CloudflareVoice implements VoiceService {
       await pc.setRemoteDescription(
         RTCSessionDescription(answer['sdp'] as String, 'answer'),
       );
+
+      if (!_active(intent)) {
+        await _teardown();
+        return;
+      }
 
       signallingDone = true;
       measureJoin();
@@ -168,17 +204,24 @@ class CloudflareVoice implements VoiceService {
   });
 
   @override
-  Future<void> leave() => _serial(() async {
-    if (status.value == VoiceStatus.off) return;
-    announce(Outgoing.voiceLeave());
-    await _teardown();
-    status.value = VoiceStatus.off;
-  });
+  Future<void> leave() {
+    _wantsVoice = false;
+    _intent++;
+    _mic?.getAudioTracks().forEach((t) => t.enabled = false);
+    return _serial(() async {
+      if (status.value == VoiceStatus.off) return;
+      announce(Outgoing.voiceLeave());
+      await _teardown();
+      status.value = VoiceStatus.off;
+    });
+  }
 
   @override
   Future<void> setMuted(bool value) async {
     muted.value = value;
-    _mic?.getAudioTracks().forEach((t) => t.enabled = !value);
+    _mic?.getAudioTracks().forEach(
+      (t) => t.enabled = _wantsVoice && !_disposed && !value,
+    );
     if (status.value == VoiceStatus.live) _announce();
   }
 
@@ -193,13 +236,17 @@ class CloudflareVoice implements VoiceService {
     if (status.value == VoiceStatus.live) _announce();
   }
 
-  void _announce() => announce(
-    Outgoing.voice(
-      sessionId: _sessionId!,
-      track: trackName,
-      muted: muted.value,
-    ),
-  );
+  void _announce() {
+    final sessionId = _sessionId;
+    if (sessionId == null || !_wantsVoice || _disposed) return;
+    announce(
+      Outgoing.voice(
+        sessionId: sessionId,
+        track: trackName,
+        muted: muted.value,
+      ),
+    );
+  }
 
   Future<void> _syncPulls() async {
     final pc = _pc;
@@ -267,12 +314,21 @@ class CloudflareVoice implements VoiceService {
   }
 
   /// The connection died (e.g. Wi-Fi to 4G): start a fresh session.
-  Future<void> _restart() async {
-    await _serial(() async {
-      await _teardown();
-      status.value = VoiceStatus.off;
-    });
-    await join();
+  Future<void> _restart(int intent) async {
+    try {
+      await _serial(() async {
+        if (!_active(intent)) return;
+        announce(Outgoing.voiceLeave());
+        await _teardown();
+        status.value = VoiceStatus.off;
+      });
+      if (_active(intent)) await _join(intent);
+    } catch (_) {
+      // This runs from an unawaited connection callback. Signalling can be
+      // unavailable or rate limited; leave a failed state for manual retry.
+      // The serial queue already logs the error.
+      if (_active(intent)) status.value = VoiceStatus.failed;
+    }
   }
 
   Future<void> _configureAudio() async {
@@ -307,6 +363,8 @@ class CloudflareVoice implements VoiceService {
 
   @override
   Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
     await leave();
     status.dispose();
     muted.dispose();
