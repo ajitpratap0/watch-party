@@ -1,12 +1,19 @@
+import 'dart:convert';
+import 'dart:math';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../api/api_client.dart';
+import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
+import '../links/invite_links.dart';
 import '../prefs/app_prefs.dart';
+import '../sync/protocol.dart' show maxTitleLength;
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
+import 'invite_friends.dart';
 import 'party_screen.dart';
 
 /// The YouTube video id in a link or a bare id, or null.
@@ -33,12 +40,23 @@ class CreatePartyScreen extends StatefulWidget {
 class _CreatePartyScreenState extends State<CreatePartyScreen> {
   StreamingApp _app = StreamingApp.youtube;
   final _link = TextEditingController();
+
+  /// Companion mode: what everyone plays in their own app.
+  final _showTitle = TextEditingController();
   late final TextEditingController _name;
   bool _voice = true;
   bool _chat = true;
   PartyInfo? _party;
   bool _busy = false;
   String? _error;
+  (String, String, bool, bool)? _creationSettings;
+  String? _creationKey;
+
+  bool get _settingsLocked => _busy || _party != null;
+
+  // Older servers accept unknown POST fields but cannot enforce these modes.
+  bool get _modesSaved =>
+      _party == null || (_party!.chatOn == _chat && _party!.voiceOn == _voice);
 
   @override
   void initState() {
@@ -52,6 +70,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   @override
   void dispose() {
     _link.dispose();
+    _showTitle.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -61,18 +80,49 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
 
   /// The room is created on first need (Invite or Launch), once.
   Future<PartyInfo?> _ensureParty() async {
-    if (_party != null) return _party;
+    if (_busy) return null;
+    if (_party != null) return _modesSaved ? _party : null;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final p = await widget.api.createParty(title: _title);
-      if (mounted) setState(() => _party = p);
-      return p;
+      // Retain an intent across an uncertain response. An edited room is a
+      // separate intent, even if an earlier request reached the Worker.
+      final settings = (_title, _app.id, _chat, _voice);
+      if (_creationSettings != settings) {
+        final random = Random.secure();
+        _creationKey = base64Url.encode(
+          List<int>.generate(24, (_) => random.nextInt(256)),
+        );
+        _creationSettings = settings;
+      }
+      final p = await widget.api.createParty(
+        title: _title,
+        idempotencyKey: _creationKey,
+        appId: _app.id,
+        chatOn: _chat,
+        voiceOn: _voice,
+      );
+      if (!mounted) return null;
+      setState(() {
+        _party = p;
+        if (!_modesSaved) {
+          _error =
+              'This server did not save your chat or voice settings. '
+              'Start a new room with both modes on, or update the server '
+              'before inviting anyone.';
+        }
+      });
+      return _modesSaved ? p : null;
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Couldn’t open a room. Try again.');
+        setState(() {
+          _error = e is ApiTimeoutException
+              ? 'Couldn’t confirm the room. Retry here with the same settings. '
+                    'Older servers may create another room.'
+              : 'Couldn’t open a room. Try again.';
+        });
       }
       return null;
     } finally {
@@ -85,11 +135,24 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     if (p == null || !mounted) return;
     await showModalBottomSheet<void>(
       context: context,
-      builder: (_) => InviteSheet(code: p.id),
+      isScrollControlled: true,
+      builder: (_) => InviteSheet(code: p.id, title: p.title, api: widget.api),
     );
   }
 
+  /// The registry entry when the picked app runs in companion mode.
+  CompanionApp? get _companion =>
+      _app.playsInApp ? null : CompanionApp.forAppId(_app.id);
+
   Future<void> _launch() async {
+    final companion = _companion;
+    final showTitle = _showTitle.text.trim();
+    if (companion != null && showTitle.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Add what you’re watching on ${_app.name}.')),
+      );
+      return;
+    }
     final p = await _ensureParty();
     if (p == null || !mounted) return;
     await PrefsScope.of(context).rememberRoom(p.id, p.title);
@@ -101,22 +164,32 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
           code: p.id,
           title: p.title,
           app: _app,
-          initialVideoId: youtubeIdFrom(_link.text),
-          voiceOn: _voice,
-          chatOn: _chat,
+          initialVideoId: companion == null
+              ? youtubeIdFrom(_link.text)
+              : companion.mediaIdFor(
+                  link: _link.text,
+                  nowMs: DateTime.now().millisecondsSinceEpoch,
+                ),
+          initialTitle: companion == null
+              ? null
+              : showTitle.substring(
+                  0,
+                  showTitle.length > maxTitleLength
+                      ? maxTitleLength
+                      : showTitle.length,
+                ),
+          voiceOn: p.voiceOn,
+          chatOn: p.chatOn,
         ),
       ),
     );
   }
 
   void _pick(StreamingApp app) {
-    if (!app.playsInApp) {
+    if (_settingsLocked) return;
+    if (!app.playsInApp && CompanionApp.forAppId(app.id) == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Rooms on ${app.name} are coming soon. For now rooms play YouTube.',
-          ),
-        ),
+        SnackBar(content: Text('Rooms on ${app.name} aren’t available yet.')),
       );
       return;
     }
@@ -127,7 +200,8 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final videoId = youtubeIdFrom(_link.text);
+    final companion = _companion;
+    final videoId = companion == null ? youtubeIdFrom(_link.text) : null;
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: AmbientBackdrop(
@@ -136,7 +210,11 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
             GlassHeader(
               leading: const BackTitle('Start watch party'),
               trailing: StatusPill(
-                _party == null ? 'NEW ROOM' : 'ROOM #${_party!.id}',
+                _party == null
+                    ? 'NEW ROOM'
+                    : !_modesSaved
+                    ? 'ROOM NOT READY'
+                    : 'ROOM #${_party!.id}',
                 tone: PillTone.mint,
               ),
             ),
@@ -153,19 +231,55 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                       ),
                     ),
                   ),
-                  _AppGrid(selected: _app, onPick: _pick),
+                  _AppGrid(
+                    selected: _app,
+                    onPick: _settingsLocked ? null : _pick,
+                  ),
+                  if (_settingsLocked)
+                    HelperText(
+                      _busy
+                          ? 'Creating your room. App, name and modes are locked.'
+                          : !_modesSaved
+                          ? 'This room could not save your settings. '
+                                'Go back to start a new room.'
+                          : 'Room settings are saved. App, name and modes are '
+                                'locked. You can still choose what to watch.',
+                    ),
                   const SizedBox(height: SyncRoom.section),
                   const SectionHeader('2. Choose show or paste link'),
-                  const FieldLabel('Paste a YouTube link'),
-                  GlassField(
-                    controller: _link,
-                    hint: 'youtube.com/watch?v=…',
-                    icon: Icons.link,
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const HelperText(
-                    'Optional: you can also paste one once the room is open.',
-                  ),
+                  if (companion != null) ...[
+                    const FieldLabel('What are you watching?'),
+                    GlassField(
+                      controller: _showTitle,
+                      hint: 'e.g. Panchayat S3 E1',
+                      icon: Icons.movie,
+                      textCapitalization: TextCapitalization.sentences,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    const SizedBox(height: SyncRoom.gutterSm),
+                    FieldLabel('Paste a ${_app.name} link (optional)'),
+                    GlassField(
+                      controller: _link,
+                      hint: companion.homeUrl,
+                      icon: Icons.link,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    HelperText(
+                      'Everyone plays it in their own ${_app.name} app. '
+                      'SyncRoom counts you in 3-2-1 and keeps the clock.',
+                    ),
+                  ] else ...[
+                    const FieldLabel('Paste a YouTube link'),
+                    GlassField(
+                      controller: _link,
+                      hint: 'youtube.com/watch?v=…',
+                      icon: Icons.link,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    const HelperText(
+                      'Optional: you can also paste one once the room is open.',
+                    ),
+                  ],
                   if (videoId != null) ...[
                     const SizedBox(height: SyncRoom.gutterMd),
                     _VideoPreview(videoId: videoId),
@@ -177,7 +291,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                     controller: _name,
                     hint: 'Room name',
                     textCapitalization: TextCapitalization.sentences,
-                    enabled: _party == null,
+                    enabled: !_settingsLocked,
                     onChanged: (_) => setState(() {}),
                   ),
                   const HelperText('Anyone with the room code can join'),
@@ -189,7 +303,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                           icon: Icons.mic,
                           label: 'Voice call',
                           on: _voice,
-                          onTap: () => setState(() => _voice = !_voice),
+                          onTap: _settingsLocked
+                              ? null
+                              : () => setState(() => _voice = !_voice),
                         ),
                       ),
                       const SizedBox(width: SyncRoom.gutterSm),
@@ -207,7 +323,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                           icon: Icons.chat_bubble,
                           label: 'Live chat',
                           on: _chat,
-                          onTap: () => setState(() => _chat = !_chat),
+                          onTap: _settingsLocked
+                              ? null
+                              : () => setState(() => _chat = !_chat),
                         ),
                       ),
                     ],
@@ -216,35 +334,43 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                   const SectionHeader('4. Invite crew'),
                   Text(
                     _party == null
-                        ? 'Tap Invite for a room code to share. Friends enter '
-                              'it under Jump in.'
-                        : 'Share code ${_party!.id}. Friends enter it under '
+                        ? 'Tap Invite for a link to share. Friends can also '
+                              'enter the room code under Jump in.'
+                        : !_modesSaved
+                        ? 'Invites are unavailable until the server saves '
+                              'your room settings.'
+                        : 'Share the invite link, or code ${_party!.id} for '
                               'Jump in.',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: s.onSurfaceVariant,
                     ),
                   ),
-                  if (_error != null) HelperText(_error!, color: s.error),
                   const SizedBox(height: SyncRoom.gutterXl),
                 ],
               ),
             ),
             GlassDock(
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  GlassPillButton(
-                    label: 'Invite',
-                    icon: Icons.share,
-                    onPressed: _busy ? null : _invite,
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: PrimaryPill(
-                      label: 'Launch watch room',
-                      icon: Icons.play_arrow,
-                      busy: _busy,
-                      onPressed: _launch,
-                    ),
+                  if (_error != null) HelperText(_error!, color: s.error),
+                  Row(
+                    children: [
+                      GlassPillButton(
+                        label: 'Invite',
+                        icon: Icons.share,
+                        onPressed: _busy || !_modesSaved ? null : _invite,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: PrimaryPill(
+                          label: 'Launch watch room',
+                          icon: Icons.play_arrow,
+                          busy: _busy,
+                          onPressed: _busy || !_modesSaved ? null : _launch,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -259,24 +385,28 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
 class _AppGrid extends StatelessWidget {
   const _AppGrid({required this.selected, required this.onPick});
   final StreamingApp selected;
-  final ValueChanged<StreamingApp> onPick;
+  final ValueChanged<StreamingApp>? onPick;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final apps = StreamingApp.all.take(6).toList();
     return GridView.count(
       crossAxisCount: 3,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       mainAxisSpacing: SyncRoom.gutterSm,
       crossAxisSpacing: SyncRoom.gutterSm,
-      childAspectRatio: 1.45,
+      // The badge and single-line name need the same height on narrow phones.
+      mainAxisExtent:
+          2 * SyncRoom.gutterMd +
+          32 +
+          SyncRoom.gutterSm +
+          MediaQuery.textScalerOf(context).scale(18),
       children: [
-        for (final app in apps)
+        for (final app in StreamingApp.all)
           GlassCard(
-            onTap: () => onPick(app),
+            onTap: onPick == null ? null : () => onPick!(app),
             color: app == selected ? s.primary.withValues(alpha: 0.15) : null,
             borderColor: app == selected
                 ? s.primary.withValues(alpha: 0.7)
@@ -291,7 +421,8 @@ class _AppGrid extends StatelessWidget {
                     const Spacer(),
                     if (app == selected)
                       Icon(Icons.check_circle, size: 16, color: s.primary)
-                    else if (!app.playsInApp)
+                    else if (!app.playsInApp &&
+                        CompanionApp.forAppId(app.id) == null)
                       Text(
                         'SOON',
                         style: SyncRoom.monoSmall(s.onSurfaceVariant)
@@ -301,9 +432,13 @@ class _AppGrid extends StatelessWidget {
                 ),
                 Text(
                   app.shortName ?? app.name,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelMedium?.copyWith(
-                    color: app.playsInApp ? s.onSurface : s.onSurfaceVariant,
+                    color:
+                        app.playsInApp || CompanionApp.forAppId(app.id) != null
+                        ? s.onSurface
+                        : s.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -414,15 +549,22 @@ class _ModeTile extends StatelessWidget {
 
 /// "Invite to watch party": the room code to read out or copy.
 class InviteSheet extends StatelessWidget {
-  const InviteSheet({super.key, required this.code});
+  const InviteSheet({super.key, required this.code, this.title, this.api});
   final String code;
+
+  /// Signed-in API: adds "Invite friends" (push) under the link.
+  final ApiClient? api;
+
+  /// The room's name, for the share message.
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final api = this.api;
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(
           SyncRoom.gutterXl,
           0,
@@ -436,7 +578,8 @@ class InviteSheet extends StatelessWidget {
             Text('Invite to watch party', style: theme.textTheme.titleLarge),
             const SizedBox(height: SyncRoom.gutterSm),
             Text(
-              'Friends tap Jump in on their home screen and enter this code.',
+              'Share the link: it opens the room in SyncRoom. Or friends tap '
+              'Jump in on their home screen and enter this code.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: scheme.onSurfaceVariant,
               ),
@@ -456,19 +599,42 @@ class InviteSheet extends StatelessWidget {
                     .copyWith(fontSize: 28, height: 1.2, letterSpacing: 6),
               ),
             ),
+            const SizedBox(height: SyncRoom.gutterSm),
+            Text(
+              inviteUri(code).toString(),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
             const SizedBox(height: SyncRoom.gutterLg),
             PrimaryPill(
-              icon: Icons.content_copy,
-              label: 'Copy room code',
+              icon: Icons.share,
+              label: 'Share invite',
               onPressed: () {
-                final messenger = ScaffoldMessenger.of(context);
-                Clipboard.setData(ClipboardData(text: code));
                 Navigator.of(context).pop();
-                messenger.showSnackBar(
-                  const SnackBar(content: Text('Room code copied')),
-                );
+                shareInvite(code, title: title);
               },
             ),
+            const SizedBox(height: SyncRoom.gutterSm),
+            Center(
+              child: GlassPillButton(
+                icon: Icons.content_copy,
+                label: 'Copy room code',
+                onPressed: () {
+                  final messenger = ScaffoldMessenger.of(context);
+                  Clipboard.setData(ClipboardData(text: code));
+                  Navigator.of(context).pop();
+                  messenger.showSnackBar(
+                    const SnackBar(content: Text('Room code copied')),
+                  );
+                },
+              ),
+            ),
+            if (api != null) ...[
+              const SizedBox(height: SyncRoom.gutterXl),
+              InviteFriendsPanel(api: api, code: code),
+            ],
           ],
         ),
       ),

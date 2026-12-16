@@ -18,6 +18,7 @@ import 'harness.dart';
 Map<String, Future<Widget> Function()> figmaScreens() {
   final api = fakeApi({
     'GET /api/voice': {'enabled': true},
+    'GET /api/friends': sampleFriends(),
   });
   Future<AppPrefs> prefs() async {
     final p = await testPrefs({
@@ -39,13 +40,15 @@ Map<String, Future<Widget> Function()> figmaScreens() {
     ),
   );
 
-  final party = PartyInfo(
+  PartyInfo preview(String mediaId) => PartyInfo(
     id: 'K7Q2MX',
     title: 'Friday Movie Night',
     hostUserId: 'u1',
+    mediaId: mediaId,
   );
 
-  Future<Widget> room(SyncHealth health) async {
+  /// [companion]: a Netflix title in companion mode, with you as host.
+  Future<Widget> room(SyncHealth health, {bool companion = false}) async {
     final p = await prefs();
     final s = FakeSession();
     const aarav = Member(id: 'u1', name: 'Aarav');
@@ -55,7 +58,7 @@ Map<String, Future<Widget> Function()> figmaScreens() {
     s.show(
       members: const [aarav, priya, me],
       me: me,
-      host: 'u1',
+      host: companion ? 'u3' : 'u1',
       voice: const [
         VoicePeer(
           conn: 'c1',
@@ -73,7 +76,8 @@ Map<String, Future<Widget> Function()> figmaScreens() {
         ),
       ],
       state: PlaybackState(
-        mediaId: 'dQw4w9WgXcQ',
+        mediaId: companion ? 'nf:80100172' : 'dQw4w9WgXcQ',
+        mediaTitle: companion ? 'Stranger Things 4' : null,
         playing: true,
         position: 2538,
         refTime: now,
@@ -95,18 +99,22 @@ Map<String, Future<Widget> Function()> figmaScreens() {
         ),
       ],
     );
+    if (companion) {
+      s.positionReports
+        ..['u1'] = PositionReport(from: 'u1', pos: 2542, at: now)
+        ..['u2'] = PositionReport(from: 'u2', pos: 2538, at: now);
+    }
     final voice = CloudflareVoice(api: api, code: 'ROOM', announce: (_) {})
       ..status.value = VoiceStatus.live;
     return app(
       p,
       RoomView(
         title: 'Friday Movie Night',
-        app: StreamingApp.youtube,
+        app: companion ? StreamingApp.netflix : StreamingApp.youtube,
         session: s,
         player: const ColoredBox(color: Color(0xFF0C0E16)),
         health: ValueNotifier(health),
         voice: voice,
-        chatOn: true,
         events: [RoomEvent(now - 10000, 'Rohan joined the room')],
         chatInput: TextEditingController(),
         videoInput: TextEditingController(),
@@ -128,10 +136,12 @@ Map<String, Future<Widget> Function()> figmaScreens() {
         app(await prefs(), CreatePartyScreen(api: api, userName: 'Kabir Rao')),
     'join_connect_app': () async => app(
       await prefs(),
-      JoinPartyScreen(api: api, party: party, app: StreamingApp.appleTv),
+      JoinPartyScreen(api: api, party: preview('atv:movie')),
     ),
-    'join_ready': () async =>
-        app(await prefs(), JoinPartyScreen(api: api, party: party)),
+    'join_ready': () async => app(
+      await prefs(),
+      JoinPartyScreen(api: api, party: preview('dQw4w9WgXcQ')),
+    ),
     'profile': () async {
       final p = await prefs();
       return app(
@@ -157,5 +167,50 @@ Map<String, Future<Widget> Function()> figmaScreens() {
     'room_retry': () => room(const SyncHealth(SyncPhase.stuck, drift: -2)),
     'room_back_in_sync': () =>
         room(const SyncHealth(SyncPhase.recovered, drift: 0.1)),
+    'room_companion': () => room(SyncHealth.ok, companion: true),
+  };
+}
+
+/// GET /api/friends sample: two friends live, one offline, one request each way.
+Map<String, Object?> sampleFriends() {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  return {
+    'code': 'K7Q2MXA',
+    'friends': [
+      {
+        'id': 'u1',
+        'name': 'Aarav',
+        'image': null,
+        'presence': {
+          'state': 'watching',
+          'partyId': 'K7Q2MX',
+          'partyTitle': 'Friday Movie Night',
+          'since': now - 720000,
+        },
+      },
+      {
+        'id': 'u2',
+        'name': 'Priya M.',
+        'image': null,
+        'presence': {
+          'state': 'watching',
+          'partyId': 'P3ZD8A',
+          'partyTitle': 'Cricket & Chill with a very long room name',
+          'since': now - 60000,
+        },
+      },
+      {
+        'id': 'u4',
+        'name': 'Rohan',
+        'image': null,
+        'presence': {'state': 'offline', 'lastSeenAt': now - 3 * 3600000},
+      },
+    ],
+    'incoming': [
+      {'id': 'u5', 'name': 'Meera', 'image': null, 'createdAt': now},
+    ],
+    'outgoing': [
+      {'id': 'u6', 'name': 'Dev', 'image': null, 'createdAt': now},
+    ],
   };
 }

@@ -1,0 +1,313 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/party/party_screen.dart';
+import 'package:watch_party/party/player_sync.dart';
+import 'package:watch_party/sync/drift_stats.dart';
+import 'package:watch_party/sync/party_client.dart';
+import 'package:watch_party/sync/protocol.dart';
+import 'package:watch_party/voice/voice_service.dart';
+import 'package:youtube_player_iframe/youtube_player_iframe.dart';
+
+import 'support/harness.dart';
+
+class _Player implements YoutubePlayerController {
+  Completer<double>? reading;
+  int reads = 0;
+  @override
+  YoutubePlayerValue value = YoutubePlayerValue(
+    playerState: PlayerState.playing,
+  );
+  @override
+  Future<double> get currentTime {
+    reads++;
+    return reading?.future ?? Future.value(2);
+  }
+
+  @override
+  Future<void> loadVideoById({
+    required String videoId,
+    double? startSeconds,
+    double? endSeconds,
+  }) async {}
+
+  @override
+  Stream<YoutubePlayerValue> get stream => const Stream.empty();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Session extends FakeSession {
+  @override
+  int serverNow() => 1000;
+}
+
+void main() {
+  const guest = Member(id: 'private-id', name: 'Private name');
+  late FakeSession session;
+  late DriftStats stats;
+  late CloudflareVoice voice;
+  late bool playing;
+  late List<String> copies;
+
+  void show({
+    ConnectionStatus status = ConnectionStatus.connected,
+    String host = 'host',
+    String media = 'abcdefghijk',
+  }) {
+    session.show(
+      me: guest,
+      members: const [guest],
+      host: host,
+      status: status,
+      state: PlaybackState(
+        mediaId: media,
+        mediaTitle: 'Private title',
+        playing: true,
+        position: 1,
+        refTime: 0,
+        rate: 1,
+        version: 1,
+      ),
+    );
+  }
+
+  setUp(() {
+    session = _Session();
+    show();
+    stats = DriftStats();
+    playing = true;
+    copies = [];
+    voice = CloudflareVoice(
+      api: fakeApi(),
+      code: session.code,
+      announce: (_) {},
+    );
+  });
+
+  tearDown(() async {
+    session.dispose();
+    await voice.dispose();
+  });
+
+  Future<void> mount(
+    WidgetTester tester, {
+    Future<void> Function()? onCopy,
+    double scale = 1,
+  }) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copies.add((call.arguments as Map)['text'] as String);
+          await onCopy?.call();
+        }
+        return null;
+      },
+    );
+    await tester.pumpWidget(
+      app(
+        await testPrefs(),
+        Scaffold(
+          body: MediaQuery(
+            data: MediaQueryData(
+              size: const Size(360, 640),
+              textScaler: TextScaler.linear(scale),
+            ),
+            child: SyncStatsSheet(
+              session: session,
+              stats: stats,
+              voice: voice,
+              localPlaying: () => playing,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> copy(WidgetTester tester) async {
+    await tester.tap(find.text('Copy report'));
+    await tester.pump();
+  }
+
+  testWidgets(
+    'voice-only report works without drift or a clock and excludes identifiers',
+    (tester) async {
+      show(media: 'nf:private');
+      voice.status.value = VoiceStatus.failed;
+      session.voicePeers = const [
+        VoicePeer(
+          conn: 'private-conn',
+          userId: 'private-id',
+          sessionId: 'private-session',
+          track: 'mic',
+          muted: true,
+        ),
+      ];
+      await mount(tester, scale: 1.4);
+      await copy(tester);
+      final report = copies.single;
+      expect(report, contains('# role guest'));
+      expect(report, contains('# voice failed'));
+      expect(report, contains('# samples 0, corrections 0'));
+      expect(report, contains('# p95_abs_drift_s unknown'));
+      expect(
+        report,
+        contains('# clock_offset_ms unknown, best_rtt_ms unknown'),
+      );
+      expect(report, endsWith('at_ms,drift_s,corrected,rtt_ms'));
+      expect(report.toLowerCase(), isNot(contains('private')));
+      expect(report, isNot(contains(session.code)));
+      expect(find.text('Report copied'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'copy reflects fresh samples, stops showing current drift on pause or reconnect, and respects reset',
+    (tester) async {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      session.client.clock.addSample(sentMs: 10, serverMs: 25, receivedMs: 20);
+      stats.add(DriftSample(at: now - 8000, drift: 0.25, corrected: true));
+      stats.add(DriftSample(at: now, drift: -0.125, corrected: false));
+      await mount(tester);
+      expect(find.text('-0.125 s'), findsOneWidget);
+      expect(find.text('50%'), findsOneWidget);
+      await copy(tester);
+      expect(copies.last, contains('# current_drift_s -0.125'));
+      expect(copies.last, contains('# p95_abs_drift_s 0.250'));
+      expect(
+        copies.last,
+        contains('# sample_span_ms 8000, longest_gap_ms 8000'),
+      );
+      expect(copies.last, contains('# clock_offset_ms 10, best_rtt_ms 10'));
+      playing = false;
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('-0.125 s'), findsNothing);
+      await copy(tester);
+      expect(copies.last, contains('# current_drift_s unknown'));
+      playing = true;
+      show(status: ConnectionStatus.reconnecting);
+      await tester.pump(const Duration(seconds: 1));
+      await copy(tester);
+      expect(copies.last, contains('# connection reconnecting'));
+      expect(copies.last, contains('# current_drift_s unknown'));
+      expect(copies.last, contains('# clock_offset_ms unknown'));
+      expect(copies.last, contains('# samples 2, corrections 1'));
+      await tester.tap(find.text('Reset'));
+      await tester.pump();
+      await copy(tester);
+      expect(copies.last, contains('# samples 0, corrections 0'));
+      expect(copies.last, isNot(contains('-0.125')));
+    },
+  );
+
+  testWidgets(
+    'a p95 just under the target stays distinguishable after rounding',
+    (tester) async {
+      stats.add(const DriftSample(at: 1, drift: 0.2499, corrected: false));
+      await mount(tester);
+      expect(find.text('<0.250 s'), findsOneWidget);
+      await copy(tester);
+      expect(copies.single, contains('# p95_under_250_ms true'));
+    },
+  );
+
+  testWidgets(
+    'clipboard confirms only a completed write and recovers from errors',
+    (tester) async {
+      final pending = Completer<void>();
+      await mount(
+        tester,
+        onCopy: () async {
+          if (copies.length == 1) await pending.future;
+        },
+      );
+      await copy(tester);
+      expect(find.text('Report copied'), findsNothing);
+      pending.completeError(
+        PlatformException(code: 'clipboard_error', message: 'private error'),
+      );
+      await tester.pump();
+      expect(find.text('Report copied'), findsNothing);
+      expect(find.text('Couldn’t copy. Try again.'), findsOneWidget);
+      expect(find.textContaining('private error'), findsNothing);
+      await copy(tester);
+      expect(find.text('Report copied'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a late clipboard result after closing the sheet is safe', (
+    tester,
+  ) async {
+    final pending = Completer<void>();
+    await mount(tester, onCopy: () => pending.future);
+    await copy(tester);
+    await tester.pumpWidget(const SizedBox.shrink());
+    pending.complete();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final change in [
+    'handover',
+    'handover and back',
+    'reset',
+    'disconnect',
+  ]) {
+    testWidgets('ignore the outstanding player reading after $change', (
+      tester,
+    ) async {
+      session.client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+      final player = _Player();
+      final sync = PlayerSync(session, player, now: tester.binding.clock.now);
+      try {
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 4));
+        expect(sync.stats.samples, isNotEmpty);
+        final previous = player.reads;
+        player.reading = Completer<double>();
+        await tester.pump(const Duration(seconds: 1));
+        expect(player.reads, previous + 1);
+        if (change == 'reset') {
+          sync.stats.clear();
+        } else if (change == 'disconnect') {
+          show(status: ConnectionStatus.reconnecting);
+        } else {
+          session.show(members: const [guest], me: guest, host: guest.id);
+          if (change == 'handover and back') {
+            session.show(members: const [guest], me: guest, host: 'host');
+          }
+        }
+        final before = sync.stats.samples;
+        player.reading!.complete(2);
+        await tester.pump();
+        expect(sync.stats.samples, before);
+      } finally {
+        sync.dispose();
+      }
+    });
+  }
+
+  test('same-role reconnects preserve the run, handovers and new titles start a fresh run', () {
+    final sync = PlayerSync(session, _Player());
+    addTearDown(sync.dispose);
+    const sample = DriftSample(at: 1, drift: 0.4, corrected: true);
+    sync.stats.add(sample);
+    show(status: ConnectionStatus.reconnecting);
+    show();
+    expect(sync.stats.samples, [sample]);
+    show(host: guest.id);
+    expect(sync.stats.samples, isEmpty);
+    sync.stats.add(sample);
+    show(host: guest.id, media: 'nf:new');
+    expect(sync.stats.samples, isEmpty);
+  });
+}

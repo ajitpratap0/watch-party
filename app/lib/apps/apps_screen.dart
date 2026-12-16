@@ -5,10 +5,9 @@ import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import 'streaming_apps.dart';
 
-/// Figma "Connected Streaming Apps": which apps you can watch on.
+/// Streaming apps saved as preferences on this phone.
 ///
-/// Linking is a note on this phone. SyncRoom never signs in to a streaming
-/// service; you watch in your own app and SyncRoom keeps the crew in step.
+/// Viewers control playback in their own apps during the shared countdown.
 class AppsScreen extends StatelessWidget {
   const AppsScreen({super.key});
 
@@ -30,28 +29,29 @@ class AppsScreen extends StatelessWidget {
       ),
       children: [
         SectionHeader(
-          'Connected apps',
+          'Your streaming apps',
           large: true,
           trailing: StatusPill(
-            '${linked.length} / ${StreamingApp.all.length} LINKED',
+            '${linked.length} / ${StreamingApp.all.length} SAVED',
             tone: PillTone.mint,
           ),
         ),
         Text(
-          'Link the streaming apps you use so SyncRoom can sync playback '
-          'when you join a room.',
+          'Save the apps you use on this phone. YouTube plays inside SyncRoom. '
+          'For other services, use the shared countdown and control playback '
+          'in your own app.',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: s.onSurfaceVariant,
           ),
         ),
         const SizedBox(height: SyncRoom.section),
-        const SectionHeader('Linked on this phone'),
+        const SectionHeader('Saved on this phone'),
         for (final app in linked)
           _AppRow(
             app: app,
             subtitle: app.playsInApp
                 ? 'Ready • plays inside SyncRoom'
-                : 'Linked • rooms coming soon',
+                : 'Saved • play in your own app',
             linked: true,
             trailing: app.playsInApp
                 ? Icon(Icons.check_circle, color: s.secondary, size: 20)
@@ -65,29 +65,30 @@ class AppsScreen extends StatelessWidget {
                     itemBuilder: (_) => [
                       PopupMenuItem(
                         onTap: () => prefs.setLinked(app, false),
-                        child: const Text('Unlink'),
+                        child: const Text('Remove'),
                       ),
                     ],
                   ),
           ),
         if (available.isNotEmpty) ...[
           const SizedBox(height: SyncRoom.section),
-          const SectionHeader('Available to link'),
+          const SectionHeader('More apps to save'),
           for (final app in available)
             _AppRow(
               app: app,
               subtitle: app.blurb,
               linked: false,
               trailing: GlassPillButton(
-                label: 'Connect',
+                label: 'Save',
                 onPressed: () => prefs.setLinked(app, true),
               ),
             ),
         ],
         const SizedBox(height: SyncRoom.gutterLg),
         Text(
-          'SyncRoom never asks for your streaming passwords. Each person '
-          'watches with their own account.',
+          'Saving an app does not connect an account. Each person needs their '
+          'own subscription where required. SyncRoom never asks for '
+          'your streaming passwords.',
           style: theme.textTheme.bodySmall?.copyWith(color: s.outline),
         ),
       ],

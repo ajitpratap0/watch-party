@@ -3,6 +3,35 @@ library;
 
 const protocolVersion = 1;
 
+/// Most distinct people in one party; one person on two devices counts once.
+const maxMembers = 8;
+
+/// Close code the server uses to turn someone away from a full room, right
+/// after an `err` with code [ErrorCodes.roomFull].
+const roomFullCloseCode = 4002;
+
+/// The reactions anyone can send (server REACTIONS); anything else is refused.
+const reactions = ['❤️', '😂', '😮', '😢', '🔥', '👏', '🎉', '👍'];
+
+/// `code` values of [ServerError].
+abstract final class ErrorCodes {
+  static const badMessage = 'bad_message';
+  static const notHost = 'not_host';
+  static const rateLimited = 'rate_limited';
+  static const tooLong = 'too_long';
+  static const notYourSession = 'not_your_session';
+  static const roomFull = 'room_full';
+  static const chatDisabled = 'chat_disabled';
+  static const voiceDisabled = 'voice_disabled';
+}
+
+/// A countdown starts playback this long after the server accepts it.
+const countdownMs = 3500;
+const maxTitleLength = 100;
+
+/// Maximum trimmed chat length in UTF-16 code units, matching the server.
+const maxChatLength = 500;
+
 class PlaybackState {
   const PlaybackState({
     required this.mediaId,
@@ -11,9 +40,11 @@ class PlaybackState {
     required this.refTime,
     required this.rate,
     required this.version,
+    this.mediaTitle,
   });
 
-  /// YouTube video id; null before anything is loaded.
+  /// YouTube video id, or a companion id like "nf:80100172"; null before
+  /// anything is loaded.
   final String? mediaId;
   final bool playing;
 
@@ -24,6 +55,9 @@ class PlaybackState {
   final int refTime;
   final double rate;
   final int version;
+
+  /// Human title for companion-mode media; null if not given.
+  final String? mediaTitle;
 
   static const empty = PlaybackState(
     mediaId: null,
@@ -41,14 +75,21 @@ class PlaybackState {
     refTime: (j['refTime'] as num).toInt(),
     rate: (j['rate'] as num).toDouble(),
     version: (j['version'] as num).toInt(),
+    mediaTitle: j['mediaTitle'] as String?,
   );
 
-  /// Where playback should be at server time [serverNowMs].
+  /// Where playback should be at server time [serverNowMs]. A [refTime] in
+  /// the future is a pending countdown: playback holds at [position].
   double expectedPosition(int serverNowMs) {
     if (!playing) return position;
-    final p = position + (serverNowMs - refTime) / 1000 * rate;
+    final dt = serverNowMs > refTime ? serverNowMs - refTime : 0;
+    final p = position + dt / 1000 * rate;
     return p < 0 ? 0 : p;
   }
+
+  /// Milliseconds until a pending countdown starts playback; 0 when none.
+  int countdownRemaining(int serverNowMs) =>
+      playing && refTime > serverNowMs ? refTime - serverNowMs : 0;
 }
 
 class Member {
@@ -123,6 +164,13 @@ sealed class ServerMessage {
           state: PlaybackState.fromJson(j['state'] as Map<String, dynamic>),
           members: members(j['members']),
           voice: peers(j['voice']),
+          appId: switch (j['appId']) {
+            final String id => id,
+            _ => null,
+          },
+          // A legacy welcome omits these fields. Invalid flags never grant access.
+          chatOn: j.containsKey('chatOn') ? j['chatOn'] == true : null,
+          voiceOn: j.containsKey('voiceOn') ? j['voiceOn'] == true : null,
           serverNow: (j['now'] as num).toInt(),
         );
       case 'pong':
@@ -148,6 +196,18 @@ sealed class ServerMessage {
         );
       case 'voice':
         return VoiceUpdate(peers(j['peers']));
+      case 'react':
+        return ReactionReceived(
+          from: j['from'] as String,
+          emoji: j['e'] as String,
+          at: (j['at'] as num).toInt(),
+        );
+      case 'at':
+        return PositionReport(
+          from: j['from'] as String,
+          pos: (j['pos'] as num).toDouble(),
+          at: (j['at'] as num).toInt(),
+        );
       case 'err':
         return ServerError(j['code'] as String, j['msg'] as String);
     }
@@ -162,6 +222,9 @@ class Welcome extends ServerMessage {
     required this.state,
     required this.members,
     this.voice = const [],
+    this.appId,
+    this.chatOn,
+    this.voiceOn,
     required this.serverNow,
   });
   final Member you;
@@ -169,6 +232,9 @@ class Welcome extends ServerMessage {
   final PlaybackState state;
   final List<Member> members;
   final List<VoicePeer> voice;
+  final String? appId;
+  final bool? chatOn;
+  final bool? voiceOn;
   final int serverNow;
 }
 
@@ -198,6 +264,33 @@ class MembersUpdate extends ServerMessage {
 class ChatReceived extends ServerMessage {
   const ChatReceived(this.message);
   final ChatMessage message;
+}
+
+/// A reaction from user [from] (sent to everyone, the sender too).
+class ReactionReceived extends ServerMessage {
+  const ReactionReceived({
+    required this.from,
+    required this.emoji,
+    required this.at,
+  });
+  final String from;
+  final String emoji;
+
+  /// Server time (ms).
+  final int at;
+}
+
+/// Companion mode: a member's self-reported position [pos] ("I'm at
+/// 12:34"), as of server time [at].
+class PositionReport extends ServerMessage {
+  const PositionReport({
+    required this.from,
+    required this.pos,
+    required this.at,
+  });
+  final String from;
+  final double pos;
+  final int at;
 }
 
 class ServerError extends ServerMessage {
@@ -233,11 +326,25 @@ abstract final class Outgoing {
     'pos': pos,
     'at': ?at,
   };
-  static Map<String, Object?> load(String mediaId) => {
+
+  /// [title]: a human title, for companion-mode media (max 100 chars).
+  static Map<String, Object?> load(String mediaId, {String? title}) => {
     't': 'ctl',
     'op': 'load',
     'mediaId': mediaId,
+    'title': ?title,
   };
+
+  /// Companion mode (host): everyone presses play together in 3-2-1,
+  /// from [pos] (default: where the room is).
+  static Map<String, Object?> countdown([double? pos]) => {
+    't': 'ctl',
+    'op': 'countdown',
+    'pos': ?pos,
+  };
+
+  /// Companion mode: "I'm at [pos] seconds" in my own streaming app.
+  static Map<String, Object?> at(double pos) => {'t': 'at', 'pos': pos};
   static Map<String, Object?> rate(double rate) => {
     't': 'ctl',
     'op': 'rate',
@@ -250,6 +357,9 @@ abstract final class Outgoing {
     'at': ?at,
   };
   static Map<String, Object?> chat(String text) => {'t': 'chat', 'text': text};
+
+  /// A quick reaction; [emoji] must be one of [reactions].
+  static Map<String, Object?> react(String emoji) => {'t': 'react', 'e': emoji};
   static Map<String, Object?> handOver(String userId) => {
     't': 'host',
     'to': userId,

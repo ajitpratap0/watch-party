@@ -3,8 +3,12 @@ import { Hono } from "hono";
 import { getServerByName, routePartykitRequest } from "partyserver";
 import type { Env } from "./env";
 import { AuthError, isLocalRequest, verifyEmulatorIdToken, verifyFirebaseIdToken, type FirebaseUser } from "./firebase";
+import { ensureFriendCode, friends } from "./friends";
+import { links } from "./links";
 import { PartyRoom, USER_HEADER, type VoiceOp } from "./party";
+import { devices, inviteFriends, inviteUrl, notifyFriendsOfStart } from "./push";
 import type { Member } from "./protocol";
+import { parseRoomCreate } from "./room-options";
 
 export { PartyRoom };
 
@@ -16,6 +20,9 @@ app.get("/health", (c) => c.json({ ok: true }));
 
 /** Whether voice is configured, so the app can hide the voice controls when it isn't. */
 app.get("/api/voice", (c) => c.json({ enabled: Boolean(c.env.REALTIME_APP_ID && c.env.REALTIME_APP_TOKEN) }));
+
+// Invite links: App Links / Universal Links files and /j/:code landing pages.
+app.route("/", links);
 
 const MAX_NAME = 40;
 const cleanName = (n: unknown) => (typeof n === "string" ? n.trim().slice(0, MAX_NAME) : "");
@@ -71,8 +78,14 @@ async function requireUser(c: Ctx, next: Next) {
 app.use("/api/me", requireUser);
 app.use("/api/parties", requireUser);
 app.use("/api/parties/*", requireUser);
+app.use("/api/friends", requireUser);
+app.use("/api/friends/*", requireUser);
+app.route("/api/friends", friends);
+app.use("/api/devices", requireUser);
+app.use("/api/devices/*", requireUser);
+app.route("/api/devices", devices);
 
-app.get("/api/me", (c) => c.json(c.get("user")));
+app.get("/api/me", async (c) => c.json({ ...c.get("user"), friendCode: await ensureFriendCode(c.env.DB, c.get("user").id) }));
 
 /** Guests pick a display name; signed-in users can change theirs. */
 app.put("/api/me", async (c) => {
@@ -104,22 +117,42 @@ function randomId(bytes = 32): string {
 
 app.post("/api/parties", async (c) => {
   const user = c.get("user");
-  const body = await c.req.json<{ title?: string }>().catch(() => ({}) as { title?: string });
-  const title = (body.title ?? `${user.name}'s party`).slice(0, 80);
-  const id = partyCode();
+  const body = parseRoomCreate(await c.req.text(), `${user.name}'s party`);
+  if (!body) return c.json({ error: "bad_request" }, 400);
+  const key = c.req.header("Idempotency-Key") ?? null;
+  if (key !== null && !/^[a-zA-Z0-9_-]{16,64}$/.test(key)) return c.json({ error: "bad_request" }, 400);
+  const { title, ...options } = body;
+  const originalOptions = key === null ? null : JSON.stringify([options.appId, options.chatOn, options.voiceOn]);
+  let id = partyCode();
   const now = Date.now();
-  // Count and insert in one statement, so parallel requests can't slip past the limit.
+  // Enforce the quota and claim the key in one statement, even for parallel retries.
   const inserted = await c.env.DB.prepare(
-    `INSERT INTO party (id, host_user_id, title, created_at)
-     SELECT ?1, ?2, ?3, ?4
-     WHERE (SELECT COUNT(*) FROM party WHERE host_user_id = ?2 AND created_at > ?5) < ?6`,
+    `INSERT INTO party (id, host_user_id, title, created_at, creation_key, creation_options)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6
+     WHERE (SELECT COUNT(*) FROM party WHERE host_user_id = ?2 AND created_at > ?7) < ?8
+     ON CONFLICT(host_user_id, creation_key) DO NOTHING`,
   )
-    .bind(id, user.id, title, now, now - 3_600_000, MAX_PARTIES_PER_HOUR)
+    .bind(id, user.id, title, now, key, originalOptions, now - 3_600_000, MAX_PARTIES_PER_HOUR)
     .run();
-  if (inserted.meta.changes === 0) return c.json({ error: "rate_limited" }, 429);
+  const created = inserted.meta.changes > 0;
+  if (!created) {
+    // A retry still works when the first request took the last available slot.
+    const prior = key === null ? null : await c.env.DB.prepare(
+      "SELECT id, title, creation_options FROM party WHERE host_user_id = ? AND creation_key = ?",
+    ).bind(user.id, key).first<{ id: string; title: string; creation_options: string }>();
+    if (!prior) return c.json({ error: "rate_limited" }, 429);
+    if (prior.title !== title || prior.creation_options !== originalOptions) {
+      return c.json({ error: "idempotency_conflict" }, 409);
+    }
+    id = prior.id;
+  }
   const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
-  await room.init({ hostUserId: user.id, title });
-  return c.json({ id, title, hostUserId: user.id }, 201);
+  // Also finish a previous attempt interrupted between D1 and the room RPC.
+  await room.init({ hostUserId: user.id, title, ...options });
+  if (created && c.env.NOTIFY_FRIENDS_ON_START === "true") {
+    c.executionCtx.waitUntil(notifyFriendsOfStart(c.env, user, { id, title, url: inviteUrl(c.req.url, id) }));
+  }
+  return c.json({ id, title, hostUserId: user.id, ...options }, 201);
 });
 
 app.get("/api/parties/:id", async (c) => {
@@ -129,7 +162,8 @@ app.get("/api/parties/:id", async (c) => {
     .first();
   if (!row) return c.json({ error: "not_found" }, 404);
   const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
-  return c.json({ ...row, live: await room.snapshot() });
+  const { appId, chatOn, voiceOn, ...live } = await room.snapshot();
+  return c.json({ ...row, appId, chatOn, voiceOn, live });
 });
 
 /**
@@ -165,6 +199,9 @@ async function redeemTicket(ticket: string, partyId: string, env: Env): Promise<
     .first<{ id: string; name: string; image: string | null }>();
   return row ? { id: row.id, name: row.name || "Guest", image: row.image } : null;
 }
+
+/** Push an invite to accepted friends (see push.ts). */
+app.post("/api/parties/:id/invite", inviteFriends);
 
 const VOICE_OPS = new Set(["ice", "session", "tracks", "renegotiate", "close"]);
 

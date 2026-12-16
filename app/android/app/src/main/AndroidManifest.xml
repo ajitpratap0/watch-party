@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+    <!-- Party invite notifications (FCM). Android 13+ asks at runtime; the app
+         asks after you've been in a room, never on launch. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="watch_party"
         android:name="${applicationName}"
@@ -31,7 +34,25 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Party invites (Android App Links): https://<worker>/j/<code>.
+                 Verified via /.well-known/assetlinks.json served by the Worker. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https"/>
+                <data android:host="watch-party.watchparty-f3678.workers.dev"/>
+                <data android:pathPrefix="/j/"/>
+            </intent-filter>
+            <!-- Links are handled by the app_links package, not Flutter's router. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity>
+        <!-- FCM: notifications without their own channel go to the "Party invites"
+             channel, which MainActivity creates. The id matches ANDROID_CHANNEL_ID
+             in server/src/fcm.ts. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="party_invites"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
@@ -48,5 +69,16 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- Companion mode: "Open in <app>" links (app/lib/apps/companion.dart). -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
+        <package android:name="com.netflix.mediaclient"/>
+        <package android:name="com.amazon.avod.thirdpartyclient"/>
+        <package android:name="in.startv.hotstar"/>
+        <package android:name="com.apple.atve.androidtv.appletv"/>
+        <package android:name="com.graymatrix.did"/>
+        <package android:name="com.sonyliv"/>
     </queries>
 </manifest>

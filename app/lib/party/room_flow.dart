@@ -23,23 +23,23 @@ abstract final class RoomFlow {
   static Future<String?> join(
     BuildContext context,
     ApiClient api,
-    String code,
-  ) async {
+    String code, {
+    bool Function()? isCurrent,
+    VoidCallback? onOpened,
+  }) async {
     final c = code.trim().toUpperCase();
     if (c.isEmpty) return 'Enter a room code first';
     final PartyInfo? party;
     try {
       party = await api.getParty(c);
     } catch (e) {
+      if (!context.mounted || isCurrent?.call() == false) return null;
       return 'Couldn’t reach SyncRoom. Check your connection.';
     }
+    if (!context.mounted || isCurrent?.call() == false) return null;
     if (party == null) return 'No room with that code';
-    if (!context.mounted) return null;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => JoinPartyScreen(api: api, party: party!),
-      ),
-    );
+    onOpened?.call();
+    await JoinPartyRoute(api: api, party: party).show(context);
     return null;
   }
 
@@ -73,12 +73,18 @@ class _CodeSheetState extends State<_CodeSheet> {
   }
 
   Future<void> _go() async {
+    if (_busy) return;
+    final c = _code.text.trim().toUpperCase();
+    if (c.isEmpty) {
+      setState(() => _error = 'Enter a room code first');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
     });
     final navigator = Navigator.of(context);
-    final c = _code.text.trim().toUpperCase();
+    final route = ModalRoute.of(context);
     // Check first, so a typo keeps the sheet open with the message.
     PartyInfo? party;
     String? error;
@@ -88,8 +94,11 @@ class _CodeSheetState extends State<_CodeSheet> {
     } catch (_) {
       error = 'Couldn’t reach SyncRoom. Check your connection.';
     }
-    if (c.isEmpty) error = 'Enter a room code first';
     if (!mounted) return;
+    if (route?.isCurrent != true) {
+      setState(() => _busy = false);
+      return;
+    }
     if (error != null) {
       setState(() {
         _busy = false;
@@ -99,11 +108,7 @@ class _CodeSheetState extends State<_CodeSheet> {
     }
     navigator.pop();
     if (!widget.parent.mounted) return;
-    await Navigator.of(widget.parent).push(
-      MaterialPageRoute<void>(
-        builder: (_) => JoinPartyScreen(api: widget.api, party: party!),
-      ),
-    );
+    await JoinPartyRoute(api: widget.api, party: party!).show(widget.parent);
   }
 
   @override

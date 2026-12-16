@@ -2,8 +2,13 @@ import { Server, type Connection, type ConnectionContext, type WSMessage } from 
 import {
   PROTOCOL_VERSION,
   MAX_CHAT_LENGTH,
+  MAX_MEMBERS,
   HOST_GRACE_MS,
   LEAVE_CLOSE_CODE,
+  REACT_BURST,
+  REACT_PER_SEC,
+  ROOM_FULL_CLOSE_CODE,
+  canJoin,
   applyControl,
   applyHeartbeat,
   initialState,
@@ -18,6 +23,9 @@ import {
 } from "./protocol";
 import type { Env } from "./env";
 import { Sfu, SfuError, parseSessionDescription, parseTracks } from "./sfu";
+import { presenceJoin, presenceLeave, presenceSafely } from "./presence";
+import { roomOptions, type RoomOptions } from "./room-options";
+import { reserveVoiceSession } from "./voice-session-limit";
 
 /** Header the Worker sets after verifying the session; never trusted from clients. */
 export const USER_HEADER = "x-wp-user";
@@ -30,12 +38,19 @@ interface ConnState {
   msgs: Bucket;
   /** When we last told this connection to slow down (one notice a second). */
   warnedAt?: number;
+  /** Reactions from this connection; dropped silently when empty. */
+  react?: Bucket;
+  /** Companion-mode "I'm at" reports (see AT_BURST). */
+  reports?: Bucket;
   voice?: { sessionId: string; track: string; muted: boolean };
 }
 
 /** Per-connection message budget: bursts of 40, then 10 a second. */
 const MSG_BURST = 40;
 const MSG_PER_SEC = 10;
+/** "I'm at" reports: bursts of 3, then one every 2 seconds. */
+const AT_BURST = 3;
+const AT_PER_SEC = 0.5;
 
 export type VoiceOp = "ice" | "session" | "tracks" | "renegotiate" | "close";
 export interface VoiceResult {
@@ -51,9 +66,11 @@ export interface VoiceReply {
 /** SFU sessions are remembered per party so members can only pull each other's tracks. */
 const SFU_KEY = (sessionId: string) => `sfu:${sessionId}`;
 
-interface RoomMeta {
+interface RoomMeta extends Partial<RoomOptions> {
   hostUserId: string;
   title: string;
+  /** New companion rooms reserve initial control and one seat until their creator arrives. */
+  creatorPending?: boolean;
 }
 
 /**
@@ -77,7 +94,8 @@ export class PartyRoom extends Server<Env> {
       this.ctx.storage.get<number>("hostAwaySince"),
       this.ctx.storage.get<RoomMeta>("meta"),
     ]);
-    this.state = state ?? initialState(Date.now());
+    // States stored before `mediaTitle` existed lack it.
+    this.state = state ? { ...state, mediaTitle: state.mediaTitle ?? null } : initialState(Date.now());
     this.host = host ?? null;
     this.hostAwaySince = hostAwaySince ?? null;
     this.meta = meta ?? null;
@@ -95,28 +113,45 @@ export class PartyRoom extends Server<Env> {
 
   /** Called by the Worker (RPC) right after the party row is created in D1. */
   async init(meta: RoomMeta) {
-    this.meta = meta;
-    await this.ctx.storage.put("meta", meta);
+    // A retried create must never re-reserve the creator's seat or reset control.
+    if (this.meta) return;
+    this.meta = { ...meta, creatorPending: Boolean(meta.appId && meta.appId !== "youtube") };
+    await this.ctx.storage.put("meta", this.meta);
   }
 
   /** Called by the Worker (RPC) for the lobby preview. */
   async snapshot() {
-    return { state: this.state, host: this.host, members: this.members(), now: Date.now() };
+    return { ...this.options, state: this.state, host: this.host, members: this.members(), now: Date.now() };
   }
 
-  onConnect(conn: Connection, ctx: ConnectionContext) {
+  async onConnect(conn: Connection, ctx: ConnectionContext) {
     const raw = ctx.request.headers.get(USER_HEADER);
     if (!raw) {
       conn.close(4001, "unauthenticated");
       return;
     }
     const user = JSON.parse(raw) as Member;
+    const maxMembers = this.meta?.creatorPending && user.id !== this.meta.hostUserId ? MAX_MEMBERS - 1 : MAX_MEMBERS;
+    if (!canJoin(this.presentUserIds(conn.id), user.id, maxMembers)) {
+      // No state is set, so this socket never counts as a member.
+      this.send(conn, { t: "err", code: "room_full", msg: "This party is full" });
+      conn.close(ROOM_FULL_CLOSE_CODE, "room full");
+      return;
+    }
     const now = Date.now();
     conn.setState({ user, joinedAt: now, chat: { tokens: 5, at: now }, msgs: { tokens: MSG_BURST, at: now } });
+    if (!this.hasOtherConnection(user.id, conn.id)) {
+      this.ctx.waitUntil(presenceSafely(presenceJoin(this.env.DB, user.id, this.name, now)));
+    }
+    if (this.meta?.creatorPending && user.id === this.meta.hostUserId) {
+      this.meta = { ...this.meta, creatorPending: false };
+      await this.ctx.storage.put("meta", this.meta);
+    }
 
     this.refreshHost();
     this.send(conn, {
       t: "welcome",
+      ...this.options,
       v: PROTOCOL_VERSION,
       you: user,
       host: this.host,
@@ -129,11 +164,16 @@ export class PartyRoom extends Server<Env> {
   }
 
   onClose(conn: Connection, code: number) {
+    // Turned away before joining (unauthenticated, room full): nothing changed.
+    if (!conn.state) return;
     // The closing socket may still be listed; exclude it explicitly.
     // A host who leaves on purpose hands over at once; a dropped one gets the grace period.
     // Only the host's own deliberate leave skips the grace period; a guest
     // leaving must not cut short an absent host's grace.
     const user = (conn.state as ConnState | null)?.user.id;
+    if (user && !this.hasOtherConnection(user, conn.id)) {
+      this.ctx.waitUntil(presenceSafely(presenceLeave(this.env.DB, user, this.name)));
+    }
     this.refreshHost(conn.id, code === LEAVE_CLOSE_CODE && user === this.host);
     this.broadcastMembers(undefined, conn.id);
     if ((conn.state as ConnState | null)?.voice) this.broadcastVoice(conn.id);
@@ -156,12 +196,20 @@ export class PartyRoom extends Server<Env> {
   }
 
   private async voiceCall(userId: string, op: VoiceOp, body: any): Promise<VoiceResult> {
+    if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
+    if (!this.options.voiceOn) return { status: 403, body: { error: "voice_disabled" } };
     const sfu = this.sfu();
     if (!sfu) return { status: 503, body: { error: "voice_unavailable" } };
-    if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
     try {
       if (op === "ice") return { status: 200, body: { iceServers: await sfu.iceServers() } };
       if (op === "session") {
+        let reserved: boolean;
+        try {
+          reserved = await reserveVoiceSession(this.env.DB, userId);
+        } catch {
+          return { status: 503, body: { error: "voice_unavailable" } };
+        }
+        if (!reserved) return { status: 429, body: { error: "rate_limited" } };
         const { sessionId } = await sfu.newSession();
         await this.ctx.storage.put(SFU_KEY(sessionId), userId);
         return { status: 201, body: { sessionId } };
@@ -261,6 +309,7 @@ export class PartyRoom extends Server<Env> {
       }
 
       case "chat": {
+        if (!this.options.chatOn) return this.send(conn, { t: "err", code: "chat_disabled", msg: "chat is disabled in this party" });
         const text = msg.text.trim();
         if (!text) return;
         if (text.length > MAX_CHAT_LENGTH) return this.send(conn, { t: "err", code: "too_long", msg: `max ${MAX_CHAT_LENGTH} characters` });
@@ -268,6 +317,22 @@ export class PartyRoom extends Server<Env> {
         conn.setState({ ...me, chat: bucket });
         if (!ok) return this.send(conn, { t: "err", code: "rate_limited", msg: "slow down" });
         this.broadcastMsg({ t: "chat", id: crypto.randomUUID(), from: me.user, text, at: now });
+        return;
+      }
+
+      case "react": {
+        const [ok, react] = takeToken(me.react ?? { tokens: REACT_BURST, at: now }, now, REACT_BURST, REACT_PER_SEC);
+        conn.setState({ ...me, react });
+        if (!ok) return;
+        this.broadcastMsg({ t: "react", from: me.user.id, e: msg.e, at: now });
+        return;
+      }
+
+      case "at": {
+        const [ok, reports] = takeToken(me.reports ?? { tokens: AT_BURST, at: now }, now, AT_BURST, AT_PER_SEC);
+        conn.setState({ ...me, reports });
+        if (!ok) return this.send(conn, { t: "err", code: "rate_limited", msg: "slow down" });
+        this.broadcastMsg({ t: "at", from: me.user.id, pos: msg.pos, at: now });
         return;
       }
 
@@ -286,6 +351,7 @@ export class PartyRoom extends Server<Env> {
           if (!me.voice) return;
           conn.setState({ ...me, voice: undefined });
         } else {
+          if (!this.options.voiceOn) return this.send(conn, { t: "err", code: "voice_disabled", msg: "voice is disabled in this party" });
           if ((await this.ctx.storage.get<string>(SFU_KEY(msg.sessionId))) !== me.user.id) {
             return this.send(conn, { t: "err", code: "not_your_session", msg: "that voice session is not yours" });
           }
@@ -298,6 +364,10 @@ export class PartyRoom extends Server<Env> {
   }
 
   // --- helpers -------------------------------------------------------------
+
+  private get options(): RoomOptions {
+    return roomOptions(this.meta, this.state.mediaId);
+  }
 
   private isHost(userId: string) {
     return this.host === userId;
@@ -315,6 +385,14 @@ export class PartyRoom extends Server<Env> {
       .filter((c) => c.id !== excludeConn && c.state)
       .sort((a, b) => a.state!.joinedAt - b.state!.joinedAt);
     return [...new Set(conns.map((c) => c.state!.user.id))];
+  }
+
+  /** Whether this user has a socket here besides `connId` (friends presence). */
+  private hasOtherConnection(userId: string, connId: string): boolean {
+    for (const c of this.getConnections<ConnState>()) {
+      if (c.id !== connId && c.state?.user.id === userId) return true;
+    }
+    return false;
   }
 
   private members(excludeConn?: string): Member[] {
@@ -339,6 +417,7 @@ export class PartyRoom extends Server<Env> {
    * Returns true when the host changed.
    */
   private refreshHost(excludeConn?: string, leftOnPurpose = false): boolean {
+    if (this.meta?.creatorPending) return false;
     const now = Date.now();
     const grace = leftOnPurpose ? 0 : this.hostGraceMs;
     const next = nextHost(this.host, this.hostAwaySince, this.presentUserIds(excludeConn), this.meta?.hostUserId, now, grace);

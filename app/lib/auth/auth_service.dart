@@ -64,7 +64,14 @@ class AuthService {
     }
   }
 
+  /// Runs before sign-out while the ID token still works (push unregister).
+  /// Failures don't block signing out.
+  Future<void> Function()? beforeSignOut;
+
   Future<void> signOut() async {
+    try {
+      await beforeSignOut?.call();
+    } catch (_) {}
     if (_googleReady) await GoogleSignIn.instance.signOut();
     await _auth.signOut();
   }

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_MEMBERS,
+  REACTIONS,
+  REACT_BURST,
+  REACT_PER_SEC,
   applyControl,
+  canJoin,
   applyHeartbeat,
   catchUp,
   expectedPosition,
@@ -193,5 +198,62 @@ describe("voice messages", () => {
     expect(parseClientMessage(JSON.stringify({ t: "voice", sessionId: "s1", track: "mic" }))).toBeNull();
     expect(parseClientMessage(JSON.stringify({ t: "voice", sessionId: "s1", track: "bad name!", muted: false }))).toBeNull();
     expect(parseClientMessage(JSON.stringify({ t: "voice", sessionId: "x".repeat(200), track: "mic", muted: false }))).toBeNull();
+  });
+});
+
+describe("reactions", () => {
+  it("accepts every allow-listed emoji", () => {
+    for (const e of REACTIONS) {
+      expect(parseClientMessage(JSON.stringify({ t: "react", e }))).toEqual({ t: "react", e });
+    }
+  });
+
+  it("rejects anything else", () => {
+    for (const e of ["💩", "", "❤", "❤️❤️", 1, null, undefined, ["🔥"], { e: "🔥" }]) {
+      expect(parseClientMessage(JSON.stringify({ t: "react", e }))).toBeNull();
+    }
+    expect(parseClientMessage(JSON.stringify({ t: "react" }))).toBeNull();
+  });
+
+  it("drops extra fields", () => {
+    expect(parseClientMessage(JSON.stringify({ t: "react", e: "🔥", from: "mallory", at: 1 }))).toEqual({ t: "react", e: "🔥" });
+  });
+
+  it("allows a burst, then refills at the reaction rate", () => {
+    let b = { tokens: REACT_BURST, at: T0 };
+    let ok: boolean;
+    for (let i = 0; i < REACT_BURST; i++) {
+      [ok, b] = takeToken(b, T0, REACT_BURST, REACT_PER_SEC);
+      expect(ok).toBe(true);
+    }
+    [ok, b] = takeToken(b, T0, REACT_BURST, REACT_PER_SEC);
+    expect(ok).toBe(false);
+    // One second later, REACT_PER_SEC more get through.
+    let t = T0 + 1000;
+    for (let i = 0; i < REACT_PER_SEC; i++) {
+      [ok, b] = takeToken(b, t, REACT_BURST, REACT_PER_SEC);
+      expect(ok).toBe(true);
+    }
+    [ok, b] = takeToken(b, t, REACT_BURST, REACT_PER_SEC);
+    expect(ok).toBe(false);
+  });
+});
+
+describe("canJoin", () => {
+  const room = (n: number) => Array.from({ length: n }, (_, i) => `u${i}`);
+
+  it("lets people in up to MAX_MEMBERS", () => {
+    expect(MAX_MEMBERS).toBe(8);
+    expect(canJoin([], "a")).toBe(true);
+    expect(canJoin(room(7), "new")).toBe(true);
+    expect(canJoin(room(8), "new")).toBe(false);
+  });
+
+  it("always lets someone already in the room back in", () => {
+    expect(canJoin(room(8), "u3")).toBe(true);
+  });
+
+  it("counts distinct people, not devices", () => {
+    expect(canJoin([...room(7), "u0", "u1"], "new")).toBe(true);
   });
 });
