@@ -87,7 +87,7 @@ everything runs against the Firebase Auth emulator (Java 21+):
 npx firebase-tools emulators:start --only auth --project demo-watch-party
 ```
 
-Server (Node 22+):
+Use Node 22.19.0 or newer for the Worker toolchain.
 
 ```sh
 cd server

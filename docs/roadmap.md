@@ -7,19 +7,18 @@ Run the [phone test](phone-test.md) before making that call.
 
 ## 1. Establish a reliable baseline
 
-The starting point on `main` is [#16](https://github.com/ajitpratap0/watch-party/pull/16).
-It includes YouTube sync, companion countdowns, chat, reactions, friend
-presence, invite links, push requests and a voice prototype. Use the
-[integration tracker](https://github.com/ajitpratap0/watch-party/issues/13)
-for merge order. The local `codex/private-beta-reliability` branch combines
-the following work for testing. Check the revision before installing it.
+The [MVP](https://github.com/ajitpratap0/watch-party/pull/16) includes YouTube
+sync, companion countdowns, chat, reactions, friend presence, invite links,
+push requests and a voice prototype. Check the app and Worker revisions
+before testing and use the [integration tracker](https://github.com/ajitpratap0/watch-party/issues/13)
+for merge order.
 
-| Work | State | How to verify |
+| Work | Pull request | How to verify |
 |---|---|---|
-| Room settings and voice limits | [Draft #17](https://github.com/ajitpratap0/watch-party/pull/17) | Join as a guest first, hand over the remote and reconnect. Disabled chat and voice stay disabled. A muted join publishes no audible speech. |
-| Invite, friend and playback races | [Draft #18](https://github.com/ajitpratap0/watch-party/pull/18) | Open repeated invites and switch titles while a player read is pending. Only the intended room opens and the newest title plays. |
-| Reconnects, drafts and presence | `codex/reconnect-reliability` | Drop the host connection, reconnect during the grace period and send the preserved draft. A departed guest cannot invite using stale presence. |
-| Phone diagnostics and slow requests | `codex/phase-zero-readiness` | Compare the screen and copied report, including voice-only sessions. Stall a request and confirm the UI recovers without resending it. |
+| Room settings and voice limits | [#17](https://github.com/ajitpratap0/watch-party/pull/17) | Join as a guest first, hand over the remote and reconnect. Disabled chat and voice stay disabled. A muted join publishes no audible speech. |
+| Invite, friend and playback races | [#18](https://github.com/ajitpratap0/watch-party/pull/18) | Open repeated invites and switch titles while a player read is pending. Only the intended room opens and the newest title plays. |
+| Phone diagnostics and slow requests | [#21](https://github.com/ajitpratap0/watch-party/pull/21) | Compare the screen and copied report, including voice-only sessions. Stall a request and confirm the UI recovers without resending it. |
+| Reconnects, drafts and presence | [#22](https://github.com/ajitpratap0/watch-party/pull/22) | Drop the host connection, reconnect during the grace period and send the preserved draft. A departed guest cannot invite using stale presence. |
 
 ### Evidence needed to complete Phase 0
 
