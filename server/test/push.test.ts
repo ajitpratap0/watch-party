@@ -288,6 +288,28 @@ describe("POST /api/parties/:id/invite", () => {
     b.ws.close();
   });
 
+  it("reserves whole recipient batches across simultaneous invites in different rooms", async () => {
+    await befriend("alice", "bob");
+    await befriend("alice", "carol");
+    await put(bob, { token: device("bob-phone") });
+    await put(carol, { token: device("carol-phone") });
+    const codes = [await newParty(alice), await newParty(alice)];
+    // Leave three slots. Only one two-person request can fit, even with duplicates.
+    const now = Date.now();
+    await env.DB.batch(Array.from({ length: MAX_INVITES_PER_WINDOW - 3 }, () =>
+      env.DB.prepare("INSERT INTO invite_log VALUES ('alice', 'bob', ?, ?)").bind(codes[0], now)));
+    const results = await Promise.all(codes.map((code) => invite(code, alice, ["bob", "carol", "bob"])));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 429]);
+    expect(await results.find((r) => r.status === 200)!.json()).toEqual({ invited: 2 });
+    expect(await results.find((r) => r.status === 429)!.json()).toEqual({ error: "rate_limited" });
+    expect(google.sent.map((s) => s.token).sort()).toEqual([device("bob-phone"), device("carol-phone")]);
+    expect((await invite(codes[1], alice, ["carol"])).status).toBe(200);
+    expect((await invite(codes[0], alice, ["bob"])).status).toBe(429);
+    expect(google.sent).toHaveLength(3);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM invite_log WHERE sender_id = 'alice'").first("n"))
+      .toBe(MAX_INVITES_PER_WINDOW);
+  });
+
   it(`rate-limits each sender to ${MAX_INVITES_PER_WINDOW} invites per window`, async () => {
     await befriend("alice", "bob");
     await befriend("alice", "carol");
