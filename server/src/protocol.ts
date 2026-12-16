@@ -10,6 +10,7 @@
  */
 
 import { isValidCompanionId } from "./companion";
+import type { RoomOptions } from "./room-options";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -73,7 +74,7 @@ export type ClientMessage =
 
 /** Server → client */
 export type ServerMessage =
-  | {
+  | (RoomOptions & {
       t: "welcome";
       v: number;
       you: Member;
@@ -82,7 +83,7 @@ export type ServerMessage =
       members: Member[];
       voice: VoicePeer[];
       now: number;
-    }
+    })
   | { t: "pong"; c: number; s: number }
   | { t: "state"; state: PlaybackState; by: string }
   | { t: "members"; members: Member[]; host: string | null }
@@ -94,7 +95,7 @@ export type ServerMessage =
   | { t: "at"; from: string; pos: number; at: number }
   | { t: "err"; code: ErrorCode; msg: string };
 
-export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long" | "not_your_session" | "room_full";
+export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long" | "not_your_session" | "room_full" | "chat_disabled" | "voice_disabled";
 
 export const MAX_CHAT_LENGTH = 500;
 export const MIN_RATE = 0.25;

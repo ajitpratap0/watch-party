@@ -161,7 +161,7 @@ class ProfileView extends StatelessWidget {
                                 style: theme.textTheme.titleLarge,
                               ),
                               Text(
-                                '$how • $apps ${apps == 1 ? 'app' : 'apps'} linked',
+                                '$how • $apps ${apps == 1 ? 'app' : 'apps'} saved',
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: scheme.onSurfaceVariant,

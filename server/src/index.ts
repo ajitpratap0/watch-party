@@ -8,6 +8,7 @@ import { links } from "./links";
 import { PartyRoom, USER_HEADER, type VoiceOp } from "./party";
 import { devices, inviteFriends, inviteUrl, notifyFriendsOfStart } from "./push";
 import type { Member } from "./protocol";
+import { parseRoomCreate } from "./room-options";
 
 export { PartyRoom };
 
@@ -116,8 +117,9 @@ function randomId(bytes = 32): string {
 
 app.post("/api/parties", async (c) => {
   const user = c.get("user");
-  const body = await c.req.json<{ title?: string }>().catch(() => ({}) as { title?: string });
-  const title = (body.title ?? `${user.name}'s party`).slice(0, 80);
+  const body = parseRoomCreate(await c.req.text(), `${user.name}'s party`);
+  if (!body) return c.json({ error: "bad_request" }, 400);
+  const { title, ...options } = body;
   const id = partyCode();
   const now = Date.now();
   // Count and insert in one statement, so parallel requests can't slip past the limit.
@@ -130,11 +132,11 @@ app.post("/api/parties", async (c) => {
     .run();
   if (inserted.meta.changes === 0) return c.json({ error: "rate_limited" }, 429);
   const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
-  await room.init({ hostUserId: user.id, title });
+  await room.init({ hostUserId: user.id, title, ...options });
   if (c.env.NOTIFY_FRIENDS_ON_START === "true") {
     c.executionCtx.waitUntil(notifyFriendsOfStart(c.env, user, { id, title, url: inviteUrl(c.req.url, id) }));
   }
-  return c.json({ id, title, hostUserId: user.id }, 201);
+  return c.json({ id, title, hostUserId: user.id, ...options }, 201);
 });
 
 app.get("/api/parties/:id", async (c) => {
@@ -144,7 +146,8 @@ app.get("/api/parties/:id", async (c) => {
     .first();
   if (!row) return c.json({ error: "not_found" }, 404);
   const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
-  return c.json({ ...row, live: await room.snapshot() });
+  const { appId, chatOn, voiceOn, ...live } = await room.snapshot();
+  return c.json({ ...row, appId, chatOn, voiceOn, live });
 });
 
 /**

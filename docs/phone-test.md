@@ -9,6 +9,9 @@ or whether voice moves to LiveKit (see the plan's "Voice and video" section).
   least one person outside India if possible.
 - Install the debug APK from the latest CI run on `main` (artifact
   `watch-party-debug-apk`), built against the deployed server.
+- For a pre-release test, use builds and a Worker from the same revision
+  with the voice session migration applied. Use a voice-enabled Worker for
+  the audio checks.
 - One person creates a party and shares the 8-letter code; the others join.
 - The chart icon in the room header opens **Sync stats**: drift now, median,
   95th percentile and worst, the share within 0.25 s, clock offset and best
@@ -33,10 +36,12 @@ mute and the red button to leave.
 | Check | Pass |
 |---|---|
 | Join time on the Voice line in Sync stats | under 2 s |
+| Enable **Join rooms muted** before joining and speak immediately | no audio reaches the other phone until unmuted |
 | Audio quality, India to India and India to abroad | clear, no robot voice |
 | Mouth-to-ear delay (count "1, 2, 3" together) | feels like a phone call |
 | Mute/unmute shows up for others | yes |
 | Wi-Fi to mobile data while talking | voice back within 5 s |
+| Leave voice while changing networks | no automatic rejoin and no lingering mic indicator |
 
 ## 3. Echo (5 minutes)
 
@@ -50,6 +55,21 @@ With the video playing out loud on speakers (no headphones), one person talks:
 
 If video sound leaks through the mic, the app needs headphones-recommended or
 push-to-talk when video plays out loud.
+
+## 4. Companion invites and room settings
+
+1. Pick Netflix, turn off live chat and voice, then tap **Invite**. Keep
+   the creator on the creation screen.
+2. On a second phone with Netflix absent from the saved list, open the
+   invite. Check that the preview says Netflix and joining is available.
+   Join first. The guest should see a waiting message and no remote.
+3. Launch a title on the creator's phone. Check that both phones show the
+   same title. Have the creator tap **Start 3-2-1**. Each person should
+   press play in their own app when the countdown ends.
+4. Pass the remote and reconnect. Chat and voice should stay hidden on both
+   phones, and emoji reactions should still work.
+5. Have the new host paste a YouTube link. Check that the room badge and
+   a newly opened invite both show YouTube and the video plays in SyncRoom.
 
 ## Report back
 
