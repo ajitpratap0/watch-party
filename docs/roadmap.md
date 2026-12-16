@@ -7,18 +7,18 @@ Run the [phone test](phone-test.md) before making that call.
 
 ## 1. Establish a reliable baseline
 
-The starting point on `main` is [#16](https://github.com/ajitpratap0/watch-party/pull/16).
-It includes YouTube sync, companion countdowns, chat, reactions, friend
-presence, invite links, push requests and a voice prototype. Use the
-[integration tracker](https://github.com/ajitpratap0/watch-party/issues/13)
-for merge order. Test the latest combined revision before installing it.
+The [MVP](https://github.com/ajitpratap0/watch-party/pull/16) includes YouTube
+sync, companion countdowns, chat, reactions, friend presence, invite links,
+push requests and a voice prototype. Check the app and Worker revisions
+before testing and use the [integration tracker](https://github.com/ajitpratap0/watch-party/issues/13)
+for merge order.
 
-| Work | State | How to verify |
+| Work | Pull request | How to verify |
 |---|---|---|
-| Room settings and voice limits | [Draft #17](https://github.com/ajitpratap0/watch-party/pull/17) | Join as a guest first, hand over the remote and reconnect. Disabled chat and voice stay disabled. A muted join publishes no audible speech. |
-| Invite, friend and playback races | [Draft #18](https://github.com/ajitpratap0/watch-party/pull/18) | Open repeated invites and switch titles while a player read is pending. Only the intended room opens and the newest title plays. |
-| Reconnects, drafts and presence | Separate local branch `codex/reconnect-reliability` | Drop the host connection, reconnect during the grace period and send the preserved draft. A departed guest cannot invite using stale presence. |
-| Phone diagnostics and slow requests | This milestone | Compare the screen and copied report, including voice-only sessions. Stall a request and confirm the UI recovers without resending it. |
+| Room settings and voice limits | [#17](https://github.com/ajitpratap0/watch-party/pull/17) | Join as a guest first, hand over the remote and reconnect. Disabled chat and voice stay disabled. A muted join publishes no audible speech. |
+| Invite, friend and playback races | [#18](https://github.com/ajitpratap0/watch-party/pull/18) | Open repeated invites and switch titles while a player read is pending. Only the intended room opens and the newest title plays. |
+| Phone diagnostics and slow requests | [#21](https://github.com/ajitpratap0/watch-party/pull/21) | Compare the screen and copied report, including voice-only sessions. Stall a request and confirm the UI recovers without resending it. |
+| Reconnects, drafts and presence | [#22](https://github.com/ajitpratap0/watch-party/pull/22) | Drop the host connection, reconnect during the grace period and send the preserved draft. A departed guest cannot invite using stale presence. |
 
 ### Evidence needed to complete Phase 0
 
@@ -37,20 +37,12 @@ results identify a transport or audio limitation.
 
 ## 2. Finish the private beta journey
 
-1. **Create and return.** Verify that a timed-out host can recover without
-   creating duplicate rooms. The client currently warns about uncertain
-   creation. A safe retry across a lost response still needs server support.
-2. **Invite and join.** Verify app links and notification taps on Android and
-   iOS with the app foregrounded, backgrounded and closed. Each tap should
-   lead to one preview for the right room. Provide the link and room code
-   when push is unavailable. Check device registration across account changes.
-3. **Stay together.** Exercise a full eight-person room, ordinary network
-   drops, host succession, failed voice joins and a retry. Verify that a
-   ninth distinct participant sees a clear room-full message. Check network
-   failures while sending chat separately from local draft preservation.
-4. **Watch in another app.** Verify countdown, manual position reports and
-   links for each supported companion service. Check that a title change
-   clears the old position reports and that guests understand when to press play.
+| Journey | Verified locally | Still to verify or build |
+|---|---|---|
+| Create and return | A manual retry from the same screen with unchanged settings recovers the original room after a lost response. Parallel retries consume one quota slot. Migration 0007 preserves existing rooms. | Test a network switch during creation on a phone. Closing the screen or restarting the app loses the retry key. |
+| Invite and join | Invite routing tests cover repeated taps. Sign-out attempts to remove device registrations even when a response was lost. | Verify links and push delivery on Android and iOS with the app open, backgrounded and closed. Check account switching when a registration finishes late or cleanup is offline. |
+| Stay together | Eight clients joined. A ninth received the full-room state and joined after a seat opened. Extra devices belonging to one member kept the same seat and host role. | Verify voice failure and recovery with eight people. Check chat delivery during network loss separately from draft preservation. |
+| Watch in another app | The Flutter client and local Worker shared a countdown and guest position. A new episode clears old reports and offsets. Malformed Netflix and Prime Video links fall back to title search. | Open each service on both platforms, check title search and confirm that guests know when to press play. |
 
 ## 3. Prepare a release candidate
 

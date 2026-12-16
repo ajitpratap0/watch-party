@@ -19,6 +19,7 @@ class _Session extends FakeSession {
 
   void showTitle(
     String mediaId, {
+    String? title,
     bool playing = false,
     int? refTime,
     int version = 1,
@@ -30,6 +31,7 @@ class _Session extends FakeSession {
       host: me.id,
       state: PlaybackState(
         mediaId: mediaId,
+        mediaTitle: title,
         playing: playing,
         position: 0,
         refTime: refTime ?? now,
@@ -77,6 +79,21 @@ void main() {
       expect(session.countdowns, [0]);
     });
   }
+
+  testWidgets('a new episode title resets offsets for the same provider ID', (
+    tester,
+  ) async {
+    final session = await mount(tester);
+    session.showTitle('nf:first', title: 'Episode 1');
+    await tester.pump();
+    await tester.tap(find.text('+10'));
+    await tester.pump();
+    session.showTitle('nf:first', title: 'Episode 2', version: 2);
+    await tester.pump();
+    expect(find.text('You’re in sync with the host'), findsOneWidget);
+    await tester.tap(find.text('I’m here'));
+    expect(session.reports, [0]);
+  });
 
   testWidgets('pause and play on the same title preserve the viewer offset', (
     tester,

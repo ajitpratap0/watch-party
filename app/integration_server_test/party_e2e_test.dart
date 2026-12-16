@@ -47,9 +47,118 @@ Future<TokenProvider> emulatorGuest(String emulator) async {
   return () async => token;
 }
 
+/// Let the Worker commit the first room, then lose the response in transit.
+class _LoseFirstCreate extends http.BaseClient {
+  final _transport = http.Client();
+  String? originalId;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final response = await _transport.send(request);
+    if (originalId == null &&
+        request.method == 'POST' &&
+        request.url.path == '/api/parties' &&
+        response.statusCode == 201) {
+      final body = await response.stream.bytesToString();
+      originalId = (jsonDecode(body) as Map<String, dynamic>)['id'] as String;
+      throw http.ClientException('Simulated lost creation response');
+    }
+    return response;
+  }
+
+  @override
+  void close() => _transport.close();
+}
+
 void main() {
   final base = Platform.environment['WP_API'];
   final emulator = Platform.environment['WP_AUTH_EMULATOR'] ?? '127.0.0.1:9099';
+
+  test(
+    'manual retry recovers the committed room after a lost creation response',
+    () async {
+      final transport = _LoseFirstCreate();
+      addTearDown(transport.close);
+      final api = ApiClient(
+        base: Uri.parse(base!),
+        token: await emulatorGuest(emulator),
+        httpClient: transport,
+      );
+      Future<PartyInfo> create() => api.createParty(
+        title: 'Retry night',
+        appId: 'prime',
+        voiceOn: false,
+        idempotencyKey: 'same-request-after-lost-response',
+      );
+      await expectLater(create(), throwsA(isA<http.ClientException>()));
+      final recovered = await create();
+      expect(recovered.id, transport.originalId);
+      final preview = (await api.getParty(recovered.id))!;
+      expect(
+        (preview.title, preview.appId, preview.voiceOn, preview.chatOn),
+        ('Retry night', 'prime', false, true),
+      );
+    },
+    skip: base == null ? 'set WP_API to run against a server' : false,
+  );
+
+  test(
+    'a ninth viewer sees a full room and can join after a seat opens',
+    () async {
+      final users = await Future.wait(
+        List.generate(9, (_) async {
+          return ApiClient(
+            base: Uri.parse(base!),
+            token: await emulatorGuest(emulator),
+          );
+        }),
+      );
+      final party = await users.first.createParty(title: 'Eight seats');
+      final sessions = <PartySession>[];
+      addTearDown(() {
+        for (final session in sessions) {
+          session.dispose();
+        }
+      });
+      PartySession connect(ApiClient api) {
+        final session = PartySession(
+          party.id,
+          PartyClient(uri: () => api.partySocketUri(party.id)),
+        );
+        sessions.add(session);
+        return session;
+      }
+
+      final host = connect(users.first);
+      await until(() => host.isHost, what: 'host has control');
+      for (final user in users.skip(1).take(7)) {
+        connect(user);
+      }
+      await until(
+        () => sessions.every((s) => s.ready && s.members.length == 8),
+        what: 'all eight viewers see the full room',
+      );
+      final ninth = connect(users.last);
+      await until(
+        () => ninth.roomFull && ninth.status == ConnectionStatus.closed,
+        what: 'ninth viewer received room-full state',
+      );
+      expect(ninth.me, isNull);
+      sessions.removeAt(1).dispose();
+      await until(() => host.members.length == 7, what: 'a seat opened');
+      final retried = connect(users.last);
+      await until(
+        () =>
+            retried.ready &&
+            retried.members.length == 8 &&
+            host.members.length == 8,
+        what: 'ninth viewer joined on retry',
+      );
+      expect(retried.hostId, host.me!.id);
+      expect(ninth.status, ConnectionStatus.closed);
+    },
+    skip: base == null ? 'set WP_API to run against a server' : false,
+  );
 
   test(
     'a quiet companion room keeps its settings across a host change',
@@ -104,6 +213,18 @@ void main() {
       }
       host.load('nf:80100171', title: 'Opening movie');
       await until(() => guest.state.mediaId == 'nf:80100171');
+      host.countdown(30);
+      await until(
+        () => host.state.playing && guest.state.playing,
+        what: 'both phones received the countdown',
+      );
+      expect(host.state.refTime, guest.state.refTime);
+      expect(guest.state.expectedPosition(guest.state.refTime - 1), 30);
+      guest.reportPosition(32);
+      await until(
+        () => host.positionReports[guest.me!.id]?.pos == 32,
+        what: 'host received the guest position',
+      );
       host.handOver(guest.me!.id);
       await until(
         () => guest.isHost && !host.isHost,
@@ -137,6 +258,7 @@ void main() {
       );
       guest.load('nf:80100172', title: 'Movie night');
       await until(() => host.state.mediaId == 'nf:80100172');
+      expect(host.positionReports, isEmpty);
       expect(host.chat, isEmpty);
       final rejoined = connect(owner);
       await until(() => rejoined.me != null);

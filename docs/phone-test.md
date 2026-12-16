@@ -8,10 +8,10 @@ Use this test to measure playback and audio on real phones. The
 - Use at least two phones, including one in India and one abroad for the
   release check. Include Wi-Fi and mobile data.
 - Record the app and Worker revisions. Use matching builds and a Worker
-  with the voice session migration applied and voice enabled. For Android,
-  check that the CI artifact
+  with voice enabled and migrations through `0007_party_creation_key.sql`
+  applied. For Android, check that the CI artifact
   `watch-party-debug-apk` points to the intended Worker before using it.
-- One person creates a party and shares the 8-letter code with the group.
+- One person creates a party and shares the 8-character code with the group.
 - Open **Sync stats** from the chart icon. If there are prior readings,
   tap **Reset** before measuring the video. Keep the same host for
   the drift run. **Copy report** works even without any drift samples.
@@ -93,6 +93,25 @@ push-to-talk when video plays out loud.
    phones, and emoji reactions should still work.
 5. Have the new host paste a YouTube link. Check that the room badge and
    a newly opened invite both show YouTube and the video plays in SyncRoom.
+
+## 5. Private beta checks
+
+- Switch networks while creating a room. If creation times out, keep the
+  same screen and settings. Tap **Invite** again. Compare the code with
+  the original if another phone received the first invite.
+- Try the invite link and notification with the app open, backgrounded
+  and closed. Each tap should open one preview for the intended room.
+  Verify that sharing the link and entering the code work without push.
+- On a shared phone, sign out and switch accounts while registration is
+  pending. Check which account receives a new invite. Repeat offline and
+  after reconnecting. Record any notification for the previous account
+  without saving device tokens.
+- Fill all eight seats. A second device on one account should share its
+  seat. A ninth account should see the full-room message until someone
+  leaves on their last device and the ninth viewer tries again.
+- Report a position and change episodes. Confirm the new episode starts
+  without the previous offset or reports. Repeat with a viewer leaving and
+  returning, then check both a valid streaming link and a title search.
 
 ## Report back
 

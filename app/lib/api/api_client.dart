@@ -99,16 +99,17 @@ class ApiClient {
 
   Future<PartyInfo> createParty({
     String? title,
+    String? idempotencyKey,
     String appId = 'youtube',
     bool chatOn = true,
     bool voiceOn = true,
   }) async {
-    final res = await _send('POST', '/api/parties', {
-      'title': ?title,
-      'appId': appId,
-      'chatOn': chatOn,
-      'voiceOn': voiceOn,
-    });
+    final res = await _send(
+      'POST',
+      '/api/parties',
+      {'title': ?title, 'appId': appId, 'chatOn': chatOn, 'voiceOn': voiceOn},
+      {'idempotency-key': ?idempotencyKey},
+    );
     if (res.statusCode != 201) throw ApiException(res.statusCode, res.body);
     return PartyInfo.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
@@ -234,6 +235,7 @@ class ApiClient {
     String method,
     String path, [
     Map<String, Object?>? body,
+    Map<String, String> headers = const {},
   ]) async {
     final abort = Completer<void>();
     var expired = false;
@@ -250,6 +252,7 @@ class ApiClient {
               abortTrigger: abort.future,
             )
             ..headers['content-type'] = 'application/json'
+            ..headers.addAll(headers)
             ..headers.addAll({if (t != null) 'authorization': 'Bearer $t'});
       if (body != null) req.body = jsonEncode(body);
       return http.Response.fromStream(await _http.send(req));

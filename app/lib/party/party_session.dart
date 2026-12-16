@@ -97,6 +97,7 @@ class PartySession extends ChangeNotifier {
         me = m.you;
         hostId = m.host;
         members = m.members;
+        _prunePositionReports();
         _appId = m.appId ?? _appId;
         _chatOn = m.chatOn ?? _chatOn;
         _voiceOn = m.voiceOn ?? _voiceOn;
@@ -115,6 +116,7 @@ class PartySession extends ChangeNotifier {
         _setState(m.state, by: m.by);
       case MembersUpdate():
         members = m.members;
+        _prunePositionReports();
         hostId = m.host;
       case ChatReceived():
         if (!chatOn) return;
@@ -141,10 +143,17 @@ class PartySession extends ChangeNotifier {
     // Ignore anything older than what we have (can happen around reconnects).
     if (s.version < state.version && by != null) return;
     // Reports describe the previous title; drop them when it changes.
-    if (s.mediaId != state.mediaId) positionReports.clear();
+    if (s.mediaId != state.mediaId || s.mediaTitle != state.mediaTitle) {
+      positionReports.clear();
+    }
     state = s;
     lastChangeBy = by;
     _stateChanges.add(s);
+  }
+
+  void _prunePositionReports() {
+    final present = members.map((member) => member.id).toSet();
+    positionReports.removeWhere((id, _) => !present.contains(id));
   }
 
   // --- host controls -------------------------------------------------------
