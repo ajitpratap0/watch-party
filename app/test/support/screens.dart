@@ -40,10 +40,11 @@ Map<String, Future<Widget> Function()> figmaScreens() {
     ),
   );
 
-  final party = PartyInfo(
+  PartyInfo preview(String mediaId) => PartyInfo(
     id: 'K7Q2MX',
     title: 'Friday Movie Night',
     hostUserId: 'u1',
+    mediaId: mediaId,
   );
 
   /// [companion]: a Netflix title in companion mode, with you as host.
@@ -109,12 +110,11 @@ Map<String, Future<Widget> Function()> figmaScreens() {
       p,
       RoomView(
         title: 'Friday Movie Night',
-        app: StreamingApp.youtube,
+        app: companion ? StreamingApp.netflix : StreamingApp.youtube,
         session: s,
         player: const ColoredBox(color: Color(0xFF0C0E16)),
         health: ValueNotifier(health),
         voice: voice,
-        chatOn: true,
         events: [RoomEvent(now - 10000, 'Rohan joined the room')],
         chatInput: TextEditingController(),
         videoInput: TextEditingController(),
@@ -136,10 +136,12 @@ Map<String, Future<Widget> Function()> figmaScreens() {
         app(await prefs(), CreatePartyScreen(api: api, userName: 'Kabir Rao')),
     'join_connect_app': () async => app(
       await prefs(),
-      JoinPartyScreen(api: api, party: party, app: StreamingApp.appleTv),
+      JoinPartyScreen(api: api, party: preview('atv:movie')),
     ),
-    'join_ready': () async =>
-        app(await prefs(), JoinPartyScreen(api: api, party: party)),
+    'join_ready': () async => app(
+      await prefs(),
+      JoinPartyScreen(api: api, party: preview('dQw4w9WgXcQ')),
+    ),
     'profile': () async {
       final p = await prefs();
       return app(

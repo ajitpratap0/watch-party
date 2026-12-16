@@ -21,11 +21,16 @@ abstract final class ErrorCodes {
   static const tooLong = 'too_long';
   static const notYourSession = 'not_your_session';
   static const roomFull = 'room_full';
+  static const chatDisabled = 'chat_disabled';
+  static const voiceDisabled = 'voice_disabled';
 }
 
 /// A countdown starts playback this long after the server accepts it.
 const countdownMs = 3500;
 const maxTitleLength = 100;
+
+/// Maximum trimmed chat length in UTF-16 code units, matching the server.
+const maxChatLength = 500;
 
 class PlaybackState {
   const PlaybackState({
@@ -159,6 +164,13 @@ sealed class ServerMessage {
           state: PlaybackState.fromJson(j['state'] as Map<String, dynamic>),
           members: members(j['members']),
           voice: peers(j['voice']),
+          appId: switch (j['appId']) {
+            final String id => id,
+            _ => null,
+          },
+          // A legacy welcome omits these fields. Invalid flags never grant access.
+          chatOn: j.containsKey('chatOn') ? j['chatOn'] == true : null,
+          voiceOn: j.containsKey('voiceOn') ? j['voiceOn'] == true : null,
           serverNow: (j['now'] as num).toInt(),
         );
       case 'pong':
@@ -210,6 +222,9 @@ class Welcome extends ServerMessage {
     required this.state,
     required this.members,
     this.voice = const [],
+    this.appId,
+    this.chatOn,
+    this.voiceOn,
     required this.serverNow,
   });
   final Member you;
@@ -217,6 +232,9 @@ class Welcome extends ServerMessage {
   final PlaybackState state;
   final List<Member> members;
   final List<VoicePeer> voice;
+  final String? appId;
+  final bool? chatOn;
+  final bool? voiceOn;
   final int serverNow;
 }
 
