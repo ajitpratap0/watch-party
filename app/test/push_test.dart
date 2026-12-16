@@ -18,16 +18,18 @@ const host = 'https://watch-party.watchparty-f3678.workers.dev';
 
 class FakeMessaging implements PushMessaging {
   String? token = 'fcm-token-1';
+  Future<String?>? pendingToken;
   PushPayload? initial;
   int permissionAsks = 0;
   final refresh = StreamController<String>.broadcast();
+  Stream<String>? refreshStream;
   final opened = StreamController<PushPayload>.broadcast();
   final foreground = StreamController<PushPayload>.broadcast();
 
   @override
-  Future<String?> getToken() async => token;
+  Future<String?> getToken() async => pendingToken ?? token;
   @override
-  Stream<String> get onTokenRefresh => refresh.stream;
+  Stream<String> get onTokenRefresh => refreshStream ?? refresh.stream;
   @override
   Future<void> deleteToken() async {}
   @override
@@ -55,7 +57,7 @@ class Call {
 
 /// An API over [handle] that records every call with its decoded body.
 (ApiClient, List<Call>) recordingApi(
-  http.Response Function(http.Request req) handle,
+  FutureOr<http.Response> Function(http.Request req) handle,
 ) {
   final calls = <Call>[];
   final api = ApiClient(
@@ -161,7 +163,10 @@ void main() {
       expect(calls, hasLength(1));
       fcm.refresh.add('fcm-token-2');
       await pumpEventQueue();
-      expect(calls.last.body, {'token': 'fcm-token-2', 'platform': 'android'});
+      expect(calls.lastWhere((c) => c.method == 'PUT').body, {
+        'token': 'fcm-token-2',
+        'platform': 'android',
+      });
       expect(push.registeredToken, 'fcm-token-2');
     });
 
@@ -177,6 +182,169 @@ void main() {
       // Signing in again (another account) registers afresh.
       await push.onAuthChanged('bob');
       expect(calls.last.method, 'PUT');
+    });
+
+    test(
+      'sign-out waits for an accepted in-flight registration and removes it',
+      () async {
+        final registered = Completer<http.Response>();
+        (api, calls) = recordingApi(
+          (req) => req.method == 'PUT' ? registered.future : json({'ok': true}),
+        );
+        push.dispose();
+        push = PushService(api: api, messaging: fcm, links: links);
+        final signingIn = push.onAuthChanged('alice');
+        await pumpEventQueue();
+        expect(calls.single.method, 'PUT');
+        var signedOut = false;
+        final signingOut = push.unregister().then((_) => signedOut = true);
+        await pumpEventQueue();
+        expect(signedOut, isFalse);
+        registered.complete(json({'ok': true}));
+        await Future.wait([signingIn, signingOut]);
+        expect(calls.map((c) => '$c'), [
+          'PUT /api/devices',
+          'DELETE /api/devices/fcm-token-1',
+        ]);
+        expect(push.registeredToken, isNull);
+        fcm.refresh.add('late-token');
+        await pumpEventQueue();
+        expect(calls, hasLength(2));
+      },
+    );
+
+    test(
+      'rotations remain ordered and sign-out removes every accepted token',
+      () async {
+        final first = Completer<http.Response>();
+        (api, calls) = recordingApi(
+          (req) =>
+              req.method == 'PUT' &&
+                  jsonDecode(req.body)['token'] == 'fcm-token-1'
+              ? first.future
+              : json({'ok': true}),
+        );
+        push.dispose();
+        push = PushService(api: api, messaging: fcm, links: links);
+        final signingIn = push.onAuthChanged('alice');
+        await pumpEventQueue();
+        fcm.refresh.add('fcm-token-2');
+        await pumpEventQueue();
+        expect(calls, hasLength(1));
+        first.complete(json({'ok': true}));
+        await signingIn;
+        await pumpEventQueue();
+        expect(push.registeredToken, 'fcm-token-2');
+        expect(calls.last.toString(), 'DELETE /api/devices/fcm-token-1');
+        expect(calls.where((c) => c.method == 'DELETE'), hasLength(1));
+        await push.unregister();
+        expect(calls.where((c) => c.method == 'DELETE').map((c) => c.path), [
+          '/api/devices/fcm-token-1',
+          '/api/devices/fcm-token-2',
+        ]);
+        expect(push.registeredToken, isNull);
+      },
+    );
+
+    test(
+      'an initial token lookup cannot overwrite a newer refresh token',
+      () async {
+        final initialToken = Completer<String?>();
+        fcm.pendingToken = initialToken.future;
+        final signingIn = push.onAuthChanged('alice');
+        await pumpEventQueue();
+        fcm.refresh.add('fcm-token-2');
+        await pumpEventQueue();
+        initialToken.complete('fcm-token-1');
+        await signingIn;
+        expect(calls, hasLength(1));
+        expect(calls.single.body, {
+          'token': 'fcm-token-2',
+          'platform': 'android',
+        });
+        expect(push.registeredToken, 'fcm-token-2');
+      },
+    );
+
+    test(
+      'sign-out cancels an initial token lookup before any registration',
+      () async {
+        final initialToken = Completer<String?>();
+        fcm.pendingToken = initialToken.future;
+        final signingIn = push.onAuthChanged('alice');
+        await pumpEventQueue();
+        await push.unregister();
+        initialToken.complete('fcm-token-1');
+        await signingIn;
+        expect(calls, isEmpty);
+        expect(push.registeredToken, isNull);
+      },
+    );
+
+    test(
+      'an earlier account lookup cannot register after an account change',
+      () async {
+        final initialToken = Completer<String?>();
+        fcm.pendingToken = initialToken.future;
+        final alice = push.onAuthChanged('alice');
+        await pumpEventQueue();
+        fcm.pendingToken = null;
+        fcm.token = 'bob-token';
+        await push.onAuthChanged('bob');
+        initialToken.complete('alice-token');
+        await alice;
+        expect(calls, hasLength(1));
+        expect(calls.single.body, {
+          'token': 'bob-token',
+          'platform': 'android',
+        });
+        expect(push.registeredToken, 'bob-token');
+        await push.unregister();
+        expect(calls.last.path, '/api/devices/bob-token');
+      },
+    );
+
+    test(
+      'a failed registration does not block the next refresh or cleanup',
+      () async {
+        (api, calls) = recordingApi(
+          (req) =>
+              req.method == 'PUT' &&
+                  jsonDecode(req.body)['token'] == 'fcm-token-1'
+              ? json({'error': 'unavailable'}, 503)
+              : json({'ok': true}),
+        );
+        push.dispose();
+        push = PushService(api: api, messaging: fcm, links: links);
+        await push.onAuthChanged('alice');
+        expect(push.registeredToken, isNull);
+        fcm.refresh.add('fcm-token-2');
+        await pumpEventQueue();
+        expect(push.registeredToken, 'fcm-token-2');
+        await push.unregister();
+        expect(calls.where((c) => c.method == 'DELETE').map((c) => c.path), [
+          '/api/devices/fcm-token-1',
+          '/api/devices/fcm-token-2',
+        ]);
+      },
+    );
+
+    test('a failed refresh cancellation still cleans up and allows the next account', () async {
+      final refresh = StreamController<String>(
+        onCancel: () async => throw StateError('private cancellation detail'),
+      );
+      fcm.refreshStream = refresh.stream;
+      await push.onAuthChanged('alice');
+      await push.unregister();
+      expect(calls.last.toString(), 'DELETE /api/devices/fcm-token-1');
+      expect(push.registeredToken, isNull);
+      fcm.refreshStream = null;
+      fcm.token = 'fcm-token-2';
+      await push.onAuthChanged('bob');
+      expect(push.registeredToken, 'fcm-token-2');
+      await push.unregister();
+      expect(calls.last.toString(), 'DELETE /api/devices/fcm-token-2');
+      await refresh.close();
     });
 
     test('no token (no Play services / APNs) is not an error', () async {
@@ -379,10 +547,57 @@ void main() {
       expect(post.body, {
         'userIds': ['u2', 'u3'],
       });
-      expect(find.text('Invites sent to 2 friends'), findsOneWidget);
-      expect(find.text('Invited'), findsNWidgets(2));
+      expect(
+        find.text('Invites requested for 2 friends. Delivery isn’t confirmed.'),
+        findsOneWidget,
+      );
+      expect(find.text('Invite requested'), findsNWidgets(2));
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('one accepted invite does not claim notification delivery', (
+      tester,
+    ) async {
+      await mount(tester);
+      await tester.tap(find.text('Priya'));
+      await tester.pump();
+      await tester.tap(find.text('Send invite to 1 friend'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Invite requested. Delivery isn’t confirmed.'),
+        findsOneWidget,
+      );
+      expect(find.text('Invite requested'), findsOneWidget);
+    });
+
+    testWidgets(
+      'a timed-out invite keeps selection without retrying or claiming delivery',
+      (tester) async {
+        final calls = await mount(
+          tester,
+          onInvite: () => throw ApiTimeoutException(),
+        );
+        await tester.tap(find.text('Priya'));
+        await tester.pump();
+        await tester.tap(find.text('Send invite to 1 friend'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            'Couldn’t confirm the invite. Check with your friend or share the room link.',
+          ),
+          findsOneWidget,
+        );
+        final selected = tester.widget<CheckboxListTile>(
+          find.byKey(const ValueKey('invite-u2')),
+        );
+        expect(selected.value, isTrue);
+        expect(selected.onChanged, isNotNull);
+        expect(find.text('Invite requested'), findsNothing);
+        expect(calls.where((call) => call.method == 'POST'), hasLength(1));
+        await tester.pump(const Duration(seconds: 10));
+        expect(calls.where((call) => call.method == 'POST'), hasLength(1));
+      },
+    );
 
     testWidgets('shows why an invite failed', (tester) async {
       await mount(tester, onInvite: () => json({'error': 'rate_limited'}, 429));

@@ -270,6 +270,21 @@ describe("POST /api/parties/:id/invite", () => {
     expect(await res.json()).toEqual({ error: "party_ended" });
   });
 
+  it("requires current room membership even when a friend's presence is stale", async () => {
+    await befriend("bob", "carol");
+    await put(carol, { token: device("carol-phone") });
+    const code = await newParty(alice);
+    // A delayed presence update can outlive the last connection.
+    await env.DB.prepare(
+      "INSERT INTO presence (user_id, party_id, since, last_seen_at) VALUES ('bob', ?, 1, 1)",
+    ).bind(code).run();
+    const res = await invite(code, bob, ["carol"]);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "not_in_party" });
+    expect(google.sent).toHaveLength(0);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM invite_log WHERE sender_id = 'bob'").first("n")).toBe(0);
+  });
+
   it("allows members (not just the host) and rejects outsiders", async () => {
     await befriend("bob", "carol");
     await befriend("dave", "carol");
@@ -286,6 +301,28 @@ describe("POST /api/parties/:id/invite", () => {
     expect(google.sent.map((s) => s.token)).toEqual([device("carol-phone")]);
     expect(google.sent[0].message.notification.title).toBe("Bob invited you to watch Dune");
     b.ws.close();
+  });
+
+  it("reserves whole recipient batches across simultaneous invites in different rooms", async () => {
+    await befriend("alice", "bob");
+    await befriend("alice", "carol");
+    await put(bob, { token: device("bob-phone") });
+    await put(carol, { token: device("carol-phone") });
+    const codes = [await newParty(alice), await newParty(alice)];
+    // Leave three slots. Only one two-person request can fit, even with duplicates.
+    const now = Date.now();
+    await env.DB.batch(Array.from({ length: MAX_INVITES_PER_WINDOW - 3 }, () =>
+      env.DB.prepare("INSERT INTO invite_log VALUES ('alice', 'bob', ?, ?)").bind(codes[0], now)));
+    const results = await Promise.all(codes.map((code) => invite(code, alice, ["bob", "carol", "bob"])));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 429]);
+    expect(await results.find((r) => r.status === 200)!.json()).toEqual({ invited: 2 });
+    expect(await results.find((r) => r.status === 429)!.json()).toEqual({ error: "rate_limited" });
+    expect(google.sent.map((s) => s.token).sort()).toEqual([device("bob-phone"), device("carol-phone")]);
+    expect((await invite(codes[1], alice, ["carol"])).status).toBe(200);
+    expect((await invite(codes[0], alice, ["bob"])).status).toBe(429);
+    expect(google.sent).toHaveLength(3);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM invite_log WHERE sender_id = 'alice'").first("n"))
+      .toBe(MAX_INVITES_PER_WINDOW);
   });
 
   it(`rate-limits each sender to ${MAX_INVITES_PER_WINDOW} invites per window`, async () => {

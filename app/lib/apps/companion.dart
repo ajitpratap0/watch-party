@@ -130,14 +130,29 @@ class CompanionApp {
 
   /// The title id in a pasted link ("netflix.com/title/80100172"), or null.
   String? refFromLink(String link) {
+    final input = link.trim();
+    final uri = Uri.tryParse(input.contains('://') ? input : 'https://$input');
+    if (uri == null ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.userInfo.isNotEmpty) {
+      return null;
+    }
+    final host = uri.host.toLowerCase();
+    final netflix = host == 'netflix.com' || host == 'www.netflix.com';
+    final prime = host == 'primevideo.com' || host == 'www.primevideo.com';
+    final amazon = RegExp(
+      r'^(?:www\.)?amazon\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$',
+    ).hasMatch(host);
     final pattern = switch (prefix) {
-      'nf' => RegExp(r'netflix\.com/(?:[a-z-]+/)?(?:title|watch)/(\d{5,12})'),
-      'pv' => RegExp(
-        r'(?:primevideo\.com|amazon\.[a-z.]+)/(?:[^?#]*/)?(?:detail|dp)/([A-Za-z0-9]{10,40})',
+      'nf' when netflix => RegExp(
+        r'^/(?:[a-z-]+/)?(?:title|watch)/(\d{5,12})(?:/|$)',
+      ),
+      'pv' when prime || amazon => RegExp(
+        r'^/(?:[^/]+/)*(?:detail|dp)/([A-Za-z0-9]{10,40})(?:/|$)',
       ),
       _ => null,
     };
-    return pattern?.firstMatch(link)?.group(1);
+    return pattern?.firstMatch(uri.path)?.group(1);
   }
 
   /// A media id for a title: the title id from [link] when there is one,

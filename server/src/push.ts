@@ -68,9 +68,8 @@ export const inviteUrl = (reqUrl: string, partyId: string) => `${new URL(reqUrl)
 /** Whether `userId` hosts or is currently in the party. */
 async function isInParty(env: Env, userId: string, party: { id: string; host_user_id: string }): Promise<boolean> {
   if (party.host_user_id === userId) return true;
-  const present = await env.DB.prepare("SELECT 1 FROM presence WHERE user_id = ? AND party_id = ?").bind(userId, party.id).first();
-  if (present) return true;
-  // Presence is written in the background; the room itself is the source of truth.
+  // Friends-list presence is written asynchronously and can outlive a guest's
+  // socket. Only the room can confirm that a guest is still a member.
   const room = await getServerByName<Env, PartyRoom>(env.PartyRoom, party.id);
   const snap = await room.snapshot();
   return snap.members.some((m) => m.id === userId);
@@ -111,16 +110,19 @@ export async function inviteFriends(c: import("hono").Context<App>) {
 
   const now = Date.now();
   const since = now - INVITE_WINDOW_MS;
-  const used = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM invite_log WHERE sender_id = ? AND sent_at > ?")
-    .bind(me.id, since)
-    .first<{ n: number }>();
-  if ((used?.n ?? 0) + targets.length > MAX_INVITES_PER_WINDOW) return c.json({ error: "rate_limited" }, 429);
-  await c.env.DB.batch([
+  // Reserve every recipient in one statement. A simultaneous invite from a
+  // different room must see the whole reservation before it can send.
+  const recipients = targets.map((_, i) => `(?${i + 5})`).join(",");
+  const [, reserved] = await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM invite_log WHERE sender_id = ? AND sent_at <= ?").bind(me.id, since),
-    ...targets.map((t) =>
-      c.env.DB.prepare("INSERT INTO invite_log (sender_id, recipient_id, party_id, sent_at) VALUES (?, ?, ?, ?)").bind(me.id, t, id, now),
-    ),
+    c.env.DB.prepare(
+      `WITH recipients(id) AS (VALUES ${recipients})
+       INSERT INTO invite_log (sender_id, recipient_id, party_id, sent_at)
+       SELECT ?1, id, ?2, ?3 FROM recipients
+       WHERE (SELECT COUNT(*) FROM invite_log WHERE sender_id = ?1) <= ?4`,
+    ).bind(me.id, id, now, MAX_INVITES_PER_WINDOW - targets.length, ...targets),
   ]);
+  if (reserved.meta.changes !== targets.length) return c.json({ error: "rate_limited" }, 429);
 
   const url = inviteUrl(c.req.url, id);
   const msg: PushMessage = {

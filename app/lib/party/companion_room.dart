@@ -85,6 +85,8 @@ class _CompanionPanelState extends State<CompanionPanel> {
 
   /// The state version of the countdown we watched, for the "Go!" beat.
   int? _countdownVersion;
+  String? _mediaId;
+  String? _mediaTitle;
 
   PartySession get session => widget.session;
 
@@ -126,6 +128,12 @@ class _CompanionPanelState extends State<CompanionPanel> {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     final state = session.state;
+    if (_mediaId != state.mediaId || _mediaTitle != state.mediaTitle) {
+      _mediaId = state.mediaId;
+      _mediaTitle = state.mediaTitle;
+      _delta = 0;
+      _countdownVersion = null;
+    }
     final app = CompanionApp.forMediaId(state.mediaId)!;
     final badge = StreamingApp.byId(app.appId) ?? StreamingApp.youtube;
     final now = session.serverNow();

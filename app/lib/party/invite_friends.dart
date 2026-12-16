@@ -92,7 +92,14 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
       final n = await widget.api.inviteFriends(widget.code, ids);
       _invited.addAll(ids);
       _selected.clear();
-      message = n == 1 ? 'Invite sent' : 'Invites sent to $n friends';
+      // The server accepts the request before delivering pushes in the
+      // background. Acceptance cannot confirm notification delivery.
+      message = n == 1
+          ? 'Invite requested. Delivery isn’t confirmed.'
+          : 'Invites requested for $n friends. Delivery isn’t confirmed.';
+    } on ApiTimeoutException {
+      failed = true;
+      message = 'Couldn’t confirm the invite. Check with your friend or share the room link.';
     } on ApiException catch (e) {
       failed = true;
       message = inviteErrorMessage(e);
@@ -147,7 +154,7 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
                 note: _inThisRoom(f)
                     ? 'In this room'
                     : _invited.contains(f.id)
-                    ? 'Invited'
+                    ? 'Invite requested'
                     : null,
                 onChanged:
                     _busy ||

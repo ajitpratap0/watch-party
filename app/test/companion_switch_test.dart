@@ -1,0 +1,126 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/party/companion_room.dart';
+import 'package:watch_party/sync/protocol.dart';
+
+import 'support/harness.dart';
+
+class _Session extends FakeSession {
+  final reports = <double>[];
+  final countdowns = <double?>[];
+  int now = 10000;
+
+  @override
+  int serverNow() => now;
+  @override
+  void reportPosition(double pos) => reports.add(pos);
+  @override
+  void countdown([double? pos]) => countdowns.add(pos);
+
+  void showTitle(
+    String mediaId, {
+    String? title,
+    bool playing = false,
+    int? refTime,
+    int version = 1,
+  }) {
+    const me = Member(id: 'me', name: 'Me');
+    show(
+      me: me,
+      members: const [me],
+      host: me.id,
+      state: PlaybackState(
+        mediaId: mediaId,
+        mediaTitle: title,
+        playing: playing,
+        position: 0,
+        refTime: refTime ?? now,
+        rate: 1,
+        version: version,
+      ),
+    );
+  }
+}
+
+void main() {
+  Future<_Session> mount(WidgetTester tester) async {
+    final session = _Session()..showTitle('nf:first');
+    addTearDown(session.dispose);
+    await tester.pumpWidget(
+      app(
+        await testPrefs(),
+        Scaffold(
+          body: ListenableBuilder(
+            listenable: session,
+            builder: (_, _) => CompanionPanel(session: session),
+          ),
+        ),
+      ),
+    );
+    return session;
+  }
+
+  for (final next in ['nf:second', 'pv:another']) {
+    testWidgets('new title $next resets the previous title offset', (
+      tester,
+    ) async {
+      final session = await mount(tester);
+      await tester.tap(find.text('+10'));
+      await tester.pump();
+      await tester.tap(find.text('I’m here'));
+      expect(session.reports, [10]);
+
+      session.showTitle(next, version: 2);
+      await tester.pump();
+      expect(find.text('You’re in sync with the host'), findsOneWidget);
+      await tester.tap(find.text('I’m here'));
+      await tester.tap(find.textContaining('Start 3-2-1'));
+      expect(session.reports, [10, 0]);
+      expect(session.countdowns, [0]);
+    });
+  }
+
+  testWidgets('a new episode title resets offsets for the same provider ID', (
+    tester,
+  ) async {
+    final session = await mount(tester);
+    session.showTitle('nf:first', title: 'Episode 1');
+    await tester.pump();
+    await tester.tap(find.text('+10'));
+    await tester.pump();
+    session.showTitle('nf:first', title: 'Episode 2', version: 2);
+    await tester.pump();
+    expect(find.text('You’re in sync with the host'), findsOneWidget);
+    await tester.tap(find.text('I’m here'));
+    expect(session.reports, [0]);
+  });
+
+  testWidgets('pause and play on the same title preserve the viewer offset', (
+    tester,
+  ) async {
+    final session = await mount(tester);
+    await tester.tap(find.text('+10'));
+    await tester.pump();
+    session.showTitle('nf:first', playing: true, version: 2);
+    await tester.pump();
+    await tester.tap(find.text('I’m here'));
+    session.showTitle('nf:first', version: 3);
+    await tester.pump();
+    await tester.tap(find.text('I’m here'));
+    expect(session.reports, [10, 10]);
+    expect(find.text('You’re 10s ahead, pause for 10s'), findsOneWidget);
+  });
+
+  testWidgets('new title does not inherit the previous countdown completion', (
+    tester,
+  ) async {
+    final session = await mount(tester);
+    session.showTitle('nf:first', playing: true, refTime: session.now + 1000);
+    await tester.pump();
+    expect(find.text('1'), findsOneWidget);
+    session.showTitle('nf:second', playing: true);
+    await tester.pump();
+    expect(find.text('Play!'), findsNothing);
+    expect(find.text('HOST • PLAYING'), findsOneWidget);
+  });
+}

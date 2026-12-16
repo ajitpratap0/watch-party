@@ -1,6 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ensureFriendCode, MAX_FRIENDS, normalizeFriendCode } from "../src/friends";
+import { ensureFriendCode, MAX_FRIENDS, MAX_PENDING_OUT, normalizeFriendCode } from "../src/friends";
 import { presenceJoin, presenceLeave } from "../src/presence";
 
 const BASE = "http://localhost";
@@ -165,23 +165,70 @@ describe("friends API", () => {
     expect((await api(`/api/friends/${"x".repeat(200)}`, bob, { method: "DELETE" })).status).toBe(404);
   });
 
-  it("caps the friend list", async () => {
+  async function fillAlice(count: number, status: "accepted" | "pending") {
     const now = Date.now();
     const stmts = [];
-    for (let i = 0; i < MAX_FRIENDS; i++) {
+    for (let i = 0; i < count; i++) {
       const id = `zz-filler-${String(i).padStart(3, "0")}`;
       stmts.push(
-        env.DB.prepare("INSERT INTO user (id, name, provider, created_at, updated_at) VALUES (?, 'F', 'anonymous', ?, ?)").bind(id, now, now),
-        env.DB.prepare("INSERT INTO friendship (user_a, user_b, status, requested_by, created_at) VALUES ('alice', ?, 'accepted', 'alice', ?)").bind(id, now),
+        env.DB.prepare("INSERT OR IGNORE INTO user (id, name, provider, created_at, updated_at) VALUES (?, 'F', 'anonymous', ?, ?)").bind(id, now, now),
+        env.DB.prepare("INSERT INTO friendship (user_a, user_b, status, requested_by, created_at) VALUES ('alice', ?, ?, 'alice', ?)").bind(id, status, now),
       );
     }
     await env.DB.batch(stmts);
+  }
+
+  it("caps the friend list", async () => {
+    await fillAlice(MAX_FRIENDS, "accepted");
     const res = await post("/api/friends", alice, { code: await codeOf(bob) });
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "friend_limit" });
     // Bob asking alice works, but alice can't accept while full.
     expect((await post("/api/friends", bob, { code: await codeOf(alice) })).status).toBe(201);
     expect((await post("/api/friends/bob/accept", alice)).status).toBe(409);
+  });
+
+  it("reserves the last outgoing request slot once across parallel adds", async () => {
+    await fillAlice(MAX_PENDING_OUT - 1, "pending");
+    const codes = await Promise.all([codeOf(bob), codeOf(carol)]);
+    const replies = await Promise.all(codes.map((code) => post("/api/friends", alice, { code })));
+    expect(replies.map((r) => r.status).sort()).toEqual([201, 429]);
+    expect(await replies.find((r) => r.status === 429)!.json()).toEqual({ error: "too_many_requests" });
+    expect((await list(alice)).outgoing).toHaveLength(MAX_PENDING_OUT);
+    // An idempotent retry still succeeds when the outgoing list is full.
+    const code = codes[replies.findIndex((r) => r.status === 201)];
+    expect((await post("/api/friends", alice, { code })).status).toBe(200);
+  });
+
+  it.each(["requester", "recipient"])("enforces the %s's last friend slot across concurrent accepts", async (side) => {
+    await fillAlice(MAX_FRIENDS - 1, "accepted");
+    const a = await codeOf(alice);
+    for (const token of [bob, carol]) {
+      const res = side === "requester"
+        ? await post("/api/friends", alice, { code: await codeOf(token) })
+        : await post("/api/friends", token, { code: a });
+      expect(res.status).toBe(201);
+    }
+    const replies = await Promise.all(side === "requester"
+      ? [bob, carol].map((token) => post("/api/friends/alice/accept", token))
+      : ["bob", "carol"].map((id) => post(`/api/friends/${id}/accept`, alice)));
+    expect(replies.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await replies.find((r) => r.status === 409)!.json()).toEqual({ error: "friend_limit" });
+    const result = await list(alice);
+    expect(result.friends).toHaveLength(MAX_FRIENDS);
+    expect(side === "requester" ? result.outgoing : result.incoming).toHaveLength(1);
+  });
+
+  it("accepts simultaneous reciprocal adds and reports the stored result", async () => {
+    const [a, b] = await Promise.all([codeOf(alice), codeOf(bob)]);
+    const replies = await Promise.all([
+      post("/api/friends", alice, { code: b }),
+      post("/api/friends", bob, { code: a }),
+    ]);
+    expect(replies.map((r) => r.status).sort()).toEqual([200, 201]);
+    expect(await replies.find((r) => r.status === 200)!.json()).toMatchObject({ status: "accepted" });
+    expect((await list(alice)).friends.map((f) => f.id)).toEqual(["bob"]);
+    expect((await list(bob)).friends.map((f) => f.id)).toEqual(["alice"]);
   });
 
   it("shows where friends are watching only to accepted friends", async () => {

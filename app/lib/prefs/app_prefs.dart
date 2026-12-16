@@ -12,8 +12,8 @@ class RecentRoom {
 
 /// Settings and history kept on this phone only.
 ///
-/// Linked apps are a local list for now: SyncRoom never signs in to a
-/// streaming service, it only needs to know which apps you can watch on.
+/// The legacy "linked" preference stores saved apps. It conveys no
+/// information about account or subscription status.
 class AppPrefs extends ChangeNotifier {
   AppPrefs(this._store) {
     _linked = {...?_store.getStringList(_kLinked)}
@@ -42,8 +42,7 @@ class AppPrefs extends ChangeNotifier {
   late bool _joinMuted;
   late List<RecentRoom> _recent;
 
-  /// Whether rooms on [app] are ready on this phone. Apps that play inside
-  /// SyncRoom need no account.
+  /// Whether [app] appears in the saved list. YouTube is always included.
   bool isLinked(StreamingApp app) => app.playsInApp || _linked.contains(app.id);
 
   List<StreamingApp> get linkedApps =>

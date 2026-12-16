@@ -7,7 +7,7 @@ import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 
 /// Figma "Home & Cross-App Discovery": the crew row, the hero stage with
-/// "Jump in" and "Start party", and your connected apps.
+/// "Jump in" and "Start party", and the apps saved on this phone.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({
     super.key,
@@ -97,7 +97,7 @@ class HomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: SyncRoom.section),
               SectionHeader(
-                'Connected apps',
+                'Your streaming apps',
                 trailing: InkWell(
                   onTap: onManageApps,
                   borderRadius: Glass.pill,

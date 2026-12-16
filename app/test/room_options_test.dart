@@ -1,0 +1,268 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/api/api_client.dart';
+import 'package:watch_party/apps/streaming_apps.dart';
+import 'package:watch_party/party/party_screen.dart';
+import 'package:watch_party/party/party_session.dart';
+import 'package:watch_party/party/sync_health.dart';
+import 'package:watch_party/sync/party_client.dart';
+import 'package:watch_party/sync/protocol.dart';
+import 'package:watch_party/voice/voice_service.dart';
+
+import 'support/harness.dart';
+
+class _Client extends PartyClient {
+  _Client() : super(uri: () async => Uri.parse('ws://test'));
+  final incoming = StreamController<ServerMessage>.broadcast(sync: true);
+  final sent = <Map<String, Object?>>[];
+
+  @override
+  Stream<ServerMessage> get messages => incoming.stream;
+  @override
+  ConnectionStatus currentStatus = ConnectionStatus.closed;
+  @override
+  void start() {}
+  @override
+  void send(Map<String, Object?> msg) => sent.add(msg);
+  @override
+  Future<void> close() async {
+    await incoming.close();
+    await super.close();
+  }
+
+  void welcome({
+    Object? chatOn,
+    Object? voiceOn,
+    String? appId,
+    String? host = 'host',
+  }) {
+    const guest = {'id': 'guest', 'name': 'Guest'};
+    currentStatus = ConnectionStatus.connected;
+    incoming.add(
+      ServerMessage.fromJson({
+        't': 'welcome',
+        'you': guest,
+        'host': host,
+        'members': [
+          guest,
+          {'id': 'host', 'name': 'Host'},
+        ],
+        'appId': ?appId,
+        'chatOn': ?chatOn,
+        'voiceOn': ?voiceOn,
+        'state': {
+          'mediaId': null,
+          'position': 0,
+          'refTime': 0,
+          'playing': false,
+          'rate': 1,
+          'version': 0,
+        },
+        'now': 0,
+      })!,
+    );
+  }
+}
+
+class _Voice extends CloudflareVoice {
+  _Voice() : super(api: fakeApi(), code: 'ABCDEFGH', announce: (_) {});
+  int reannouncements = 0;
+  int leaves = 0;
+  bool? mutedAtJoin;
+
+  @override
+  void reannounce() => reannouncements++;
+  @override
+  Future<void> leave() async {
+    leaves++;
+    status.value = VoiceStatus.off;
+  }
+
+  @override
+  Future<void> join() async {
+    mutedAtJoin = muted.value;
+    throw ApiException(429, 'private server detail');
+  }
+}
+
+void main() {
+  late _Client client;
+  late PartySession session;
+  late _Voice voice;
+  setUp(() {
+    client = _Client();
+    voice = _Voice();
+    session = PartySession('ABCDEFGH', client)..voice = voice;
+  });
+  tearDown(() async {
+    session.dispose();
+    await voice.dispose();
+  });
+
+  Future<void> mount(WidgetTester tester, {bool joinMuted = false}) async {
+    tester.view.physicalSize = phone * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final chat = TextEditingController();
+    final video = TextEditingController();
+    final health = ValueNotifier(SyncHealth.ok);
+    addTearDown(chat.dispose);
+    addTearDown(video.dispose);
+    addTearDown(health.dispose);
+    await tester.pumpWidget(
+      app(
+        await testPrefs({'join_muted': joinMuted}),
+        RoomView(
+          title: 'Movie night',
+          app: StreamingApp.youtube,
+          session: session,
+          player: const Text('YouTube player'),
+          health: health,
+          voice: voice,
+          events: const [],
+          chatInput: chat,
+          videoInput: video,
+          onSend: () {},
+          onLoadVideo: () {},
+          onResync: () {},
+          onStats: () {},
+          onInvite: () {},
+          onPassRemote: () {},
+        ),
+      ),
+    );
+  }
+
+  test('disabled chat blocks sends but preserves room reactions', () {
+    client.welcome(chatOn: false);
+    session.sendChat('hello');
+    session.react(reactions.first);
+    expect(client.sent, [Outgoing.react(reactions.first)]);
+  });
+
+  test(
+    'malformed flags and missing reconnect fields never reopen disabled modes',
+    () {
+      client.welcome(chatOn: 'false', voiceOn: 1);
+      expect((session.chatOn, session.voiceOn), (false, false));
+      client.welcome();
+      expect((session.chatOn, session.voiceOn), (false, false));
+      client.incoming.add(
+        ChatReceived(
+          ChatMessage(id: 'msg', from: session.me!, text: 'old message', at: 0),
+        ),
+      );
+      expect(session.chat, isEmpty);
+      client.welcome(chatOn: true, voiceOn: true);
+      expect((session.chatOn, session.voiceOn), (true, true));
+    },
+  );
+
+  test(
+    'a reconnect with voice disabled releases audio without reannouncing',
+    () async {
+      client.welcome();
+      voice.status.value = VoiceStatus.live;
+      client.welcome(voiceOn: false);
+      await pumpEventQueue();
+      expect(voice.reannouncements, 1);
+      expect(voice.leaves, 1);
+      expect(voice.status.value, VoiceStatus.off);
+    },
+  );
+
+  testWidgets('room settings override a stale preview before media loads', (
+    tester,
+  ) async {
+    client.welcome(appId: 'netflix', chatOn: false, voiceOn: false);
+    await mount(tester);
+    expect(find.text('Netflix'), findsOneWidget);
+    expect(find.text('YouTube player'), findsNothing);
+    expect(find.byTooltip('Send'), findsNothing);
+    expect(find.text('Join voice'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'only the host can start a companion title after reopening an empty room',
+    (tester) async {
+      session.status = ConnectionStatus.connected;
+      client.welcome(appId: 'netflix', host: null, chatOn: false);
+      await mount(tester);
+      expect(find.text('Waiting for the host to pick'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+
+      client.welcome(appId: 'netflix', host: 'guest', chatOn: false);
+      await tester.pump();
+      expect(find.text('Paste a link to start'), findsNothing);
+      expect(find.text('Enter a Netflix title'), findsOneWidget);
+      expect(find.byTooltip('Pass remote').hitTestable(), findsOneWidget);
+      expect(find.text('Join voice').hitTestable(), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '   ');
+      await tester.tap(find.byTooltip('Share title'));
+      expect(client.sent, isEmpty);
+      await tester.enterText(find.byType(TextField), '  Our movie  ');
+      // The socket can fail before the session receives the status update.
+      client.currentStatus = ConnectionStatus.reconnecting;
+      await tester.tap(find.byTooltip('Share title'));
+      expect(client.sent, isEmpty);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '  Our movie  ',
+      );
+      client.welcome(appId: 'netflix', host: 'guest', chatOn: false);
+      await tester.pump();
+      await tester.tap(find.byTooltip('Share title'));
+      final load = client.sent.single;
+      expect(load['mediaId'], startsWith('nf:'));
+      expect(
+        load,
+        Outgoing.load(load['mediaId']! as String, title: 'Our movie'),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'legacy rooms allow both modes and each new welcome is authoritative',
+    (tester) async {
+      client.welcome();
+      await mount(tester);
+      expect(find.byTooltip('Send'), findsOneWidget);
+      expect(find.text('Join voice'), findsOneWidget);
+      client.welcome(chatOn: false, voiceOn: true);
+      await tester.pump();
+      expect(find.byTooltip('Send'), findsNothing);
+      expect(find.text('Join voice'), findsOneWidget);
+      client.welcome(chatOn: true, voiceOn: false);
+      await tester.pump();
+      expect(find.byTooltip('Send'), findsOneWidget);
+      expect(find.text('Join voice'), findsNothing);
+    },
+  );
+
+  testWidgets('join muted applies before the microphone can be published', (
+    tester,
+  ) async {
+    client.welcome();
+    await mount(tester, joinMuted: true);
+    await tester.tap(find.text('Join voice'));
+    await tester.pump();
+    expect(voice.mutedAtJoin, isTrue);
+  });
+
+  testWidgets('voice quota failure explains when to retry without raw errors', (
+    tester,
+  ) async {
+    client.welcome();
+    await mount(tester);
+    await tester.tap(find.text('Join voice'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(voice.mutedAtJoin, isFalse);
+    expect(find.textContaining('hourly voice limit'), findsOneWidget);
+    expect(find.textContaining('private server detail'), findsNothing);
+  });
+}

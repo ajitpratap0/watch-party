@@ -143,6 +143,30 @@ class PushService {
   String? _token;
   String? _userId;
   bool _asked = false;
+  bool _disposed = false;
+  int _authGeneration = 0;
+  int _tokenVersion = 0;
+  final _registeredTokens = <String>{};
+  Future<void> _registration = Future.value();
+
+  bool _current(int generation) =>
+      !_disposed && _userId != null && generation == _authGeneration;
+
+  Future<void> _ordered(Future<void> Function() operation) {
+    final next = _registration.then((_) => operation()).catchError((Object e) {
+      debugPrint('push: operation failed (${e.runtimeType})');
+    });
+    _registration = next;
+    return next;
+  }
+
+  Future<void> _cancelRefresh(Future<void>? cancelled) async {
+    try {
+      await cancelled;
+    } catch (e) {
+      debugPrint('push: refresh cancellation failed (${e.runtimeType})');
+    }
+  }
 
   /// The token last registered with the server.
   String? get registeredToken => _token;
@@ -160,7 +184,7 @@ class PushService {
       final initial = await messaging.initialMessage();
       if (initial != null) _open(initial);
     } catch (e) {
-      debugPrint('push: no initial message ($e)');
+      debugPrint('push: no initial message (${e.runtimeType})');
     }
   }
 
@@ -172,44 +196,80 @@ class PushService {
   /// Signed in as [userId] (null: signed out). Registers the token for a new
   /// user and keeps it registered when FCM rotates it.
   Future<void> onAuthChanged(String? userId) async {
-    if (userId == _userId) return;
+    if (_disposed || userId == _userId) return;
     _userId = userId;
-    await _refreshSub?.cancel();
+    _token = null;
+    final generation = ++_authGeneration;
+    final previous = _refreshSub;
     _refreshSub = null;
-    if (userId == null) return;
-    _refreshSub = messaging.onTokenRefresh.listen(_register);
+    await _cancelRefresh(previous?.cancel());
+    if (!_current(generation)) return;
+    _refreshSub = messaging.onTokenRefresh.listen((token) {
+      _tokenVersion++;
+      unawaited(_register(token, generation));
+    });
+    final version = _tokenVersion;
     try {
       final t = await messaging.getToken();
-      if (t != null && _userId == userId) await _register(t);
+      if (t != null && _current(generation) && version == _tokenVersion) {
+        await _register(t, generation);
+      }
     } catch (e) {
       // iOS without APNs set up, no Play services, offline: push just stays off.
-      debugPrint('push: no token ($e)');
+      debugPrint('push: no token (${e.runtimeType})');
     }
   }
 
-  Future<void> _register(String token) async {
+  Future<void> _register(String token, int generation) => _ordered(() async {
+    if (!_current(generation)) return;
     try {
       await api.registerDevice(token, platform);
-      _token = token;
+      // Keep accepted tokens even if sign-out started during the request.
+      // Its queued cleanup must remove every registration before auth is lost.
+      _registeredTokens.add(token);
+      if (_current(generation)) {
+        _token = token;
+        for (final previous
+            in _registeredTokens.where((t) => t != token).toList()) {
+          await _forget(previous);
+        }
+      }
     } catch (e) {
-      debugPrint('push: register failed ($e)');
+      // A lost response or server failure can follow a successful write.
+      // Keep that token for sign-out cleanup without claiming it registered.
+      if (e is! ApiException || e.status >= 500) {
+        _registeredTokens.add(token);
+      }
+      debugPrint('push: registration failed (${e.runtimeType})');
+    }
+  });
+
+  Future<void> _forget(String token) async {
+    try {
+      await api.unregisterDevice(token);
+      _registeredTokens.remove(token);
+    } catch (e) {
+      // ApiClient already treats a missing device as removed. Keep other
+      // unsuccessful removals so a later cleanup can retry them.
+      debugPrint('push: unregister failed (${e.runtimeType})');
     }
   }
 
   /// Removes this device from the signed-in account. Call before sign-out,
   /// while the ID token still works.
-  Future<void> unregister() async {
-    final t = _token;
+  Future<void> unregister() {
     _userId = null;
-    await _refreshSub?.cancel();
-    _refreshSub = null;
-    if (t == null) return;
+    _authGeneration++;
     _token = null;
-    try {
-      await api.unregisterDevice(t);
-    } catch (e) {
-      debugPrint('push: unregister failed ($e)');
-    }
+    // Attach the error handler now, before this waits behind a pending PUT.
+    final cancelled = _cancelRefresh(_refreshSub?.cancel());
+    _refreshSub = null;
+    return _ordered(() async {
+      await cancelled;
+      for (final token in _registeredTokens.toList()) {
+        await _forget(token);
+      }
+    });
   }
 
   /// Asks for notification permission once per app run, after the user has
@@ -220,15 +280,17 @@ class PushService {
     try {
       await messaging.requestPermission();
     } catch (e) {
-      debugPrint('push: permission request failed ($e)');
+      debugPrint('push: permission request failed (${e.runtimeType})');
     }
   }
 
   void dispose() {
+    _disposed = true;
+    _authGeneration++;
     for (final s in _subs) {
       s.cancel();
     }
-    _refreshSub?.cancel();
+    unawaited(_cancelRefresh(_refreshSub?.cancel()));
     _foreground.close();
   }
 
