@@ -15,7 +15,9 @@ abstract class VoiceService {
   ValueListenable<VoiceStatus> get status;
   ValueListenable<bool> get muted;
 
-  /// Milliseconds from tapping join to our mic being live on the SFU.
+  /// Milliseconds until signalling and transport connectivity are confirmed.
+  /// Null before both complete for the latest join attempt. This measures
+  /// connection establishment, not whether a peer has heard our audio.
   int? get lastJoinMs;
 
   Future<void> join();
@@ -90,7 +92,8 @@ class CloudflareVoice implements VoiceService {
         status.value == VoiceStatus.joining) {
       return;
     }
-    final started = DateTime.now();
+    final started = Stopwatch()..start();
+    lastJoinMs = null;
     status.value = VoiceStatus.joining;
     try {
       await _configureAudio();
@@ -103,10 +106,30 @@ class CloudflareVoice implements VoiceService {
         'sdpSemantics': 'unified-plan',
       });
       _pc = pc;
+      var connected = false;
+      var signallingDone = false;
+      var failed = false;
+      void measureJoin() {
+        if (connected &&
+            signallingDone &&
+            !failed &&
+            lastJoinMs == null &&
+            identical(_pc, pc)) {
+          lastJoinMs = started.elapsedMilliseconds;
+          started.stop();
+        }
+      }
+
       pc.onConnectionState = (s) {
-        if (_active(intent) &&
-            identical(_pc, pc) &&
-            s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+        if (!_active(intent) || !identical(_pc, pc)) return;
+        connected = s == RTCPeerConnectionState.RTCPeerConnectionStateConnected;
+        if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
+            s == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+          failed = true;
+          started.stop();
+        }
+        measureJoin();
+        if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
           unawaited(_restart(intent));
         }
       };
@@ -166,11 +189,14 @@ class CloudflareVoice implements VoiceService {
         return;
       }
 
-      lastJoinMs = DateTime.now().difference(started).inMilliseconds;
+      signallingDone = true;
+      measureJoin();
       status.value = VoiceStatus.live;
       _announce();
       await _syncPulls();
     } catch (e) {
+      started.stop();
+      lastJoinMs = null;
       status.value = VoiceStatus.failed;
       await _teardown();
       rethrow;

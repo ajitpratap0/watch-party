@@ -101,7 +101,11 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       return _modesSaved ? p : null;
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Couldn’t open a room. Try again.');
+        setState(() {
+          _error = e is ApiTimeoutException
+              ? 'Couldn’t confirm room creation. Trying again may create another room.'
+              : 'Couldn’t open a room. Try again.';
+        });
       }
       return null;
     } finally {
