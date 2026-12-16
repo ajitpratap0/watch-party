@@ -143,6 +143,47 @@ void main() {
       expect(find.byType(JoinPartyScreen), findsOneWidget);
     });
 
+    for (final (mediaId, service) in [
+      ('nf:80100172', 'Netflix'),
+      ('jc:movie', 'JioHotstar'),
+      ('pv:1234567890', 'Prime Video'),
+      ('sl:movie', 'SonyLIV'),
+      ('atv:movie', 'Apple TV'),
+      ('z5:movie', 'Zee5'),
+      ('hs:movie', 'JioHotstar'),
+      ('dQw4w9WgXcQ', 'YouTube'),
+    ]) {
+      testWidgets('invite previews $service for $mediaId', (tester) async {
+        await mount(tester, {
+          ...party,
+          'GET /api/parties/ABCDEFGH': {
+            ...party['GET /api/parties/ABCDEFGH']!,
+            'live': {
+              'state': {'mediaId': mediaId},
+            },
+          },
+        }, before: '$host/j/ABCDEFGH');
+        await tester.pumpAndSettle();
+        expect(find.text('Watching on $service'), findsOneWidget);
+        expect(find.text('Join watch room'), findsOneWidget);
+        if (service != 'YouTube') {
+          expect(find.textContaining('YouTube'), findsNothing);
+          expect(find.textContaining('countdown'), findsWidgets);
+          expect(find.textContaining('Account linked'), findsNothing);
+          expect(find.text('Connect $service'), findsNothing);
+        }
+      });
+    }
+
+    testWidgets('an invite without playback does not promise YouTube', (
+      tester,
+    ) async {
+      await mount(tester, party, before: '$host/j/ABCDEFGH');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('YouTube'), findsNothing);
+      expect(find.text('Join watch room'), findsOneWidget);
+    });
+
     testWidgets('an unknown room shows a message', (tester) async {
       final links = await mount(tester, const {});
       links.add(Uri.parse('$host/j/ZZZZZZZZ'));

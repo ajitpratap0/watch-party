@@ -49,7 +49,7 @@ class PartyScreen extends StatefulWidget {
   /// Host only: the human title for a companion-mode [initialVideoId].
   final String? initialTitle;
 
-  /// Room modes picked on the create screen.
+  /// Initial settings from creation or the join preview.
   final bool voiceOn;
   final bool chatOn;
 
@@ -70,6 +70,7 @@ class _PartyScreenState extends State<PartyScreen> {
   late final PlayerSync sync;
   late final CloudflareVoice voice;
   bool _voiceAvailable = false;
+  bool _checkedVoice = false;
   final _chatInput = TextEditingController();
   final _videoInput = TextEditingController();
 
@@ -82,7 +83,6 @@ class _PartyScreenState extends State<PartyScreen> {
   String? _pendingVideo;
   Set<String>? _memberIds;
   final _events = <RoomEvent>[];
-  bool _wasInVoice = false;
 
   @override
   void initState() {
@@ -91,6 +91,8 @@ class _PartyScreenState extends State<PartyScreen> {
     session = PartySession(
       widget.code,
       PartyClient(uri: () => widget.api.partySocketUri(widget.code)),
+      chatOn: widget.chatOn,
+      voiceOn: widget.voiceOn,
     );
     player = YoutubePlayerController(
       params: const YoutubePlayerParams(
@@ -108,24 +110,17 @@ class _PartyScreenState extends State<PartyScreen> {
     );
     session.voice = voice;
     session.addListener(_onSession);
-    voice.status.addListener(_onVoice);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _checkHealth());
     // First time in a room: a good moment to ask for invite notifications.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) PushScope.maybeOf(context)?.requestPermissionOnce();
     });
-    if (widget.voiceOn) {
-      widget.api.voiceEnabled().catchError((Object _) => false).then((on) {
-        if (mounted) setState(() => _voiceAvailable = on);
-      });
-    }
   }
 
   @override
   void dispose() {
     _tick.cancel();
     session.removeListener(_onSession);
-    voice.status.removeListener(_onVoice);
     session.voice = null;
     sync.dispose();
     unawaited(voice.dispose());
@@ -138,6 +133,12 @@ class _PartyScreenState extends State<PartyScreen> {
   }
 
   void _onSession() {
+    if (session.me != null && session.voiceOn && !_checkedVoice) {
+      _checkedVoice = true;
+      widget.api.voiceEnabled().catchError((Object _) => false).then((on) {
+        if (mounted) setState(() => _voiceAvailable = on);
+      });
+    }
     // A video picked on the create screen plays once we hold the remote.
     if (_pendingVideo != null &&
         session.status == ConnectionStatus.connected &&
@@ -166,17 +167,6 @@ class _PartyScreenState extends State<PartyScreen> {
   }
 
   final _names = <String, String>{};
-
-  void _onVoice() {
-    final live = voice.status.value == VoiceStatus.live;
-    // Profile setting: join rooms muted.
-    if (live && !_wasInVoice && !voice.muted.value) {
-      if (mounted && PrefsScope.of(context).joinMuted) {
-        unawaited(voice.setMuted(true));
-      }
-    }
-    _wasInVoice = live;
-  }
 
   void _checkHealth() {
     final latest = sync.stats.latest;
@@ -249,7 +239,6 @@ class _PartyScreenState extends State<PartyScreen> {
     player: YoutubePlayer(controller: player),
     health: _health,
     voice: _voiceAvailable ? voice : null,
-    chatOn: widget.chatOn,
     events: _events,
     chatInput: _chatInput,
     videoInput: _videoInput,
@@ -273,7 +262,6 @@ class RoomView extends StatelessWidget {
     required this.player,
     required this.health,
     required this.voice,
-    required this.chatOn,
     required this.events,
     required this.chatInput,
     required this.videoInput,
@@ -290,7 +278,6 @@ class RoomView extends StatelessWidget {
   final Widget player;
   final ValueListenable<SyncHealth> health;
   final CloudflareVoice? voice;
-  final bool chatOn;
   final List<RoomEvent> events;
   final TextEditingController chatInput;
   final TextEditingController videoInput;
@@ -300,6 +287,18 @@ class RoomView extends StatelessWidget {
   final VoidCallback onStats;
   final VoidCallback onInvite;
   final VoidCallback onPassRemote;
+
+  // A creator can return via the invite link before launching a title.
+  void _shareTitle(BuildContext context, CompanionApp service) {
+    final name = videoInput.text.trim();
+    if (name.isEmpty) return;
+    session.load(
+      service.mediaIdFor(nowMs: DateTime.now().millisecondsSinceEpoch),
+      title: name.substring(0, math.min(name.length, maxTitleLength)),
+    );
+    videoInput.clear();
+    FocusScope.of(context).unfocus();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -312,6 +311,7 @@ class RoomView extends StatelessWidget {
           body: AmbientBackdrop(
             child: LayoutBuilder(
               builder: (context, box) {
+                final chatOn = session.me != null && session.chatOn;
                 // Keep room for chat: the player takes at most 30% of the
                 // height, and the controls step aside while typing.
                 final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -320,14 +320,22 @@ class RoomView extends StatelessWidget {
                   box.maxHeight * 0.3,
                 );
                 // Companion titles play in each viewer's own app.
-                final companion = isCompanionId(session.state.mediaId);
-                final roomApp = companion
-                    ? StreamingApp.byId(
-                            CompanionApp.forMediaId(session.state.mediaId)!
-                                .appId,
-                          ) ??
-                          app
-                    : app;
+                final mediaId = session.state.mediaId;
+                final service = CompanionApp.forMediaId(mediaId);
+                final companion = service != null;
+                // The host may have switched services since the preview.
+                final roomApp = switch (service) {
+                  CompanionApp(:final appId) => StreamingApp.byId(appId) ?? app,
+                  null when mediaId != null => StreamingApp.youtube,
+                  null => StreamingApp.byId(session.appId ?? '') ?? app,
+                };
+                final pending = mediaId == null
+                    ? CompanionApp.forAppId(roomApp.id)
+                    : null;
+                final waiting = pending != null;
+                final submit = pending == null
+                    ? onLoadVideo
+                    : () => _shareTitle(context, pending);
                 return Column(
                   children: [
                     _RoomHeader(
@@ -342,7 +350,12 @@ class RoomView extends StatelessWidget {
                       const LinearProgressIndicator(minHeight: 2),
                     const SizedBox(height: SyncRoom.gutterLg),
                     // The companion panel steps aside while typing.
-                    if (!(companion && typing))
+                    if (waiting && !session.isHost)
+                      Padding(
+                        padding: const EdgeInsets.all(SyncRoom.pageMargin),
+                        child: Text('Waiting for a title on ${roomApp.name}'),
+                      )
+                    else if (!waiting && !(companion && typing))
                       Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: SyncRoom.pageMargin,
@@ -354,12 +367,14 @@ class RoomView extends StatelessWidget {
                                 child: _Stage(session: session, player: player),
                               ),
                       ),
-                    if (!typing && !companion)
+                    if (!typing && !companion && !waiting)
                       _SyncCard(health: health, onResync: onResync),
                     if (!typing)
                       _RoomControls(
                         session: session,
-                        voice: voice,
+                        voice: session.me != null && session.voiceOn
+                            ? voice
+                            : null,
                         onPassRemote: onPassRemote,
                       ),
                     if (!typing) _Reactions(onReact: session.react),
@@ -373,12 +388,16 @@ class RoomView extends StatelessWidget {
                         ),
                         child: GlassField(
                           controller: videoInput,
-                          hint: 'Paste a YouTube link',
-                          icon: Icons.link,
-                          onSubmitted: (_) => onLoadVideo(),
+                          hint: waiting
+                              ? 'Enter a ${roomApp.name} title'
+                              : 'Paste a YouTube link',
+                          icon: waiting ? Icons.movie : Icons.link,
+                          onSubmitted: (_) => submit(),
                           suffix: IconButton(
-                            tooltip: 'Play for everyone',
-                            onPressed: onLoadVideo,
+                            tooltip: waiting
+                                ? 'Share title'
+                                : 'Play for everyone',
+                            onPressed: submit,
                             icon: Icon(
                               Icons.play_circle,
                               color: Theme.of(context).colorScheme.primary,
@@ -453,7 +472,7 @@ class _RoomHeader extends StatelessWidget {
                 ValueListenableBuilder(
                   valueListenable: health,
                   builder: (context, h, _) =>
-                      _SyncStatus(session: session, health: h),
+                      _SyncStatus(session: session, health: h, app: app),
                 ),
               ],
             ),
@@ -482,9 +501,14 @@ class _RoomHeader extends StatelessWidget {
 
 /// "Synced • 00:42:18", "Syncing • 2s behind", "Out of sync • 2s behind".
 class _SyncStatus extends StatelessWidget {
-  const _SyncStatus({required this.session, required this.health});
+  const _SyncStatus({
+    required this.session,
+    required this.health,
+    required this.app,
+  });
   final PartySession session;
   final SyncHealth health;
+  final StreamingApp app;
 
   @override
   Widget build(BuildContext context) {
@@ -499,10 +523,15 @@ class _SyncStatus extends StatelessWidget {
       label = 'Connecting…';
       color = s.onSurfaceVariant;
     } else if (session.state.mediaId == null) {
-      label = session.isHost
+      label = !session.isHost
+          ? 'Waiting for the host to pick'
+          : app.playsInApp
           ? 'Paste a link to start'
-          : 'Waiting for the host to pick';
+          : 'Share a title to start';
       color = s.onSurfaceVariant;
+    } else if (!app.playsInApp) {
+      label = 'Companion mode';
+      color = s.secondary;
     } else if (health.phase == SyncPhase.syncing) {
       label = 'Syncing • ${offBy()}';
       color = s.primary;
@@ -803,19 +832,19 @@ class _RoomControls extends StatelessWidget {
                 ),
               const SizedBox(width: 4),
             ],
-            // Cameras are off by default and video isn't built yet.
-            const GlassIconButton(
-              icon: Icons.videocam_off,
-              tooltip: 'Video bubbles are coming soon',
-              onPressed: null,
-            ),
             if (session.isHost && session.members.length > 1) ...[
-              const SizedBox(width: 4),
-              GlassPillButton(
-                dense: true,
-                label: 'Pass remote',
-                onPressed: onPassRemote,
-              ),
+              if (v != null)
+                GlassIconButton(
+                  icon: Icons.swap_horiz,
+                  tooltip: 'Pass remote',
+                  onPressed: onPassRemote,
+                )
+              else
+                GlassPillButton(
+                  dense: true,
+                  label: 'Pass remote',
+                  onPressed: onPassRemote,
+                ),
             ],
           ],
         ),
@@ -827,9 +856,21 @@ class _RoomControls extends StatelessWidget {
 Future<void> _join(BuildContext context, CloudflareVoice v) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
+    // join() reads muted when it creates the track, before publishing it.
+    if (PrefsScope.of(context).joinMuted) {
+      await v.setMuted(true);
+      if (!context.mounted) return;
+    }
     await v.join();
   } catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text('Voice didn’t connect: $e')));
+    if (!context.mounted) return;
+    final message = switch (e) {
+      ApiException(status: 429) =>
+        'You’ve reached the hourly voice limit. Try joining again later.',
+      ApiException(status: 403) => 'Voice is unavailable in this room.',
+      _ => 'Voice didn’t connect. Check your microphone and connection.',
+    };
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 }
 
