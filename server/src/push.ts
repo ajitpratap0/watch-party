@@ -68,9 +68,8 @@ export const inviteUrl = (reqUrl: string, partyId: string) => `${new URL(reqUrl)
 /** Whether `userId` hosts or is currently in the party. */
 async function isInParty(env: Env, userId: string, party: { id: string; host_user_id: string }): Promise<boolean> {
   if (party.host_user_id === userId) return true;
-  const present = await env.DB.prepare("SELECT 1 FROM presence WHERE user_id = ? AND party_id = ?").bind(userId, party.id).first();
-  if (present) return true;
-  // Presence is written in the background; the room itself is the source of truth.
+  // Friends-list presence is written asynchronously and can outlive a guest's
+  // socket. Only the room can confirm that a guest is still a member.
   const room = await getServerByName<Env, PartyRoom>(env.PartyRoom, party.id);
   const snap = await room.snapshot();
   return snap.members.some((m) => m.id === userId);

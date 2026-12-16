@@ -220,10 +220,15 @@ void main() {
       what: 'host noticed the drop',
     );
     await until(
-      () => h.client.currentStatus == ConnectionStatus.connected,
-      what: 'host reconnected',
+      () => h.ready && h.isHost,
+      what: 'host welcomed after reconnect',
     );
     await watch.cancel();
+    h.sendChat('back online');
+    await until(
+      () => g.chat.any((message) => message.text == 'back online'),
+      what: 'guest received chat after reconnect',
+    );
     await Future<void>.delayed(const Duration(seconds: 5));
     expect(h.isHost, isTrue);
     expect(g.isHost, isFalse);

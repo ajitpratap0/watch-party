@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -42,16 +41,20 @@ Widget app(AppPrefs prefs, Widget child) => PrefsScope(
   ),
 );
 
+class _IdleClient extends PartyClient {
+  _IdleClient() : super(uri: () async => Uri.parse('ws://test'));
+
+  @override
+  void start() {}
+}
+
 /// A room session that never connects; tests set what it shows.
 class FakeSession extends PartySession {
-  FakeSession()
-    : super('K7Q2MX', PartyClient(uri: () => Completer<Uri>().future));
+  FakeSession() : super('K7Q2MX', _IdleClient());
 
-  ConnectionStatus? _status;
-
-  // The real client reports "connecting" forever; show what the test set.
   @override
-  ConnectionStatus get status => _status ?? super.status;
+  bool get ready =>
+      status == ConnectionStatus.connected && me != null && !roomFull;
 
   void show({
     required List<Member> members,
@@ -69,7 +72,7 @@ class FakeSession extends PartySession {
       ..clear()
       ..addAll(chat);
     voicePeers = voice;
-    _status = status;
+    this.status = status;
     if (state != null) this.state = state;
     notifyListeners();
   }
