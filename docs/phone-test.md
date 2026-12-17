@@ -9,12 +9,35 @@ Use this test to measure playback and audio on real phones. The
   release check. Include Wi-Fi and mobile data.
 - Record the app and Worker revisions. Use matching builds and a Worker
   with voice enabled and migrations through `0007_party_creation_key.sql`
-  applied. For Android, check that the CI artifact
-  `watch-party-debug-apk` points to the intended Worker before using it.
+  applied. Check the **Build debug APK** or **Build unsigned iOS app**
+  step in the matching CI run. Both use the repository's `API_BASE` variable
+  for API calls and shared invites. It defaults to
+  `https://watch-party.watchparty-f3678.workers.dev`. A custom host also
+  needs platform link association before links can open the installed app.
+- On Android, install the `watch-party-debug-apk` artifact. On an iPhone,
+  configure the signing team in Xcode and use the signed device command
+  below. CI only compiles an unsigned iOS build.
 - One person creates a party and shares the 8-character code with the group.
 - Open **Sync stats** from the chart icon. If there are prior readings,
   tap **Reset** before measuring the video. Keep the same host for
   the drift run. **Copy report** works even without any drift samples.
+
+### Run on a connected phone
+
+From `app/`, use the same Worker as the other phones. Replace
+`DEVICE_ID` with the identifier from `flutter devices`. For a different
+deployment, change `worker` before running the command.
+
+```sh
+worker=https://watch-party.watchparty-f3678.workers.dev
+flutter run -d DEVICE_ID \
+  --dart-define="API_BASE=$worker" \
+  --dart-define="INVITE_BASE=$worker"
+```
+
+Without the API override, the local development build tries to reach the
+Android emulator's host at `10.0.2.2`. Check that the shared invite opens
+the expected Worker and that a second phone can preview the room.
 
 ## 1. Sync (10 minutes)
 

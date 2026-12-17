@@ -17,6 +17,7 @@ permissions:
 env:
   FLUTTER_VERSION: 3.50.2
   NODE_VERSION: 22
+  PHONE_WORKER: ${{ vars.API_BASE || 'https://watch-party.watchparty-f3678.workers.dev' }}
 
 jobs:
   changes:
@@ -179,8 +180,10 @@ jobs:
       - name: Build debug APK
         env:
           WP_TEST_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_TEST_KEYSTORE_PASSWORD }}
-          API_BASE: ${{ vars.API_BASE || 'https://watch-party.watchparty-f3678.workers.dev' }}
-        run: flutter build apk --debug ${API_BASE:+--dart-define=API_BASE=$API_BASE}
+        run: |
+          flutter build apk --debug \
+            --dart-define="API_BASE=$PHONE_WORKER" \
+            --dart-define="INVITE_BASE=$PHONE_WORKER"
       - uses: actions/upload-artifact@v7
         with:
           name: watch-party-debug-apk
@@ -212,7 +215,11 @@ jobs:
           path: app/ios/Pods
           key: pods-${{ runner.os }}-${{ hashFiles('app/pubspec.lock') }}
       - run: flutter pub get
-      - run: flutter build ios --debug --no-codesign
+      - name: Build unsigned iOS app
+        run: |
+          flutter build ios --debug --no-codesign \
+            --dart-define="API_BASE=$PHONE_WORKER" \
+            --dart-define="INVITE_BASE=$PHONE_WORKER"
 
   # The one check branch protection requires; an iOS build skipped on purpose
   # counts as a pass, anything failed or cancelled does not.
