@@ -267,7 +267,7 @@ void main() {
         now: 0,
         host: false,
       );
-      expect(find.text('You’re in sync with the host'), findsOneWidget);
+      expect(find.textContaining('Pause Netflix at 12:34'), findsOneWidget);
       await tester.tap(find.text('+1'));
       await tester.tap(find.text('+1'));
       await tester.tap(find.text('+1'));
