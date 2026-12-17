@@ -20,6 +20,13 @@ abstract class VoiceService {
   /// connection establishment, not whether a peer has heard our audio.
   int? get lastJoinMs;
 
+  /// True while an established transport is waiting to reconnect.
+  bool get recovering;
+
+  /// From detected WebRTC loss until the same or replacement peer connects.
+  /// This does not measure audio delivery or network loss before detection.
+  int? get lastRecoveryMs;
+
   Future<void> join();
   Future<void> leave();
   Future<void> setMuted(bool muted);
@@ -54,6 +61,11 @@ class CloudflareVoice implements VoiceService {
   final ValueNotifier<bool> muted = ValueNotifier(false);
   @override
   int? lastJoinMs;
+  Stopwatch? _recovery;
+  @override
+  bool get recovering => _recovery != null;
+  @override
+  int? lastRecoveryMs;
 
   RTCPeerConnection? _pc;
   MediaStream? _mic;
@@ -83,16 +95,20 @@ class CloudflareVoice implements VoiceService {
   Future<void> join() {
     if (_disposed) return Future.value();
     _wantsVoice = true;
-    return _join(_intent);
+    return _join(_intent, manual: true);
   }
 
-  Future<void> _join(int intent) => _serial(() async {
+  Future<void> _join(int intent, {bool manual = false}) => _serial(() async {
     if (!_active(intent)) return;
     if (status.value == VoiceStatus.live ||
         status.value == VoiceStatus.joining) {
       return;
     }
     final started = Stopwatch()..start();
+    if (manual) {
+      _recovery = null;
+      lastRecoveryMs = null;
+    }
     lastJoinMs = null;
     status.value = VoiceStatus.joining;
     try {
@@ -109,26 +125,37 @@ class CloudflareVoice implements VoiceService {
       var connected = false;
       var signallingDone = false;
       var failed = false;
-      void measureJoin() {
-        if (connected &&
-            signallingDone &&
-            !failed &&
-            lastJoinMs == null &&
-            identical(_pc, pc)) {
-          lastJoinMs = started.elapsedMilliseconds;
-          started.stop();
+      void measureConnection() {
+        if (!connected || !signallingDone || failed || !identical(_pc, pc)) {
+          return;
+        }
+        lastJoinMs ??= started.elapsedMilliseconds;
+        started.stop();
+        if (_recovery case final timer?) {
+          lastRecoveryMs = timer.elapsedMilliseconds;
+          _recovery = null;
         }
       }
 
       pc.onConnectionState = (s) {
-        if (!_active(intent) || !identical(_pc, pc)) return;
+        if (!_active(intent) || !identical(_pc, pc) || failed) return;
         connected = s == RTCPeerConnectionState.RTCPeerConnectionStateConnected;
+        // Carry the first loss through repeated events and peer replacement.
+        if (lastJoinMs != null &&
+            (s == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
+                s == RTCPeerConnectionState.RTCPeerConnectionStateFailed)) {
+          _recovery ??= Stopwatch()..start();
+          lastRecoveryMs = null;
+        }
         if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
             s == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
           failed = true;
           started.stop();
         }
-        measureJoin();
+        if (s == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+          _recovery = null;
+        }
+        measureConnection();
         if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
           unawaited(_restart(intent));
         }
@@ -190,13 +217,14 @@ class CloudflareVoice implements VoiceService {
       }
 
       signallingDone = true;
-      measureJoin();
+      measureConnection();
       status.value = VoiceStatus.live;
       _announce();
       await _syncPulls();
     } catch (e) {
       started.stop();
       lastJoinMs = null;
+      _recovery = null;
       status.value = VoiceStatus.failed;
       await _teardown();
       rethrow;
@@ -206,6 +234,7 @@ class CloudflareVoice implements VoiceService {
   @override
   Future<void> leave() {
     _wantsVoice = false;
+    _recovery = null;
     _intent++;
     _mic?.getAudioTracks().forEach((t) => t.enabled = false);
     return _serial(() async {
@@ -327,7 +356,10 @@ class CloudflareVoice implements VoiceService {
       // This runs from an unawaited connection callback. Signalling can be
       // unavailable or rate limited; leave a failed state for manual retry.
       // The serial queue already logs the error.
-      if (_active(intent)) status.value = VoiceStatus.failed;
+      if (_active(intent)) {
+        _recovery = null;
+        status.value = VoiceStatus.failed;
+      }
     }
   }
 

@@ -23,6 +23,7 @@ class _Session extends FakeSession {
     bool playing = false,
     int? refTime,
     int version = 1,
+    double position = 0,
   }) {
     const me = Member(id: 'me', name: 'Me');
     show(
@@ -33,7 +34,7 @@ class _Session extends FakeSession {
         mediaId: mediaId,
         mediaTitle: title,
         playing: playing,
-        position: 0,
+        position: position,
         refTime: refTime ?? now,
         rate: 1,
         version: version,
@@ -109,6 +110,41 @@ void main() {
     await tester.tap(find.text('I’m here'));
     expect(session.reports, [10, 10]);
     expect(find.text('You’re 10s ahead, pause for 10s'), findsOneWidget);
+  });
+
+  testWidgets('same-title seek and countdown reset manual advice', (
+    tester,
+  ) async {
+    final session = await mount(tester);
+    for (final pending in [false, true]) {
+      await tester.tap(find.text('+10'));
+      await tester.pump();
+      session.showTitle(
+        'nf:first',
+        playing: true,
+        position: 60,
+        refTime: session.now + (pending ? 3500 : 0),
+        version: pending ? 3 : 2,
+      );
+      await tester.pump();
+      expect(find.text('You’re 10s ahead, pause for 10s'), findsNothing);
+      await tester.tap(find.text('I’m here'));
+    }
+    expect(session.reports, [60, 60]);
+  });
+
+  testWidgets('continuous playback preserves manual advice', (tester) async {
+    final session = await mount(tester);
+    session.showTitle('nf:first', playing: true);
+    await tester.pump();
+    await tester.tap(find.text('+10'));
+    await tester.pump();
+    session.now += 1000;
+    session.showTitle('nf:first', playing: true, position: 1, version: 2);
+    await tester.pump();
+    expect(find.text('You’re 10s ahead, pause for 10s'), findsOneWidget);
+    await tester.tap(find.text('I’m here'));
+    expect(session.reports, [11]);
   });
 
   testWidgets('new title does not inherit the previous countdown completion', (

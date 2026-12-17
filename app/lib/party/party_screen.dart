@@ -1270,11 +1270,14 @@ class _StatsSheetState extends State<SyncStatsSheet> {
     final joinMs = voice.lastJoinMs;
     final voiceState = voice.status.value;
     final voiceLine = [
-      if (voiceState == VoiceStatus.live && joinMs == null)
+      if (voice.recovering)
+        'transport reconnecting'
+      else if (voiceState == VoiceStatus.live && joinMs == null)
         'transport pending'
       else
         voiceState.name,
       if (joinMs != null) 'last connection in $joinMs ms',
+      if (voice.lastRecoveryMs case final ms?) 'last recovery in $ms ms',
       if (connected && session.me != null)
         '${peers.length} on mic, $unmuted unmuted',
     ].join(' · ');
