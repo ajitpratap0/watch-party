@@ -25,6 +25,7 @@ import 'reaction_overlay.dart';
 import 'room_full_view.dart';
 import 'player_sync.dart';
 import 'sync_health.dart';
+import 'voice_availability.dart';
 
 bool _roomInputReady(BuildContext context, PartySession session) {
   if (session.ready) return true;
@@ -92,8 +93,7 @@ class _PartyScreenState extends State<PartyScreen> {
   late final YoutubePlayerController player;
   late final PlayerSync sync;
   late final CloudflareVoice voice;
-  bool _voiceAvailable = false;
-  bool _checkedVoice = false;
+  late final VoiceAvailability _voiceAvailability;
   final _chatInput = TextEditingController();
   final _videoInput = TextEditingController();
 
@@ -132,6 +132,8 @@ class _PartyScreenState extends State<PartyScreen> {
       announce: session.sendRaw,
     );
     session.voice = voice;
+    _voiceAvailability = VoiceAvailability(session, widget.api.voiceEnabled)
+      ..addListener(_onVoiceAvailability);
     session.addListener(_onSession);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _checkHealth());
     // First time in a room: a good moment to ask for invite notifications.
@@ -143,6 +145,7 @@ class _PartyScreenState extends State<PartyScreen> {
   @override
   void dispose() {
     _tick.cancel();
+    _voiceAvailability.dispose();
     session.removeListener(_onSession);
     session.voice = null;
     sync.dispose();
@@ -155,13 +158,11 @@ class _PartyScreenState extends State<PartyScreen> {
     super.dispose();
   }
 
+  void _onVoiceAvailability() {
+    if (mounted) setState(() {});
+  }
+
   void _onSession() {
-    if (session.me != null && session.voiceOn && !_checkedVoice) {
-      _checkedVoice = true;
-      widget.api.voiceEnabled().catchError((Object _) => false).then((on) {
-        if (mounted) setState(() => _voiceAvailable = on);
-      });
-    }
     // A video picked on the create screen plays once we hold the remote.
     if (_pendingVideo != null &&
         session.ready &&
@@ -264,7 +265,7 @@ class _PartyScreenState extends State<PartyScreen> {
     session: session,
     player: YoutubePlayer(controller: player),
     health: _health,
-    voice: _voiceAvailable ? voice : null,
+    voice: _voiceAvailability.available ? voice : null,
     events: _events,
     chatInput: _chatInput,
     videoInput: _videoInput,
