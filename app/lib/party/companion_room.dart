@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -61,6 +62,26 @@ Future<bool> _openExternal(Uri uri) async {
   }
 }
 
+// Use the viewer's storefront. Legacy JioCinema rooms share JioHotstar's appId.
+const _appleStoreIds = {
+  'netflix': '363590051',
+  'prime': '545519333',
+  'jiohotstar': '934459219',
+  'appletv': '1174078549',
+  'zee5': '743691886',
+  'sonyliv': '587794258',
+};
+
+Uri? _storeFor(CompanionApp app, TargetPlatform platform) {
+  if (kIsWeb) return null;
+  if (platform == TargetPlatform.android) return Uri.parse(app.storeUrl);
+  final id = _appleStoreIds[app.appId];
+  if (platform == TargetPlatform.iOS && id != null) {
+    return Uri.https('apps.apple.com', '/app/id$id');
+  }
+  return null;
+}
+
 /// Shown in the room instead of the YouTube player while the room's media
 /// is a companion title.
 class CompanionPanel extends StatefulWidget {
@@ -105,11 +126,23 @@ class _CompanionPanelState extends State<CompanionPanel> {
   }
 
   Future<void> _open(CompanionApp app) async {
-    final s = session.state;
-    final messenger = ScaffoldMessenger.of(context);
-    if (await widget.openUrl(app.launchUri(s.mediaId!, s.mediaTitle))) return;
-    if (await widget.openUrl(Uri.parse(app.storeUrl))) return;
-    messenger.showSnackBar(
+    final room = session;
+    final initial = room.state;
+    final mediaId = initial.mediaId;
+    if (mediaId == null || CompanionApp.forMediaId(mediaId) != app) return;
+    bool sameTitle() =>
+        room == session &&
+        room.state.mediaId == mediaId &&
+        room.state.mediaTitle == initial.mediaTitle;
+
+    final store = _storeFor(app, Theme.of(context).platform);
+    if (await widget.openUrl(app.launchUri(mediaId, initial.mediaTitle))) {
+      return;
+    }
+    if (!mounted || !sameTitle()) return;
+    if (store != null && await widget.openUrl(store)) return;
+    if (!mounted || !sameTitle()) return;
+    ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Couldn’t open ${app.name} on this device')),
     );
   }
@@ -147,6 +180,18 @@ class _CompanionPanelState extends State<CompanionPanel> {
         now - state.refTime < 1500;
     final big = countdownLabel(remaining) ?? (justStarted ? 'Play!' : null);
     final title = state.mediaTitle ?? app.name;
+
+    String advice() {
+      if (session.isHost) return offsetAdvice(_delta.toDouble());
+      if (remaining > 0) {
+        return 'Press play in ${app.name} when the countdown ends.';
+      }
+      if (justStarted) return 'Press play in ${app.name} now.';
+      if (_delta != 0) return offsetAdvice(_delta.toDouble());
+      return state.playing
+          ? 'Match ${app.name} to the host clock.'
+          : 'Pause ${app.name} at ${formatClock(room)}. Wait for the countdown.';
+    }
 
     final reports = [
       for (final m in session.members)
@@ -236,7 +281,7 @@ class _CompanionPanelState extends State<CompanionPanel> {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              offsetAdvice(_delta.toDouble()),
+              advice(),
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: _delta == 0 ? s.secondary : s.tertiary,
@@ -258,7 +303,7 @@ class _CompanionPanelState extends State<CompanionPanel> {
                   const SizedBox(width: SyncRoom.gutterSm),
                   GlassIconButton(
                     icon: Icons.pause,
-                    tooltip: 'Pause for everyone',
+                    tooltip: 'Pause room clock',
                     onPressed: () => session.pause(room),
                   ),
                 ],
