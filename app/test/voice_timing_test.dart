@@ -198,6 +198,79 @@ void main() {
     expect(voice.lastJoinMs, isNotNull);
   });
 
+  test(
+    'a transient disconnect measures from the first loss of a live peer',
+    () async {
+      await voice.join();
+      await event('disconnected');
+      expect(voice.recovering, isFalse);
+      await event('connected');
+      expect(voice.lastRecoveryMs, isNull);
+      final join = voice.lastJoinMs;
+      await event('disconnected');
+      expect(voice.recovering, isTrue);
+      final gap = Stopwatch()..start();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final minimum = gap.elapsedMilliseconds;
+      await event('disconnected');
+      await event('connected');
+      expect(voice.recovering, isFalse);
+      expect(voice.lastRecoveryMs, greaterThanOrEqualTo(minimum));
+      expect(voice.lastJoinMs, join);
+      final completed = voice.lastRecoveryMs;
+      await event('connected');
+      expect(voice.lastRecoveryMs, completed);
+      await event('disconnected');
+      expect(voice.lastRecoveryMs, isNull);
+      await voice.leave();
+      await event('connected');
+      expect(voice.recovering, isFalse);
+      expect(voice.lastRecoveryMs, isNull);
+    },
+  );
+
+  test(
+    'recovery includes time before replacement and waits for signalling',
+    () async {
+      await voice.join();
+      await event('connected');
+      await event('disconnected');
+      final gap = Stopwatch()..start();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final minimum = gap.elapsedMilliseconds;
+      remoteDescription = Completer<void>();
+      await event('failed');
+      await pumpEventQueue(times: 100);
+      expect(peers, 2);
+      await event('connected', peer: 1);
+      await event('connected', peer: 2);
+      expect(voice.recovering, isTrue);
+      expect(voice.lastRecoveryMs, isNull);
+      remoteDescription!.complete();
+      await pumpEventQueue();
+      expect(voice.recovering, isFalse);
+      expect(voice.lastRecoveryMs, greaterThanOrEqualTo(minimum));
+      await voice.leave();
+      await voice.join();
+      expect(voice.lastRecoveryMs, isNull);
+    },
+  );
+
+  test('an unsuccessful replacement cannot claim transport recovery', () async {
+    await voice.join();
+    await event('connected');
+    failIce = true;
+    await event('failed');
+    await pumpEventQueue(times: 100);
+    expect(voice.status.value, VoiceStatus.failed);
+    expect(voice.recovering, isFalse);
+    expect(voice.lastRecoveryMs, isNull);
+    failIce = false;
+    await voice.join();
+    await event('connected');
+    expect(voice.lastRecoveryMs, isNull);
+  });
+
   test('a new failed attempt clears the previous join measurement', () async {
     await voice.join();
     await event('connected');
@@ -278,8 +351,10 @@ void main() {
       expect(peers, 2);
       expect(announcements.length, count);
       expect(voice.lastJoinMs, isNull);
+      expect(voice.recovering, isTrue);
       await event('connected', peer: 2);
       expect(voice.lastJoinMs, isNotNull);
+      expect(voice.lastRecoveryMs, isNotNull);
     },
   );
 

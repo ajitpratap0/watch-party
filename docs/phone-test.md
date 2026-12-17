@@ -89,6 +89,14 @@ negotiation finishes and WebRTC confirms connectivity. Also ask the other
 person when speech becomes audible. Record both observations. Copy a
 report while the failure is visible if voice never connects.
 
+During a network switch, watch the Voice line for **transport reconnecting**.
+**Last recovery** measures from the first disconnect or failure detected
+by WebRTC until the original or replacement transport connects with
+signalling complete. **Last connection** measures the latest join attempt.
+Copy the report before another switch or manual retry. A switch that
+WebRTC does not detect adds no reading. Time the return of audible speech
+separately from the moment you switch networks to check the 5 s target.
+
 ## 3. Echo (5 minutes)
 
 With the video playing out loud on speakers (no headphones), one person talks:
