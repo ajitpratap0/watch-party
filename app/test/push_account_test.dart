@@ -7,8 +7,9 @@ import 'package:watch_party/links/invite_links.dart';
 import 'package:watch_party/push/push_service.dart';
 
 class _Messaging implements PushMessaging {
+  Future<String?>? pending;
   @override
-  Future<String?> getToken() async => 'device-token';
+  Future<String?> getToken() async => pending ?? 'device-token';
   @override
   Stream<String> get onTokenRefresh => const Stream.empty();
   @override
@@ -43,6 +44,104 @@ class _UncertainRegistration extends ApiClient {
 }
 
 void main() {
+  test(
+    'sign-out removes a previous process registration after delayed lookup',
+    () async {
+      final api = _UncertainRegistration();
+      api.serverTokens.add('device-token');
+      final lookup = Completer<String?>();
+      final messaging = _Messaging()..pending = lookup.future;
+      final links = InviteLinks(const Stream.empty());
+      final push = PushService(api: api, messaging: messaging, links: links);
+      addTearDown(() {
+        push.dispose();
+        links.dispose();
+      });
+      final signingIn = push.onAuthChanged('alice');
+      await pumpEventQueue();
+      final signingOut = push.unregister();
+      lookup.complete('device-token');
+      await signingIn;
+      await signingOut;
+      expect(api.serverTokens, isEmpty);
+      expect(api.removed, ['device-token']);
+    },
+  );
+
+  test(
+    'a stalled launch lookup cannot block sign-out or delete later',
+    () async {
+      final api = _UncertainRegistration();
+      api.serverTokens.add('device-token');
+      final lookup = Completer<String?>();
+      final messaging = _Messaging()..pending = lookup.future;
+      final links = InviteLinks(const Stream.empty());
+      final push = PushService(
+        api: api,
+        messaging: messaging,
+        links: links,
+        signOutLookupTimeout: const Duration(milliseconds: 10),
+      );
+      addTearDown(() {
+        push.dispose();
+        links.dispose();
+      });
+      final signingIn = push.onAuthChanged('alice');
+      await pumpEventQueue();
+      await push.unregister().timeout(const Duration(seconds: 1));
+      expect(api.removed, isEmpty);
+      lookup.complete('device-token');
+      await signingIn;
+      expect(api.removed, isEmpty);
+      expect(push.registeredToken, isNull);
+    },
+  );
+
+  test(
+    'a new account supersedes pending cleanup before its registration',
+    () async {
+      final api = _UncertainRegistration();
+      api.response.complete();
+      final lookup = Completer<String?>();
+      final messaging = _Messaging()..pending = lookup.future;
+      final links = InviteLinks(const Stream.empty());
+      final push = PushService(api: api, messaging: messaging, links: links);
+      addTearDown(() {
+        push.dispose();
+        links.dispose();
+      });
+      final alice = push.onAuthChanged('alice');
+      await pumpEventQueue();
+      final signingOut = push.unregister();
+      messaging.pending = null;
+      final bob = push.onAuthChanged('bob');
+      await pumpEventQueue();
+      lookup.complete('device-token');
+      await Future.wait([alice, signingOut, bob]);
+      expect(api.removed, isEmpty);
+      expect(api.serverTokens, {'device-token'});
+      expect(push.registeredToken, 'device-token');
+    },
+  );
+
+  test('failed token lookup still permits sign-out', () async {
+    final api = _UncertainRegistration();
+    final lookup = Completer<String?>();
+    final messaging = _Messaging()..pending = lookup.future;
+    final links = InviteLinks(const Stream.empty());
+    final push = PushService(api: api, messaging: messaging, links: links);
+    addTearDown(() {
+      push.dispose();
+      links.dispose();
+    });
+    final signingIn = push.onAuthChanged('alice');
+    await pumpEventQueue();
+    final signingOut = push.unregister();
+    lookup.completeError(StateError('unavailable'));
+    await Future.wait([signingIn, signingOut]);
+    expect(api.removed, isEmpty);
+  });
+
   for (final failure in [
     ApiTimeoutException(),
     http.ClientException('response lost'),

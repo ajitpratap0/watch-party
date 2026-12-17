@@ -267,16 +267,17 @@ void main() {
     );
 
     test(
-      'sign-out cancels an initial token lookup before any registration',
+      'sign-out removes the discovered token without registering it',
       () async {
         final initialToken = Completer<String?>();
         fcm.pendingToken = initialToken.future;
         final signingIn = push.onAuthChanged('alice');
         await pumpEventQueue();
-        await push.unregister();
+        final signingOut = push.unregister();
         initialToken.complete('fcm-token-1');
         await signingIn;
-        expect(calls, isEmpty);
+        await signingOut;
+        expect(calls.single.toString(), 'DELETE /api/devices/fcm-token-1');
         expect(push.registeredToken, isNull);
       },
     );
