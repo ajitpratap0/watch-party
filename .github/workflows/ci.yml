@@ -220,6 +220,21 @@ jobs:
           flutter build ios --debug --no-codesign \
             --dart-define="API_BASE=$PHONE_WORKER" \
             --dart-define="INVITE_BASE=$PHONE_WORKER"
+      - name: Verify invite and Google sign-in routing in the iOS app
+        run: |
+          python3 - build/ios/iphoneos/Runner.app/Info.plist <<'PY'
+          import plistlib
+          import sys
+
+          with open(sys.argv[1], 'rb') as file:
+              info = plistlib.load(file)
+          if info.get('FlutterDeepLinkingEnabled') is not False:
+              sys.exit('Disable the Flutter link handler so app_links handles invites.')
+          callback = '.'.join(reversed(info['GIDClientID'].split('.')))
+          if not any(callback in entry.get('CFBundleURLSchemes', [])
+                     for entry in info.get('CFBundleURLTypes', [])):
+              sys.exit('The Google sign-in callback is missing from the iOS app.')
+          PY
 
   # The one check branch protection requires; an iOS build skipped on purpose
   # counts as a pass, anything failed or cancelled does not.

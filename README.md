@@ -210,11 +210,24 @@ Sharing a room creates a `https://watch-party.watchparty-f3678.workers.dev/j/<co
 link. The Worker serves a landing page and room code. Opening the installed app
 directly requires platform association configuration. Set Android signing
 certificate SHA-256 fingerprints in `ANDROID_CERT_SHA256` and the Apple team
-ID in `APPLE_TEAM_ID` in `server/wrangler.jsonc`, then deploy. iOS also needs
-the Associated Domains entitlement for `applinks:watch-party.watchparty-f3678.workers.dev`.
+ID in `APPLE_TEAM_ID` in `server/wrangler.jsonc`, then deploy.
 Empty Worker values leave the association files without app details, so
 recipients can use the landing page and enter the code in the app. The app's
 `INVITE_BASE` must match the invite host when using a different domain.
+
+On iOS, `app_links` handles incoming invites. Keep `FlutterDeepLinkingEnabled`
+set to `false` and preserve the Google sign-in URL scheme. To enable
+[Universal Links](https://docs.flutter.dev/cookbook/navigation/set-up-universal-links)
+for a provisioned build, select **Runner → Signing & Capabilities** in Xcode.
+Choose a team that supports **Associated Domains**, add that capability and
+enter `applinks:watch-party.watchparty-f3678.workers.dev`. Personal teams
+can test by entering the room code.
+
+Check that the Worker's `/.well-known/apple-app-site-association` lists
+the signed app identifier and `/j/*`. Install the signed build, then tap
+an invite from Notes with the app closed and again with it running. Each
+tap should open one preview. Check that Google sign-in still returns to
+the app. The unsigned CI build checks the packaged link settings only.
 
 ### Real-device drift test
 
