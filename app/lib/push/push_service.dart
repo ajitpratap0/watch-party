@@ -126,12 +126,17 @@ class PushService {
     required this.messaging,
     required this.links,
     String? platform,
+    this.signOutLookupTimeout = const Duration(seconds: 2),
   }) : platform = platform ?? _platformName();
 
   final ApiClient api;
   final PushMessaging messaging;
   final InviteLinks links;
   final String platform;
+
+  /// Maximum wait for the current device token during sign-out cleanup.
+  final Duration signOutLookupTimeout;
+  Future<String?>? _tokenLookup;
 
   final _foreground = StreamController<PushPayload>.broadcast();
 
@@ -199,6 +204,7 @@ class PushService {
     if (_disposed || userId == _userId) return;
     _userId = userId;
     _token = null;
+    _tokenLookup = null;
     final generation = ++_authGeneration;
     final previous = _refreshSub;
     _refreshSub = null;
@@ -210,7 +216,9 @@ class PushService {
     });
     final version = _tokenVersion;
     try {
-      final t = await messaging.getToken();
+      final lookup = messaging.getToken();
+      _tokenLookup = lookup;
+      final t = await lookup;
       if (t != null && _current(generation) && version == _tokenVersion) {
         await _register(t, generation);
       }
@@ -258,18 +266,39 @@ class PushService {
   /// Removes this device from the signed-in account. Call before sign-out,
   /// while the ID token still works.
   Future<void> unregister() {
+    final lookup = _userId == null || _registeredTokens.isNotEmpty
+        ? null
+        : (_tokenLookup ?? Future<String?>.sync(messaging.getToken));
+    final discovery = _discoverForCleanup(lookup);
     _userId = null;
-    _authGeneration++;
+    final generation = ++_authGeneration;
+    _tokenLookup = null;
     _token = null;
     // Attach the error handler now, before this waits behind a pending PUT.
     final cancelled = _cancelRefresh(_refreshSub?.cancel());
     _refreshSub = null;
     return _ordered(() async {
       await cancelled;
+      // The server can retain a registration from a previous app process.
+      // Discover that token before auth is lost, even if launch lookup is pending.
+      final current = await discovery;
+      if (_disposed || generation != _authGeneration) return;
+      if (current != null && _registeredTokens.isEmpty) {
+        _registeredTokens.add(current);
+      }
       for (final token in _registeredTokens.toList()) {
         await _forget(token);
       }
     });
+  }
+
+  Future<String?> _discoverForCleanup(Future<String?>? lookup) async {
+    try {
+      return await lookup?.timeout(signOutLookupTimeout, onTimeout: () => null);
+    } catch (e) {
+      debugPrint('push: cleanup token unavailable (${e.runtimeType})');
+      return null;
+    }
   }
 
   /// Asks for notification permission once per app run, after the user has
