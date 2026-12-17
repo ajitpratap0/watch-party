@@ -6,6 +6,24 @@ import '../sync/party_client.dart';
 import '../sync/protocol.dart';
 import '../voice/voice_service.dart';
 
+/// A viewer's manual offset survives play/pause at the same position.
+/// Heartbeats can also rebase the clock without changing the position.
+bool sameCompanionPosition(PlaybackState a, PlaybackState b, int now) {
+  if (a.mediaId != b.mediaId ||
+      a.mediaTitle != b.mediaTitle ||
+      a.rate != b.rate) {
+    return false;
+  }
+  if (a.countdownRemaining(now) > 0 || b.countdownRemaining(now) > 0) {
+    return a.playing == b.playing &&
+        a.refTime == b.refTime &&
+        a.position == b.position;
+  }
+  final at = a.refTime > b.refTime ? a.refTime : b.refTime;
+  // Permit floating point rounding when equivalent snapshots rebase time.
+  return (a.expectedPosition(at) - b.expectedPosition(at)).abs() < 0.000001;
+}
+
 /// UI-facing view of one party: playback state, members, host, chat.
 class PartySession extends ChangeNotifier {
   PartySession(
@@ -67,6 +85,14 @@ class PartySession extends ChangeNotifier {
 
   /// Companion mode: each member's latest "I'm at" report, by user id.
   final Map<String, PositionReport> positionReports = {};
+  final Map<String, PlaybackState> _reportClocks = {};
+
+  /// Keep the clock that was current when this observation arrived.
+  PlaybackState clockForReport(PositionReport report) =>
+      identical(positionReports[report.from], report)
+      ? (_reportClocks[report.from] ?? state)
+      : state;
+
   String? lastError;
 
   /// The server turned us away: the party already has [maxMembers] people.
@@ -133,6 +159,7 @@ class PartySession extends ChangeNotifier {
         if (m.code == ErrorCodes.roomFull) roomFull = true;
       case PositionReport():
         positionReports[m.from] = m;
+        _reportClocks[m.from] = state;
       case Pong():
         return; // handled by the client's clock
     }
@@ -142,9 +169,11 @@ class PartySession extends ChangeNotifier {
   void _setState(PlaybackState s, {required String? by}) {
     // Ignore anything older than what we have (can happen around reconnects).
     if (s.version < state.version && by != null) return;
-    // Reports describe the previous title; drop them when it changes.
-    if (s.mediaId != state.mediaId || s.mediaTitle != state.mediaTitle) {
+    // Other people's reports describe the clock before a pause or seek.
+    if (state.playing != s.playing ||
+        !sameCompanionPosition(state, s, serverNow())) {
       positionReports.clear();
+      _reportClocks.clear();
     }
     state = s;
     lastChangeBy = by;
@@ -154,6 +183,7 @@ class PartySession extends ChangeNotifier {
   void _prunePositionReports() {
     final present = members.map((member) => member.id).toSet();
     positionReports.removeWhere((id, _) => !present.contains(id));
+    _reportClocks.removeWhere((id, _) => !present.contains(id));
   }
 
   // --- host controls -------------------------------------------------------

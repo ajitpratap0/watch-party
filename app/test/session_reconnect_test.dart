@@ -127,6 +127,56 @@ void main() {
     expect(session.positionReports, {'other': report});
   });
 
+  PlaybackState snapshot({
+    bool playing = true,
+    double pos = 10,
+    int at = 1000,
+    int version = 1,
+  }) => PlaybackState(
+    mediaId: 'nf:series',
+    playing: playing,
+    position: pos,
+    refTime: at,
+    rate: 1,
+    version: version,
+  );
+
+  for (final next in [
+    snapshot(pos: 90, version: 2),
+    snapshot(playing: false, version: 2),
+    snapshot(at: 9000000000000, version: 2),
+  ]) {
+    test(
+      'same-title discontinuity clears reports ${next.refTime}/${next.position}/${next.playing}',
+      () {
+        socket.frames.add(StateUpdate(snapshot(), by: 'me'));
+        socket.frames.add(const PositionReport(from: 'me', pos: 12, at: 1000));
+        socket.frames.add(StateUpdate(next, by: 'me'));
+        expect(session.positionReports, isEmpty);
+      },
+    );
+  }
+
+  test('continuous heartbeat and unchanged welcome preserve reports', () {
+    socket.frames.add(StateUpdate(snapshot(), by: 'me'));
+    const report = PositionReport(from: 'me', pos: 12, at: 1000);
+    socket.frames.add(report);
+    final next = snapshot(pos: 11, at: 2000, version: 2);
+    socket.frames.add(StateUpdate(next, by: 'me'));
+    const me = Member(id: 'me', name: 'Ash');
+    socket.frames.add(
+      Welcome(
+        you: me,
+        host: 'me',
+        members: const [me],
+        state: next,
+        serverNow: 2000,
+      ),
+    );
+    expect(session.positionReports, {'me': report});
+    expect(session.clockForReport(report).expectedPosition(report.at), 10);
+  });
+
   test('trimmed chat text respects the server limit', () {
     socket.report(ConnectionStatus.connected);
     socket.welcome();
