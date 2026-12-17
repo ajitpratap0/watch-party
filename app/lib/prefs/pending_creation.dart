@@ -25,6 +25,16 @@ class PendingCreation {
   String? get account => _account;
   int get generation => _generation;
 
+  // The preference cache updates synchronously. Give the platform a chance
+  // to persist it without letting a stalled write block creation or logout.
+  Future<void> _persist(Future<bool> Function() write) async {
+    try {
+      await write().timeout(const Duration(seconds: 1));
+    } catch (_) {
+      // Recovery across a process restart is best effort.
+    }
+  }
+
   /// Called for the initial account and every auth transition, before sign-out.
   Future<void> bindAccount(String? account) async {
     if (_bound && _account == account) return;
@@ -32,11 +42,10 @@ class PendingCreation {
     _account = account;
     _generation++;
     final record = _read();
-    if (account == null || record?['account'] != account) {
+    if (_store.containsKey(storageKey) &&
+        (account == null || record?['account'] != account)) {
       if (record?['key'] case final String key) _discardedKey = key;
-      try {
-        await _store.remove(storageKey);
-      } catch (_) {}
+      await _persist(() => _store.remove(storageKey));
     }
   }
 
@@ -116,11 +125,7 @@ class PendingCreation {
             'created': _now().millisecondsSinceEpoch,
             'key': newKey(),
           };
-    // SharedPreferences updates its memory cache before persistence. A device
-    // storage failure should still permit this screen's manual retry.
-    try {
-      await _store.setString(storageKey, jsonEncode(record));
-    } catch (_) {}
+    await _persist(() => _store.setString(storageKey, jsonEncode(record)));
     return record['key'] as String;
   }
 
@@ -139,8 +144,6 @@ class PendingCreation {
     final record = _read(requireFresh: false);
     if (key != null && record?['key'] != key) return;
     if (record?['key'] case final String discarded) _discardedKey = discarded;
-    try {
-      await _store.remove(storageKey);
-    } catch (_) {}
+    await _persist(() => _store.remove(storageKey));
   }
 }
