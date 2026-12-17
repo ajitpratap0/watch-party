@@ -106,8 +106,7 @@ class _CompanionPanelState extends State<CompanionPanel> {
 
   /// The state version of the countdown we watched, for the "Go!" beat.
   int? _countdownVersion;
-  String? _mediaId;
-  String? _mediaTitle;
+  PlaybackState? _previousState;
 
   PartySession get session => widget.session;
 
@@ -161,15 +160,15 @@ class _CompanionPanelState extends State<CompanionPanel> {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     final state = session.state;
-    if (_mediaId != state.mediaId || _mediaTitle != state.mediaTitle) {
-      _mediaId = state.mediaId;
-      _mediaTitle = state.mediaTitle;
+    final now = session.serverNow();
+    if (_previousState == null ||
+        !sameCompanionPosition(_previousState!, state, now)) {
       _delta = 0;
       _countdownVersion = null;
     }
+    _previousState = state;
     final app = CompanionApp.forMediaId(state.mediaId)!;
     final badge = StreamingApp.byId(app.appId) ?? StreamingApp.youtube;
-    final now = session.serverNow();
     final room = state.expectedPosition(now);
     final remaining = state.countdownRemaining(now);
     if (remaining > 0) _countdownVersion = state.version;
@@ -319,8 +318,9 @@ class _CompanionPanelState extends State<CompanionPanel> {
                 for (final (m, r) in reports)
                   StatusPill(
                     '${m.id == session.me?.id ? 'You' : m.name} '
-                    '${offsetChip(reportOffset(r, state))}',
-                    tone: reportOffset(r, state).round() == 0
+                    '${offsetChip(reportOffset(r, session.clockForReport(r)))}',
+                    tone:
+                        reportOffset(r, session.clockForReport(r)).round() == 0
                         ? PillTone.mint
                         : PillTone.warn,
                     mono: false,

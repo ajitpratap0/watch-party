@@ -89,6 +89,14 @@ negotiation finishes and WebRTC confirms connectivity. Also ask the other
 person when speech becomes audible. Record both observations. Copy a
 report while the failure is visible if voice never connects.
 
+During a network switch, watch the Voice line for **transport reconnecting**.
+**Last recovery** measures from the first disconnect or failure detected
+by WebRTC until the original or replacement transport connects with
+signalling complete. **Last connection** measures the latest join attempt.
+Copy the report before another switch or manual retry. A switch that
+WebRTC does not detect adds no reading. Time the return of audible speech
+separately from the moment you switch networks to check the 5 s target.
+
 ## 3. Echo (5 minutes)
 
 With the video playing out loud on speakers (no headphones), one person talks:
@@ -134,6 +142,11 @@ push-to-talk when video plays out loud.
 - Fill all eight seats. A second device on one account should share its
   seat. A ninth account should see the full-room message until someone
   leaves on their last device and the ninth viewer tries again.
+- Disconnect one guest. Have the host send a message while that guest is
+  offline. Check that the guest's unsent draft survives and the missed
+  message does not appear after reconnect. Send the draft once and
+  compare both chat histories. Separately try sending just as the network
+  drops. Check both phones before retrying a message with uncertain delivery.
 - Report a position and change episodes. Confirm the new episode starts
   without the previous offset or reports. Repeat with a viewer leaving and
   returning, then check both a valid streaming link and a title search.

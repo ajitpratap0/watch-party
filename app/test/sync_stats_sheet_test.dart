@@ -45,11 +45,18 @@ class _Session extends FakeSession {
   int serverNow() => 1000;
 }
 
+class _Voice extends CloudflareVoice {
+  _Voice(String code) : super(api: fakeApi(), code: code, announce: (_) {});
+
+  @override
+  bool recovering = false;
+}
+
 void main() {
   const guest = Member(id: 'private-id', name: 'Private name');
   late FakeSession session;
   late DriftStats stats;
-  late CloudflareVoice voice;
+  late _Voice voice;
   late bool playing;
   late List<String> copies;
 
@@ -81,11 +88,7 @@ void main() {
     stats = DriftStats();
     playing = true;
     copies = [];
-    voice = CloudflareVoice(
-      api: fakeApi(),
-      code: session.code,
-      announce: (_) {},
-    );
+    voice = _Voice(session.code);
   });
 
   tearDown(() async {
@@ -136,6 +139,34 @@ void main() {
     await tester.tap(find.text('Copy report'));
     await tester.pump();
   }
+
+  testWidgets('voice report separates an outage from the last join', (
+    tester,
+  ) async {
+    voice.status.value = VoiceStatus.live;
+    voice.lastJoinMs = 230;
+    voice.recovering = true;
+    await mount(tester);
+    await copy(tester);
+    expect(copies.single, contains('# voice transport reconnecting'));
+    expect(copies.single, isNot(contains('last recovery')));
+    voice.recovering = false;
+    voice.lastRecoveryMs = 1450;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.scrollUntilVisible(
+      find.textContaining('last recovery in 1450 ms'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await copy(tester);
+    expect(
+      copies.last,
+      contains(
+        '# voice live · last connection in 230 ms · last recovery in 1450 ms',
+      ),
+    );
+    expect(copies.last, isNot(contains('reconnecting')));
+  });
 
   testWidgets(
     'voice-only report works without drift or a clock and excludes identifiers',
