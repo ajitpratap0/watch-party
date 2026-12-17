@@ -132,6 +132,11 @@ push-to-talk when video plays out loud.
 - Fill all eight seats. A second device on one account should share its
   seat. A ninth account should see the full-room message until someone
   leaves on their last device and the ninth viewer tries again.
+- Disconnect one guest. Have the host send a message while that guest is
+  offline. Check that the guest's unsent draft survives and the missed
+  message does not appear after reconnect. Send the draft once and
+  compare both chat histories. Separately try sending just as the network
+  drops. Check both phones before retrying a message with uncertain delivery.
 - Report a position and change episodes. Confirm the new episode starts
   without the previous offset or reports. Repeat with a viewer leaving and
   returning, then check both a valid streaming link and a title search.
