@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:watch_party/api/api_client.dart';
 import 'package:watch_party/voice/voice_service.dart';
+import 'package:watch_party/sync/protocol.dart';
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -16,6 +17,12 @@ void main() {
   var peers = 0;
   Completer<void>? remoteDescription;
   var failIce = false;
+  var denyMicrophone = false;
+  Completer<void>? releaseMicrophone;
+  Completer<void>? requestingMicrophone;
+  final nativeCalls = <MethodCall>[];
+  final announcements = <Map<String, Object?>>[];
+  final pulls = <Map<String, dynamic>>[];
   const track = {
     'id': 'mic',
     'label': 'Microphone',
@@ -45,7 +52,14 @@ void main() {
     peers = 0;
     remoteDescription = null;
     failIce = false;
+    denyMicrophone = false;
+    releaseMicrophone = null;
+    requestingMicrophone = null;
+    nativeCalls.clear();
+    announcements.clear();
+    pulls.clear();
     messenger.setMockMethodCallHandler(native, (call) async {
+      nativeCalls.add(call);
       switch (call.method) {
         case 'createPeerConnection':
           peers++;
@@ -55,9 +69,16 @@ void main() {
           );
           return {'peerConnectionId': 'timing-$peers'};
         case 'getUserMedia':
+          requestingMicrophone?.complete();
+          await releaseMicrophone?.future;
+          if (denyMicrophone) {
+            throw PlatformException(code: 'permission_denied');
+          }
           return {
-            'streamId': 'local',
-            'audioTracks': [track],
+            'streamId': 'local-$peers',
+            'audioTracks': [
+              {...track, 'id': 'mic-$peers'},
+            ],
             'videoTracks': <Object>[],
           };
         case 'addTransceiver':
@@ -103,6 +124,25 @@ void main() {
               200,
             );
           }
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final tracks = body['tracks'] as List?;
+          if (tracks != null &&
+              tracks.isNotEmpty &&
+              tracks.first['location'] == 'remote') {
+            pulls.add(body);
+            return http.Response(
+              jsonEncode({
+                'tracks': [
+                  {
+                    'sessionId': 'friend-session',
+                    'trackName': 'mic',
+                    'mid': '1',
+                  },
+                ],
+              }),
+              200,
+            );
+          }
           return http.Response(
             jsonEncode({
               'sessionDescription': {'type': 'answer', 'sdp': 'test-answer'},
@@ -112,7 +152,7 @@ void main() {
         }),
       ),
       code: 'ROOM',
-      announce: (_) {},
+      announce: announcements.add,
     );
   });
   tearDown(() async {
@@ -179,6 +219,116 @@ void main() {
     expect(voice.lastJoinMs, isNull);
     await event('connected', peer: 2);
     expect(voice.lastJoinMs, isNotNull);
+  });
+
+  test(
+    'muted voice replaces a failed transport and pulls peers again',
+    () async {
+      voice.updatePeers(const [
+        VoicePeer(
+          conn: 'friend',
+          userId: 'friend',
+          sessionId: 'friend-session',
+          track: 'mic',
+          muted: false,
+        ),
+      ]);
+      await voice.join();
+      await event('connected');
+      await voice.setMuted(true);
+      await event('failed');
+      for (
+        var i = 0;
+        i < 100 && (peers < 2 || voice.status.value != VoiceStatus.live);
+        i++
+      ) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(peers, 2);
+      expect(voice.status.value, VoiceStatus.live);
+      expect(voice.muted.value, isTrue);
+      expect(
+        nativeCalls
+            .where((c) => c.method == 'trackDispose')
+            .map((c) => c.arguments['trackId']),
+        contains('mic-1'),
+      );
+      expect(
+        nativeCalls
+            .where((c) => c.method == 'peerConnectionClose')
+            .map((c) => c.arguments['peerConnectionId']),
+        contains('timing-1'),
+      );
+      expect(
+        nativeCalls
+            .where(
+              (c) =>
+                  c.method == 'mediaStreamTrackSetEnable' &&
+                  c.arguments['trackId'] == 'mic-2',
+            )
+            .map((c) => c.arguments['enabled']),
+        [false],
+      );
+      expect(announcements.last, containsPair('sessionId', 'session-2'));
+      expect(announcements.last, containsPair('muted', true));
+      expect(pulls.map((p) => p['sessionId']), ['session-1', 'session-2']);
+      final count = announcements.length;
+      await event('failed', peer: 1);
+      await event('connected', peer: 1);
+      expect(peers, 2);
+      expect(announcements.length, count);
+      expect(voice.lastJoinMs, isNull);
+      await event('connected', peer: 2);
+      expect(voice.lastJoinMs, isNotNull);
+    },
+  );
+
+  test(
+    'manual retry recovers after microphone permission is granted',
+    () async {
+      denyMicrophone = true;
+      await expectLater(voice.join(), throwsA(contains('getUserMedia')));
+      expect(voice.status.value, VoiceStatus.failed);
+      expect(
+        nativeCalls.where((c) => c.method == 'peerConnectionClose').length,
+        1,
+      );
+      expect(announcements, isEmpty);
+      denyMicrophone = false;
+      await voice.join();
+      await event('connected');
+      expect(peers, 2);
+      expect(voice.status.value, VoiceStatus.live);
+      expect(voice.lastJoinMs, isNotNull);
+      expect(announcements.single, containsPair('sessionId', 'session-2'));
+    },
+  );
+
+  test('leaving during microphone acquisition stops late tracks', () async {
+    requestingMicrophone = Completer<void>();
+    releaseMicrophone = Completer<void>();
+    final joining = voice.join();
+    await requestingMicrophone!.future;
+    final leaving = voice.leave();
+    releaseMicrophone!.complete();
+    await joining;
+    await leaving;
+    expect(voice.status.value, VoiceStatus.off);
+    expect(announcements.where((a) => a.containsKey('sessionId')), isEmpty);
+    expect(
+      nativeCalls
+          .where((c) => c.method == 'trackDispose')
+          .map((c) => c.arguments['trackId']),
+      contains('mic-1'),
+    );
+    expect(
+      nativeCalls
+          .where((c) => c.method == 'streamDispose')
+          .map((c) => c.arguments['streamId']),
+      contains('local-1'),
+    );
+    await event('failed');
+    expect(peers, 1);
   });
 
   test('a closed transport cannot later confirm the same join', () async {
