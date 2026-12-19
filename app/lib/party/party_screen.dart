@@ -960,7 +960,7 @@ class _SyncCard extends StatelessWidget {
 }
 
 /// The voice capsule: `VOICE • 4`, mic, camera, "Pass remote".
-class _RoomControls extends StatelessWidget {
+class _RoomControls extends StatefulWidget {
   const _RoomControls({
     required this.session,
     required this.voice,
@@ -971,6 +971,45 @@ class _RoomControls extends StatelessWidget {
   /// Null when the server has no voice or the room turned it off.
   final CloudflareVoice? voice;
   final VoidCallback onPassRemote;
+
+  @override
+  State<_RoomControls> createState() => _RoomControlsState();
+}
+
+class _RoomControlsState extends State<_RoomControls> {
+  PartySession get session => widget.session;
+  CloudflareVoice? get voice => widget.voice;
+  VoidCallback get onPassRemote => widget.onPassRemote;
+  int _request = 0;
+  bool _joining = false;
+  bool _cancelling = false;
+
+  Future<void> _joinVoice(CloudflareVoice v) async {
+    if (_joining || _cancelling) return;
+    final request = ++_request;
+    setState(() => _joining = true);
+    try {
+      await _join(context, v, isCurrent: () => mounted && request == _request);
+    } finally {
+      if (mounted && request == _request) setState(() => _joining = false);
+    }
+  }
+
+  Future<void> _cancelJoin(CloudflareVoice v) async {
+    if (_cancelling) return;
+    _request++;
+    setState(() => _cancelling = true);
+    try {
+      await v.leave();
+    } finally {
+      if (mounted) {
+        setState(() {
+          _joining = false;
+          _cancelling = false;
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -995,6 +1034,7 @@ class _RoomControls extends StatelessWidget {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     final status = v?.status.value ?? VoiceStatus.off;
+    final pending = _joining || _cancelling || status == VoiceStatus.joining;
     final inCall = status == VoiceStatus.live;
     final muted = v?.muted.value ?? false;
     final String label;
@@ -1006,7 +1046,8 @@ class _RoomControls extends StatelessWidget {
       // The server's list includes this phone once its mic is live.
       label = 'VOICE • ${session.voicePeers.length}';
     }
-    return DecoratedBox(
+    return Container(
+      constraints: BoxConstraints(minHeight: v == null ? 0 : 68),
       decoration: BoxDecoration(
         color: Glass.fill(s),
         borderRadius: Glass.pill,
@@ -1023,19 +1064,50 @@ class _RoomControls extends StatelessWidget {
                   message: status == VoiceStatus.failed
                       ? 'Voice didn’t connect. Tap Join voice to retry.'
                       : '',
-                  child: StatusPill(
-                    label,
-                    tone: inCall || v == null
-                        ? PillTone.mint
-                        : PillTone.neutral,
-                    icon: v == null ? Icons.groups : Icons.graphic_eq,
-                  ),
+                  child: pending
+                      ? Semantics(
+                          liveRegion: true,
+                          label: _cancelling
+                              ? 'Cancelling voice connection'
+                              : 'Connecting to voice',
+                          child: ExcludeSemantics(
+                            child: Row(
+                              children: [
+                                const SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    _cancelling ? 'Cancelling…' : 'Connecting…',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : StatusPill(
+                          label,
+                          tone: inCall || v == null
+                              ? PillTone.mint
+                              : PillTone.neutral,
+                          icon: v == null ? Icons.groups : Icons.graphic_eq,
+                        ),
                 ),
               ),
             ),
             const SizedBox(width: SyncRoom.gutterSm),
             if (v != null) ...[
-              if (inCall) ...[
+              if (pending)
+                TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: _cancelling ? null : () => _cancelJoin(v),
+                  child: const Text('Cancel'),
+                )
+              else if (inCall) ...[
                 GlassIconButton(
                   icon: muted ? Icons.mic_off : Icons.mic,
                   tooltip: muted ? 'Unmute' : 'Mute',
@@ -1053,9 +1125,7 @@ class _RoomControls extends StatelessWidget {
                   dense: true,
                   icon: Icons.mic,
                   label: 'Join voice',
-                  onPressed: status == VoiceStatus.joining
-                      ? null
-                      : () => _join(context, v),
+                  onPressed: () => _joinVoice(v),
                 ),
               const SizedBox(width: 4),
             ],
@@ -1080,17 +1150,21 @@ class _RoomControls extends StatelessWidget {
   }
 }
 
-Future<void> _join(BuildContext context, CloudflareVoice v) async {
+Future<void> _join(
+  BuildContext context,
+  CloudflareVoice v, {
+  required bool Function() isCurrent,
+}) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     // join() reads muted when it creates the track, before publishing it.
     if (PrefsScope.of(context).joinMuted) {
       await v.setMuted(true);
-      if (!context.mounted) return;
+      if (!context.mounted || !isCurrent()) return;
     }
     await v.join();
   } catch (e) {
-    if (!context.mounted) return;
+    if (!context.mounted || !isCurrent()) return;
     final message = switch (e) {
       ApiException(status: 429) =>
         'You’ve reached the hourly voice limit. Try joining again later.',
