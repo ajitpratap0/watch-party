@@ -5,7 +5,6 @@ import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import '../apps/companion.dart';
 import '../sync/drift.dart';
 import '../sync/drift_stats.dart';
-import '../sync/party_client.dart';
 import '../sync/protocol.dart' show PlaybackState;
 import 'party_session.dart';
 
@@ -36,10 +35,20 @@ class PlayerSync {
   /// How far this player has been from the room, for the drift test.
   final stats = DriftStats();
   (String?, bool)? _run;
+  // A role can pass away and back while a player read is pending. Keep
+  // that invalidation separate from the drift run preserved on reconnect.
+  (bool, String?, bool)? _membership;
+  int _epoch = 0;
 
   // The guest drift target applies to one video. Preserve samples on
   // reconnect, but never mix host readings with a guest's measurements.
   void _trackRun() {
+    final membership = (session.ready, session.hostId, session.isHost);
+    if (_membership != membership) {
+      _membership = membership;
+      _epoch++;
+      _needsCorrect = true;
+    }
     final run = (session.state.mediaId, session.isHost);
     if (_run == run) return;
     _run = run;
@@ -78,22 +87,34 @@ class PlayerSync {
 
   // A welcome replaces the playback state, even on a same-role reconnect.
   // Discard a read that crossed a reset, a playback change or a disconnect.
-  (int, PlaybackState)? get _sampleContext =>
-      session.status == ConnectionStatus.connected && session.clockReady
-      ? (stats.generation, session.state)
+  (int, int, PlaybackState)? get _sampleContext =>
+      session.ready && session.clockReady
+      ? (_epoch, stats.generation, session.state)
       : null;
 
-  /// An awaited read still belongs to this host and this playback state.
-  bool _canControl(PlaybackState state, String? host) =>
+  /// An awaited operation still belongs to this connection and playback.
+  bool _current(PlaybackState state, int epoch) =>
       !_disposed &&
+      epoch == _epoch &&
+      session.ready &&
+      session.clockReady &&
+      identical(state, session.state);
+
+  bool _canControl(PlaybackState state, String? host, int epoch) =>
+      _current(state, epoch) &&
       session.isHost &&
       session.hostId == host &&
-      identical(state, session.state) &&
+      !_busy &&
+      !_needsCorrect &&
       !_suppressed;
 
   /// Host pressed play/pause on the YouTube controls.
   void _onPlayerValue(YoutubePlayerValue v) async {
     if (_disposed ||
+        _busy ||
+        _needsCorrect ||
+        !session.ready ||
+        !session.clockReady ||
         !session.isHost ||
         _suppressed ||
         session.state.mediaId == null) {
@@ -102,20 +123,27 @@ class PlayerSync {
     if (_companion) return;
     final state = session.state;
     final host = session.hostId;
+    final epoch = _epoch;
     final s = v.playerState;
     final play = s == PlayerState.playing && !state.playing;
     final pause = s == PlayerState.paused && state.playing;
     if (!play && !pause) return;
     final local = await player.currentTime;
-    if (_canControl(state, host)) {
+    if (_canControl(state, host, epoch)) {
       play ? session.play(local) : session.pause(local);
     }
   }
 
   Future<void> _onTick() async {
+    // A correction may still be reading or seeking after the next tick.
+    // Wait for it before interpreting the old player position as host input.
     // Until the clock is synced, the room position is a guess: comparing
     // against it would make guests jump and the host report a false seek.
-    if (_disposed || session.state.mediaId == null || !session.clockReady) {
+    if (_disposed ||
+        _busy ||
+        !session.ready ||
+        session.state.mediaId == null ||
+        !session.clockReady) {
       return;
     }
     if (_companion) return;
@@ -132,8 +160,9 @@ class PlayerSync {
       final reading = _sampleContext;
       final state = session.state;
       final host = session.hostId;
+      final epoch = _epoch;
       final local = await player.currentTime;
-      if (!_canControl(state, host)) return;
+      if (!_canControl(state, host, epoch)) return;
       final room = _roomPosition;
       // A bigger gap is the host scrubbing, not drift; it's reported below.
       if (reading != null &&
@@ -165,7 +194,12 @@ class PlayerSync {
     }
     _busy = true;
     final s = session.state;
+    final epoch = _epoch;
     try {
+      if (!session.ready) {
+        _needsCorrect = true;
+        return;
+      }
       if (_companion) {
         // Switched from a YouTube video to a companion title: stop the video.
         if (_localMediaId != null) {
@@ -176,7 +210,7 @@ class PlayerSync {
         return;
       }
       if (!session.clockReady) {
-        // The 1 s tick retries once the first pong has set the clock.
+        // Stopping YouTube for a companion title needs no position clock.
         _needsCorrect = true;
         return;
       }
@@ -185,7 +219,8 @@ class PlayerSync {
       // Read the player first, then the room, so both describe one moment.
       final local = await player.currentTime;
       if (_disposed) return;
-      if (!identical(s, session.state)) {
+      if (!_current(s, epoch)) {
+        _needsCorrect = true;
         _pendingCorrect = true;
         return;
       }
@@ -222,7 +257,10 @@ class PlayerSync {
           if (position != null) {
             await player.seekTo(seconds: position, allowSeekAhead: true);
           }
-          if (_disposed || !identical(s, session.state)) return;
+          if (!_current(s, epoch)) {
+            _needsCorrect = true;
+            return;
+          }
           playing ? await player.playVideo() : await player.pauseVideo();
         case SeekTo(:final position):
           _suppress();
