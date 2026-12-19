@@ -27,6 +27,46 @@ import 'player_sync.dart';
 import 'sync_health.dart';
 import 'voice_availability.dart';
 
+/// Apply a manual catch-up to the current YouTube playback.
+Future<void> manualResyncPlayback(
+  PartySession session,
+  YoutubePlayerController player, {
+  required bool Function() isActive,
+}) async {
+  final state = session.state;
+  final host = session.hostId;
+  bool current() =>
+      isActive() &&
+      session.ready &&
+      session.clockReady &&
+      identical(state, session.state) &&
+      host == session.hostId;
+  if (state.mediaId == null || isCompanionId(state.mediaId) || !current()) {
+    return;
+  }
+  // A handoff or reconnect can complete while the native seek is pending.
+  // Once invalidated, this request stays invalid even if the role returns.
+  var invalidated = false;
+  void changed() {
+    if (!current()) invalidated = true;
+  }
+
+  session.addListener(changed);
+  try {
+    await player.seekTo(
+      seconds: state.expectedPosition(session.serverNow()),
+      allowSeekAhead: true,
+    );
+    if (!invalidated && current() && state.playing) await player.playVideo();
+  } on PlatformException {
+    // The player may be rebuilding. A later manual attempt can retry.
+  } on TimeoutException {
+    // Do not leave an unhandled future when the native view is unavailable.
+  } finally {
+    session.removeListener(changed);
+  }
+}
+
 bool _roomInputReady(BuildContext context, PartySession session) {
   if (session.ready) return true;
   ScaffoldMessenger.of(context).showSnackBar(
@@ -205,14 +245,8 @@ class _PartyScreenState extends State<PartyScreen> {
 
   /// "Resync now": jump straight to where the room is.
   Future<void> _resync() async {
-    final s = session.state;
-    if (s.mediaId == null) return;
     _tracker.reset();
-    await player.seekTo(
-      seconds: s.expectedPosition(session.serverNow()),
-      allowSeekAhead: true,
-    );
-    if (s.playing) await player.playVideo();
+    await manualResyncPlayback(session, player, isActive: () => mounted);
   }
 
   void _loadVideo() {
