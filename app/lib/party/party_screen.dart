@@ -1063,7 +1063,7 @@ class _RoomControlsState extends State<_RoomControls> {
                 child: Tooltip(
                   message: status == VoiceStatus.failed
                       ? v?.hourlyLimitReached == true
-                            ? 'You’ve reached the hourly voice limit. Try joining again later.'
+                            ? _voiceLimitMessage(context, v!)
                             : 'Voice didn’t connect. Tap Join voice to retry.'
                       : '',
                   child: pending
@@ -1152,6 +1152,22 @@ class _RoomControlsState extends State<_RoomControls> {
   }
 }
 
+String _voiceLimitMessage(BuildContext context, CloudflareVoice voice) {
+  const generic =
+      'You’ve reached the hourly voice limit. Try joining again later.';
+  final retry = voice.hourlyRetryAt;
+  if (retry == null) return generic;
+  const minute = 60000;
+  final rounded = DateTime.fromMillisecondsSinceEpoch(
+    ((retry.millisecondsSinceEpoch + minute - 1) ~/ minute) * minute,
+  );
+  final time = MaterialLocalizations.of(context).formatTimeOfDay(
+    TimeOfDay.fromDateTime(rounded),
+    alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+  );
+  return 'You’ve reached the hourly voice limit. Estimated retry after $time.';
+}
+
 Future<void> _join(
   BuildContext context,
   CloudflareVoice v, {
@@ -1168,8 +1184,7 @@ Future<void> _join(
   } catch (e) {
     if (!context.mounted || !isCurrent()) return;
     final message = switch (e) {
-      ApiException(status: 429) =>
-        'You’ve reached the hourly voice limit. Try joining again later.',
+      ApiException(status: 429) => _voiceLimitMessage(context, v),
       ApiException(status: 403) => 'Voice is unavailable in this room.',
       _ => 'Voice didn’t connect. Check your microphone and connection.',
     };

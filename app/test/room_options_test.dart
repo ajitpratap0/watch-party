@@ -79,6 +79,9 @@ class _Voice extends CloudflareVoice {
   bool hourlyLimitReached = false;
 
   @override
+  DateTime? hourlyRetryAt;
+
+  @override
   void reannounce() => reannouncements++;
   @override
   Future<void> leave() async {
@@ -282,6 +285,30 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Join voice'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('quota estimate uses localized time after the toast expires', (
+    tester,
+  ) async {
+    client.welcome();
+    voice.hourlyRetryAt = DateTime(2026, 12, 19, 21, 5, 1);
+    await mount(tester);
+    await tester.tap(find.text('Join voice'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pump(const Duration(milliseconds: 500));
+    final context = tester.element(find.text('HOURLY LIMIT'));
+    final time = MaterialLocalizations.of(context).formatTimeOfDay(
+      const TimeOfDay(hour: 21, minute: 6),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
+    expect(
+      find.byTooltip(
+        'You’ve reached the hourly voice limit. Estimated retry after $time.',
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
