@@ -1600,6 +1600,14 @@ class _StatsSheetState extends State<SyncStatsSheet> {
     final scheme = theme.colorScheme;
     final report = _snapshot();
     final share = report.underGate;
+    final guidance = switch ((report.role, report.sampleCount > 0)) {
+      ('host', false) => 'Host readings start when this phone plays the room’s YouTube video. Check guests on their devices.',
+      ('host', true) => 'Host readings describe this phone. Check each guest’s sync stats on their device.',
+      (_, false) =>
+        'Drift readings start when this phone plays the room’s YouTube video.',
+      (_, true) =>
+        'Guest target • 95th percentile below 0.25 s during playback.',
+    };
     final rows = <(String, String)>[
       ('Now', _seconds(report.currentDrift)),
       ('Median', _seconds(report.median)),
@@ -1654,9 +1662,7 @@ class _StatsSheetState extends State<SyncStatsSheet> {
                 shrinkWrap: true,
                 children: [
                   Text(
-                    report.sampleCount == 0
-                        ? 'Drift readings start when both players are playing the same YouTube video.'
-                        : 'Guest target • 95th percentile below 0.25 s during playback.',
+                    guidance,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
