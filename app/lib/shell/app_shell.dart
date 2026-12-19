@@ -41,6 +41,7 @@ class AppShell extends StatelessWidget {
         final user = snap.data;
         if (user == null) return WelcomeScreen(auth: auth, api: api);
         final shell = SignedInShell(
+          key: ValueKey(user.uid),
           userName: user.displayName ?? '',
           isGuest: user.isAnonymous,
           api: api,
@@ -55,6 +56,7 @@ class AppShell extends StatelessWidget {
         if (links == null) return shell;
         final messages = pushMessages;
         return InviteLinkJoiner(
+          key: ValueKey(user.uid),
           links: links,
           api: api,
           child: messages == null
@@ -166,9 +168,11 @@ class _Brand extends StatelessWidget {
           child: Icon(Icons.smart_display, size: 18, color: s.onPrimary),
         ),
         const SizedBox(width: SyncRoom.gutterSm),
-        Text(
-          'SyncRoom',
-          style: theme.textTheme.titleLarge?.copyWith(letterSpacing: -0.45),
+        Flexible(
+          child: Text(
+            'SyncRoom',
+            style: theme.textTheme.titleLarge?.copyWith(letterSpacing: -0.45),
+          ),
         ),
       ],
     );
@@ -231,9 +235,13 @@ class _NavItem extends StatelessWidget {
               children: [
                 Icon(icon, size: 16, color: fg),
                 const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: theme.textTheme.labelMedium?.copyWith(color: fg),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(color: fg),
+                  ),
                 ),
               ],
             ),
