@@ -51,9 +51,11 @@ results identify a transport or audio limitation.
 - Verify Android and iOS link association, FCM and APNs delivery, microphone
   permission denial and recovery. Record results without storing credentials.
   At the [#76 rollout](https://github.com/ajitpratap0/watch-party/commit/9cb9a5efd0479461eb57fb38b22e73be66a6379d),
-  the production Android association file returned an empty list. Verify
-  that it lists the intended package and approved signing fingerprint,
-  then open an invite on a signed device build.
+  the Android association list and the iOS app details list were both
+  empty in production. The POCO did not report a verified invite domain.
+  Follow the [invite setup](../README.md#invite-links) and verify the
+  approved Android signing fingerprint, iOS app identifier and invite
+  path. Open an invite on each signed build with the app closed and open.
 - Run `npm test` from `server/` on the release revision. The
   [D1 upgrade test](../server/test/migration-upgrade.test.ts) populates a
   disposable database through 0006 and applies 0007. It checks existing
