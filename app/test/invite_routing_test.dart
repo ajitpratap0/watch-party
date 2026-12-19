@@ -233,7 +233,11 @@ void main() {
     },
   );
 
-  for (final value in ['  k7q2mxab  ', '  $inviteBase/j/k7q2mxab  ']) {
+  for (final value in [
+    '  k7q2mxab  ',
+    '  $inviteBase/j/k7q2mxab  ',
+    '${inviteBase.toUpperCase()}/j/k7q2mxab',
+  ]) {
     testWidgets('manual entry resolves only the room code from $value', (
       tester,
     ) async {
@@ -244,6 +248,11 @@ void main() {
       });
       await tester.tap(find.text('Enter code'));
       await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).textCapitalization,
+        TextCapitalization.none,
+        reason: 'The keyboard must preserve the case-sensitive invite path',
+      );
       await tester.enterText(find.byType(TextField), value);
       await tester.testTextInput.receiveAction(TextInputAction.go);
       await tester.pumpAndSettle();
@@ -261,6 +270,8 @@ void main() {
     '$inviteBase/j/%FF',
     '$inviteBase/j/%',
     '$inviteBase/j/ABCDEFGH/extra',
+    '$inviteBase/J/ABCDEFGH',
+    'https://example.com/J/ABCDEFGH',
   ]) {
     testWidgets('invalid manual entry stays local for $value', (tester) async {
       var requests = 0;

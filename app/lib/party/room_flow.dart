@@ -159,7 +159,7 @@ class _CodeSheetState extends State<_CodeSheet> {
                 controller: _code,
                 hint: 'Room code',
                 icon: Icons.tag,
-                textCapitalization: TextCapitalization.characters,
+                textCapitalization: TextCapitalization.none,
                 textInputAction: TextInputAction.go,
                 onSubmitted: (_) => _go(),
                 style: SyncRoom.monoSmall(s.onSurface)
