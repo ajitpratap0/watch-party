@@ -8,6 +8,33 @@ import 'support/harness.dart';
 
 void main() {
   const title = 'Friday Movie Night with our friends';
+  testWidgets(
+    'matching titles are distinguished without exposing invite codes',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        app(
+          await testPrefs({
+            'recent_room_codes': ['ABCDEFGH', 'HGFEDCBA'],
+            'recent_room_titles': ['Movie night', 'Movie night'],
+          }),
+          Scaffold(
+            body: HomeScreen(
+              api: fakeApi(),
+              userName: 'Tester',
+              isGuest: false,
+              onManageApps: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.bySemanticsLabel('1 · Movie night'), findsOneWidget);
+      expect(find.bySemanticsLabel('2 · Movie night'), findsOneWidget);
+      expect(find.textContaining('ABCDEFGH'), findsNothing);
+      expect(find.textContaining('HGFEDCBA'), findsNothing);
+      semantics.dispose();
+    },
+  );
   for (final scale in [1.0, 2.0]) {
     testWidgets('recent room full name and actions at text $scale', (
       tester,

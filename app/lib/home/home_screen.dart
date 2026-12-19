@@ -6,6 +6,7 @@ import '../prefs/app_prefs.dart';
 import '../party/room_flow.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
+import 'cinema_banner.dart';
 
 /// Figma "Home & Cross-App Discovery": the crew row, the hero stage with
 /// "Jump in" and "Start party", and the apps saved on this phone.
@@ -38,77 +39,72 @@ class HomeScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     final linked = prefs.linkedApps;
+    final rooms = prefs.recentRooms;
+    final titles = <String>{};
+    final duplicates = {
+      for (final room in rooms)
+        if (!titles.add(room.title)) room.title,
+    };
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         0,
         SyncRoom.gutterLg,
         0,
-        120, // clear the floating nav dock
+        SyncRoom.gutterXl,
       ),
       children: [
-        // Crew row: start a party, or hop back into a recent room.
-        SizedBox(
-          height: 76 + MediaQuery.textScalerOf(context).scale(16),
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(
-              horizontal: SyncRoom.pageMargin,
-            ),
-            children: [
-              _Bubble(
-                label: 'New party',
-                onTap: () => RoomFlow.create(context, api, userName: userName),
-                child: Icon(Icons.add, color: s.onSurface),
-              ),
-              for (final r in prefs.recentRooms)
-                _Bubble(
-                  label: r.title,
-                  ring: s.secondary,
-                  onTap: () => _rejoin(context, r),
-                  child: Text(
-                    r.title.trim().isEmpty
-                        ? '?'
-                        : r.title.trim().characters.first.toUpperCase(),
-                    style: theme.textTheme.titleLarge,
-                  ),
-                ),
-            ],
+        if (rooms.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: SyncRoom.pageMargin),
+            child: SectionHeader('Recent rooms'),
           ),
-        ),
-        const SizedBox(height: SyncRoom.gutterXl),
+          SizedBox(
+            height: 32 + MediaQuery.textScalerOf(context).scale(40),
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(
+                horizontal: SyncRoom.pageMargin,
+              ),
+              children: [
+                _RoomShortcut(
+                  label: 'New party',
+                  onTap: () =>
+                      RoomFlow.create(context, api, userName: userName),
+                ),
+                for (final (index, r) in rooms.indexed)
+                  _RoomShortcut(
+                    // Number matching names in recency order without revealing codes.
+                    label: duplicates.contains(r.title)
+                        ? '${index + 1} · ${r.title}'
+                        : r.title,
+                    roomCode: r.code,
+                    onTap: () => _rejoin(context, r),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: SyncRoom.gutterXl),
+        ],
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: SyncRoom.pageMargin),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SectionHeader(
-                'Watch together',
-                large: true,
-                trailing: MonoLabel(
-                  prefs.recentRooms.isEmpty
-                      ? 'IN SYNC'
-                      : '${prefs.recentRooms.length} RECENT',
-                ),
-              ),
               _HeroStage(
                 userName: userName,
                 onJumpIn: () => RoomFlow.askForCode(context, api),
                 onStart: () =>
                     RoomFlow.create(context, api, userName: userName),
               ),
-              const SizedBox(height: SyncRoom.section),
+              const SizedBox(height: SyncRoom.gutterLg),
               SectionHeader(
                 'Your streaming apps',
-                trailing: InkWell(
-                  onTap: onManageApps,
-                  borderRadius: Glass.pill,
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Text(
-                      'Manage (${linked.length})',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: s.primary,
-                      ),
+                trailing: TextButton(
+                  onPressed: onManageApps,
+                  child: Text(
+                    'Manage (${linked.length})',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: s.primary,
                     ),
                   ),
                 ),
@@ -117,7 +113,7 @@ class HomeScreen extends StatelessWidget {
           ),
         ),
         SizedBox(
-          height: 52,
+          height: 28 + MediaQuery.textScalerOf(context).scale(26),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(
@@ -128,7 +124,10 @@ class HomeScreen extends StatelessWidget {
                 const SizedBox(width: SyncRoom.gutterSm),
             itemBuilder: (context, i) => Material(
               color: Glass.fill(s),
-              shape: const StadiumBorder(side: BorderSide(color: Glass.ring)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
+                side: const BorderSide(color: Glass.ring),
+              ),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
                 child: Row(
@@ -201,25 +200,29 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-/// A round story bubble with a label under it.
-class _Bubble extends StatelessWidget {
-  const _Bubble({
+/// Keep the complete room name available via long press and screen reader.
+class _RoomShortcut extends StatelessWidget {
+  const _RoomShortcut({
     required this.label,
-    required this.child,
     required this.onTap,
-    this.ring,
+    this.roomCode,
   });
   final String label;
-  final Widget child;
   final VoidCallback onTap;
-  final Color? ring;
+  final String? roomCode;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
+    final code = roomCode;
+    final tones = [s.primary, s.tertiary, s.secondary];
+    final accent = code == null
+        ? s.primary
+        : tones[code.hashCode % tones.length];
+    final radius = BorderRadius.circular(SyncRoom.radiusXl);
     return Padding(
-      padding: const EdgeInsets.only(right: SyncRoom.gutterMd),
+      padding: const EdgeInsets.only(right: SyncRoom.gutterSm),
       child: Semantics(
         button: true,
         label: label,
@@ -228,37 +231,48 @@ class _Bubble extends StatelessWidget {
         child: Tooltip(
           message: label,
           excludeFromSemantics: true,
-          child: SizedBox(
-            width: 64,
+          child: Material(
+            shape: RoundedRectangleBorder(
+              borderRadius: radius,
+              side: BorderSide(
+                color: code == null
+                    ? s.primary.withValues(alpha: 0.32)
+                    : Glass.ring,
+              ),
+            ),
+            color: code == null
+                ? s.primary.withValues(alpha: 0.08)
+                : s.surfaceContainer,
             child: InkWell(
               onTap: onTap,
-              borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
-              child: Column(
-                children: [
-                  Container(
-                    width: 56,
-                    height: 56,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: s.surfaceContainerHigh.withValues(alpha: 0.7),
-                      border: Border.all(
-                        color: ring ?? Glass.ringBright,
-                        width: ring == null ? 1 : 2,
+              borderRadius: radius,
+              child: SizedBox(
+                width:
+                    (code == null ? 112 : 136) +
+                    MediaQuery.textScalerOf(context).scale(12),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Row(
+                    children: [
+                      Icon(
+                        code == null ? Icons.add : Icons.movie_outlined,
+                        color: accent,
+                        size: 20,
                       ),
-                    ),
-                    child: child,
+                      const SizedBox(width: SyncRoom.gutterSm),
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: code == null ? s.primary : s.onSurface,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: s.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -287,92 +301,67 @@ class _HeroStage extends StatelessWidget {
     final stacked =
         MediaQuery.sizeOf(context).width <
         24 * MediaQuery.textScalerOf(context).scale(14);
-    return Container(
-      constraints: const BoxConstraints(minHeight: 300),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(SyncRoom.radius3xl),
-        border: Border.all(color: Glass.ringBright),
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color.alphaBlend(
-              s.primaryContainer.withValues(alpha: 0.3),
-              s.surfaceContainerLowest,
-            ),
-            s.surfaceContainerLowest,
-            s.surfaceContainerLowest,
-          ],
-        ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x40000000),
-            blurRadius: 50,
-            offset: Offset(0, 25),
-            spreadRadius: -12,
-          ),
-        ],
+    return Material(
+      color: s.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(SyncRoom.radius2xl),
+        side: const BorderSide(color: Glass.ringBright),
       ),
-      padding: const EdgeInsets.all(SyncRoom.gutterLg),
+      clipBehavior: Clip.antiAlias,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Wrap(
-            spacing: SyncRoom.gutterSm,
-            runSpacing: SyncRoom.gutterSm,
-            children: [
-              StatusPill('YOUTUBE'),
-              StatusPill('VOICE', tone: PillTone.mint, icon: Icons.mic),
-            ],
-          ),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: SyncRoom.gutterLg),
-              Text(
-                first.isEmpty
-                    ? 'Your crew, in sync'
-                    : 'Hi $first, ready to watch?',
-                style: theme.textTheme.headlineMedium,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Start a room, share the code, and everyone plays in sync.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: s.onSurfaceVariant,
+          const CinemaBanner(),
+          Padding(
+            padding: const EdgeInsets.all(SyncRoom.gutterLg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  first.isEmpty
+                      ? 'Watch together'
+                      : 'Hi $first, ready to watch?',
+                  style: theme.textTheme.headlineMedium,
                 ),
-              ),
-              const SizedBox(height: SyncRoom.gutterLg),
-              Flex(
-                direction: stacked ? Axis.vertical : Axis.horizontal,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    fit: stacked ? FlexFit.loose : FlexFit.tight,
-                    child: PrimaryPill(
-                      label: 'Jump in',
-                      icon: Icons.play_arrow,
-                      onPressed: onJumpIn,
+                const SizedBox(height: 4),
+                Text(
+                  'Join with a code or start a room to watch in sync with friends.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: s.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: SyncRoom.gutterLg),
+                Flex(
+                  direction: stacked ? Axis.vertical : Axis.horizontal,
+                  crossAxisAlignment: stacked
+                      ? CrossAxisAlignment.stretch
+                      : CrossAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      fit: stacked ? FlexFit.loose : FlexFit.tight,
+                      child: PrimaryPill(
+                        label: 'Jump in',
+                        icon: Icons.play_arrow,
+                        onPressed: onJumpIn,
+                      ),
                     ),
-                  ),
-                  const SizedBox(
-                    width: SyncRoom.gutterSm,
-                    height: SyncRoom.gutterSm,
-                  ),
-                  Flexible(
-                    fit: stacked ? FlexFit.loose : FlexFit.tight,
-                    child: GlassPillButton(
-                      label: 'Start party',
-                      icon: Icons.add_circle_outline,
-                      onPressed: onStart,
+                    const SizedBox(
+                      width: SyncRoom.gutterSm,
+                      height: SyncRoom.gutterSm,
                     ),
-                  ),
-                ],
-              ),
-            ],
+                    Flexible(
+                      fit: stacked ? FlexFit.loose : FlexFit.tight,
+                      child: GlassPillButton(
+                        label: 'Start party',
+                        icon: Icons.add,
+                        onPressed: onStart,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ],
       ),

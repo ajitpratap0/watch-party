@@ -179,16 +179,6 @@ class ProfileView extends StatelessWidget {
                   ),
                   const SizedBox(height: SyncRoom.section),
                   const SectionHeader('Watch party defaults'),
-                  const _ToggleRow(
-                    title: 'Auto-duck show audio',
-                    subtitle: 'Lower video volume when a friend speaks • soon',
-                    value: false,
-                  ),
-                  const _ToggleRow(
-                    title: 'Floating video bubbles',
-                    subtitle: 'Cameras stay off for now • soon',
-                    value: false,
-                  ),
                   _ToggleRow(
                     title: 'Join rooms muted',
                     subtitle: 'Keep your mic off until you tap unmute',
@@ -210,6 +200,18 @@ class ProfileView extends StatelessWidget {
                     title: 'Room invites',
                     subtitle: 'Direct invites use your phone’s notification permission',
                     trailing: Icon(Icons.notifications_outlined),
+                  ),
+                  const SizedBox(height: SyncRoom.section),
+                  const SectionHeader('Coming later'),
+                  const _ValueRow(
+                    title: 'Auto-duck show audio',
+                    subtitle: 'Lower video volume when a friend speaks',
+                    trailing: Icon(Icons.volume_down_outlined),
+                  ),
+                  const _ValueRow(
+                    title: 'Floating video bubbles',
+                    subtitle: 'Cameras stay off for now',
+                    trailing: Icon(Icons.videocam_off_outlined),
                   ),
                   if (isGuest) ...[
                     const SizedBox(height: SyncRoom.section),
@@ -240,7 +242,7 @@ class ProfileView extends StatelessWidget {
                   ],
                   const SizedBox(height: SyncRoom.section),
                   GlassCard(
-                    radius: 999,
+                    radius: SyncRoom.radiusXl,
                     color: scheme.surfaceContainerLowest.withValues(alpha: 0.6),
                     onTap: busy ? null : onSignOut,
                     padding: const EdgeInsets.symmetric(vertical: 14),
@@ -304,7 +306,7 @@ class _ValueRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: SyncRoom.gutterSm),
       child: GlassCard(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
             Expanded(
@@ -312,6 +314,7 @@ class _ValueRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(title, style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 4),
                   Text(
                     subtitle,
                     style: theme.textTheme.bodySmall?.copyWith(

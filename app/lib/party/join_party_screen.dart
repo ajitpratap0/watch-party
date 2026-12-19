@@ -90,7 +90,12 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
             const GlassHeader(leading: BackTitle('Join watch party')),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.all(SyncRoom.pageMargin),
+                padding: const EdgeInsets.fromLTRB(
+                  SyncRoom.pageMargin,
+                  SyncRoom.gutterXl,
+                  SyncRoom.pageMargin,
+                  SyncRoom.gutterXl,
+                ),
                 children: [
                   _RoomCard(party: widget.party, app: app, voice: _voice),
                   const SizedBox(height: SyncRoom.section),
@@ -100,7 +105,7 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
                         : app.playsInApp
                         ? 'Watch in SyncRoom'
                         : 'Watch in your ${app.name} app',
-                    style: theme.textTheme.headlineMedium,
+                    style: theme.textTheme.titleLarge,
                   ),
                   const SizedBox(height: SyncRoom.gutterSm),
                   Text(
@@ -116,6 +121,7 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
                   if (app != null && !app.playsInApp) ...[
                     const SizedBox(height: SyncRoom.gutterLg),
                     GlassCard(
+                      radius: SyncRoom.radiusXl,
                       child: Row(
                         children: [
                           AppBadge(app),
@@ -167,9 +173,9 @@ class _RoomCard extends StatelessWidget {
     final s = theme.colorScheme;
     return GlassCard(
       radius: SyncRoom.radius2xl,
-      borderColor: s.outline.withValues(alpha: 0.5),
-      color: s.surfaceContainerLowest.withValues(alpha: 0.6),
-      padding: const EdgeInsets.all(SyncRoom.gutterLg),
+      borderColor: s.primary.withValues(alpha: 0.22),
+      color: s.surfaceContainerLow,
+      padding: const EdgeInsets.all(SyncRoom.gutterXl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -181,14 +187,14 @@ class _RoomCard extends StatelessWidget {
               spacing: SyncRoom.gutterSm,
               runSpacing: SyncRoom.gutterSm,
               children: [
-                StatusPill('ROOM ${party.id}', tone: PillTone.mint),
+                StatusPill('ROOM ${party.id}', tone: PillTone.primary),
                 if (app != null) AppTag(app!),
               ],
             ),
           ),
-          const SizedBox(height: SyncRoom.gutterMd),
+          const SizedBox(height: SyncRoom.gutterXl),
           Text(party.title, style: theme.textTheme.displayMedium),
-          const SizedBox(height: 4),
+          const SizedBox(height: SyncRoom.gutterSm),
           Text(
             app == null
                 ? 'Waiting for the host’s selection'
@@ -199,10 +205,20 @@ class _RoomCard extends StatelessWidget {
           ),
           if (voice) ...[
             const SizedBox(height: SyncRoom.gutterMd),
+            Divider(color: s.outlineVariant.withValues(alpha: 0.5)),
+            const SizedBox(height: SyncRoom.gutterMd),
             const StatusPill(
               'VOICE AVAILABLE',
               tone: PillTone.mint,
               icon: Icons.mic,
+            ),
+            const SizedBox(height: SyncRoom.gutterSm),
+            Text(
+              'You choose when to join voice. Your microphone stays off until then.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: s.onSurfaceVariant,
+                height: 1.5,
+              ),
             ),
           ],
           if (!party.chatOn) ...[
