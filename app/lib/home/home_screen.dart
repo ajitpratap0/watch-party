@@ -220,37 +220,47 @@ class _Bubble extends StatelessWidget {
     final s = theme.colorScheme;
     return Padding(
       padding: const EdgeInsets.only(right: SyncRoom.gutterMd),
-      child: SizedBox(
-        width: 64,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
-          child: Column(
-            children: [
-              Container(
-                width: 56,
-                height: 56,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: s.surfaceContainerHigh.withValues(alpha: 0.7),
-                  border: Border.all(
-                    color: ring ?? Glass.ringBright,
-                    width: ring == null ? 1 : 2,
+      child: Semantics(
+        button: true,
+        label: label,
+        onTap: onTap,
+        excludeSemantics: true,
+        child: Tooltip(
+          message: label,
+          excludeFromSemantics: true,
+          child: SizedBox(
+            width: 64,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
+              child: Column(
+                children: [
+                  Container(
+                    width: 56,
+                    height: 56,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: s.surfaceContainerHigh.withValues(alpha: 0.7),
+                      border: Border.all(
+                        color: ring ?? Glass.ringBright,
+                        width: ring == null ? 1 : 2,
+                      ),
+                    ),
+                    child: child,
                   ),
-                ),
-                child: child,
+                  const SizedBox(height: 6),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: s.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 6),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: s.onSurfaceVariant,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

@@ -131,6 +131,7 @@ class _FriendsScreenState extends State<FriendsScreen>
     final prefs = PrefsScope.of(context);
     final theme = Theme.of(context);
     final s = theme.colorScheme;
+    final stacked = _stackActions(context);
     final rooms = prefs.recentRooms;
     final data = _repo.data;
     final watching = data?.watching ?? const <Friend>[];
@@ -178,6 +179,7 @@ class _FriendsScreenState extends State<FriendsScreen>
               subtitle: 'Wants to watch with you',
               actions: [
                 GlassIconButton(
+                  size: 48,
                   icon: Icons.close,
                   tooltip: 'Decline',
                   onPressed: () => _run(_repo.remove(r.id)),
@@ -235,8 +237,7 @@ class _FriendsScreenState extends State<FriendsScreen>
               name: r.name,
               subtitle: 'Request sent',
               actions: [
-                GlassPillButton(
-                  dense: true,
+                _FriendPillButton(
                   label: 'Cancel',
                   onPressed: () => _run(_repo.remove(r.id)),
                 ),
@@ -271,9 +272,12 @@ class _FriendsScreenState extends State<FriendsScreen>
           ),
         const SizedBox(height: SyncRoom.section),
         GlassCard(
-          child: Row(
+          child: Flex(
+            direction: stacked ? Axis.vertical : Axis.horizontal,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
+              Flexible(
+                fit: stacked ? FlexFit.loose : FlexFit.tight,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -290,8 +294,7 @@ class _FriendsScreenState extends State<FriendsScreen>
                   ],
                 ),
               ),
-              GlassPillButton(
-                dense: true,
+              _FriendPillButton(
                 icon: Icons.content_copy,
                 label: 'Copy invite',
                 onPressed: () {
@@ -366,9 +369,7 @@ class _CodeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final stacked =
-        MediaQuery.sizeOf(context).width <
-        24 * MediaQuery.textScalerOf(context).scale(14);
+    final stacked = _stackActions(context);
     return GlassCard(
       child: Flex(
         direction: stacked ? Axis.vertical : Axis.horizontal,
@@ -397,7 +398,11 @@ class _CodeCard extends StatelessWidget {
                     if (code != null)
                       IconButton(
                         tooltip: 'Copy code',
-                        visualDensity: VisualDensity.compact,
+                        visualDensity: VisualDensity.standard,
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
                         icon: const Icon(Icons.content_copy, size: 18),
                         onPressed: () {
                           Clipboard.setData(ClipboardData(text: code!));
@@ -411,8 +416,7 @@ class _CodeCard extends StatelessWidget {
               ],
             ),
           ),
-          GlassPillButton(
-            dense: true,
+          _FriendPillButton(
             icon: Icons.person_add_alt,
             label: 'Add friend',
             onPressed: onAdd,
@@ -444,6 +448,7 @@ class _FriendRow extends StatelessWidget {
           _SmallFilled(label: 'Join', onPressed: onJoin!)
         else if (onRemove != null)
           GlassIconButton(
+            size: 48,
             icon: Icons.more_horiz,
             tooltip: 'Remove friend',
             onPressed: onRemove,
@@ -475,9 +480,7 @@ class _PersonRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final stacked =
-        MediaQuery.sizeOf(context).width <
-        24 * MediaQuery.textScalerOf(context).scale(14);
+    final stacked = _stackActions(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: SyncRoom.gutterSm),
       child: GestureDetector(
@@ -543,6 +546,31 @@ class _PersonRow extends StatelessWidget {
   }
 }
 
+bool _stackActions(BuildContext context) =>
+    MediaQuery.sizeOf(context).width <
+    24 * MediaQuery.textScalerOf(context).scale(14);
+
+class _FriendPillButton extends StatelessWidget {
+  const _FriendPillButton({
+    required this.label,
+    required this.onPressed,
+    this.icon,
+  });
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+    child: GlassPillButton(
+      label: label,
+      icon: icon,
+      dense: true,
+      onPressed: onPressed,
+    ),
+  );
+}
+
 class _SmallFilled extends StatelessWidget {
   const _SmallFilled({required this.label, required this.onPressed});
   final String label;
@@ -551,7 +579,8 @@ class _SmallFilled extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FilledButton(
     style: FilledButton.styleFrom(
-      minimumSize: const Size(0, 40),
+      minimumSize: const Size(48, 48),
+      visualDensity: VisualDensity.standard,
       padding: const EdgeInsets.symmetric(horizontal: 18),
     ),
     onPressed: onPressed,
