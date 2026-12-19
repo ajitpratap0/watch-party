@@ -203,7 +203,7 @@ async function redeemTicket(ticket: string, partyId: string, env: Env): Promise<
 /** Push an invite to accepted friends (see push.ts). */
 app.post("/api/parties/:id/invite", inviteFriends);
 
-const VOICE_OPS = new Set(["ice", "session", "tracks", "renegotiate", "close"]);
+const VOICE_OPS = new Set(["ice", "session", "publish", "tracks", "renegotiate", "close"]);
 
 /** Voice signalling: the party server proxies the SFU so its secret stays here. */
 app.post("/api/parties/:id/voice/:op", async (c) => {

@@ -198,17 +198,22 @@ class CloudflareVoice implements VoiceService {
         await _teardown();
         return;
       }
-      // Gather the local offer while the SFU allocates its session. Await
-      // both operations before cleanup so a late result cannot reuse a peer.
+      // Older Workers allocate while gathering. A capable Worker allocates
+      // and publishes in one request after permission and offer creation.
+      final publishTogether = ice['supportsPublish'] == true;
       late RTCSessionDescription offer;
-      await Future.wait<void>([
-        api.voice(code, 'session').then((res) {
-          _sessionId = res['sessionId'] as String;
-        }),
-        _microphoneOffer(pc).then((local) {
-          offer = local;
-        }),
-      ]);
+      if (publishTogether) {
+        offer = await _microphoneOffer(pc);
+      } else {
+        await Future.wait<void>([
+          api.voice(code, 'session').then((res) {
+            _sessionId = res['sessionId'] as String;
+          }),
+          _microphoneOffer(pc).then((local) {
+            offer = local;
+          }),
+        ]);
+      }
       if (!_active(intent)) {
         await _teardown();
         return;
@@ -225,14 +230,30 @@ class CloudflareVoice implements VoiceService {
         await _teardown();
         return;
       }
-      final res = await api.voice(code, 'tracks', {
-        'sessionId': _sessionId,
-        'sessionDescription': {'type': 'offer', 'sdp': offer.sdp},
-        'tracks': [
-          {'location': 'local', 'mid': mid, 'trackName': trackName},
-        ],
-      });
+      final res = await api.voice(
+        code,
+        publishTogether ? 'publish' : 'tracks',
+        {
+          if (!publishTogether) 'sessionId': _sessionId,
+          'sessionDescription': {'type': 'offer', 'sdp': offer.sdp},
+          'tracks': [
+            {'location': 'local', 'mid': mid, 'trackName': trackName},
+          ],
+        },
+      );
+      if (!_active(intent)) {
+        await _teardown();
+        return;
+      }
       _checkSignalling(res);
+      if (publishTogether) {
+        final session = res['sessionId'];
+        if (session is! String ||
+            !RegExp(r'^[A-Za-z0-9_-]{1,256}$').hasMatch(session)) {
+          throw StateError('Voice session is unavailable');
+        }
+        _sessionId = session;
+      }
       final answer = res['sessionDescription'] as Map<String, dynamic>;
       await pc.setRemoteDescription(
         RTCSessionDescription(answer['sdp'] as String, 'answer'),
