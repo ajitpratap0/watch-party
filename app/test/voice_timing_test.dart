@@ -172,7 +172,8 @@ void main() {
           return {
             'transceivers': [
               for (final mid
-                  in remoteMids['session-$peers']?.values ?? <String>[])
+                  in remoteMids[publishedSession ?? 'session-$peers']?.values ??
+                      <String>[])
                 {
                   ...transceiver('other', mid),
                   'transceiverId': 'remote-$mid',
@@ -292,7 +293,7 @@ void main() {
                   ),
                 },
             ];
-            if (session == 'session-2' &&
+            if (session == (publishedSession ?? 'session-2') &&
                 replacementPull != null &&
                 !replacementPull!.isCompleted) {
               replacementPull!.complete();
@@ -763,106 +764,140 @@ void main() {
     expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
   });
 
-  test(
-    'seven remote peers survive muted replacement and membership changes',
-    () async {
-      VoicePeer remote(int id, {String? session}) => VoicePeer(
-        conn: 'friend-$id',
-        userId: 'user-$id',
-        sessionId: session ?? 'remote-session-$id',
-        track: 'mic-$id',
-        muted: id.isEven,
-      );
-      List<Map<String, Object>> expectedTracks(Iterable<VoicePeer> members) => [
-        for (final member in members)
-          {
-            'location': 'remote',
-            'sessionId': member.sessionId,
-            'trackName': member.track,
-          },
-      ];
-      assignedMid = '0';
-      final members = [for (var id = 1; id <= 7; id++) remote(id)];
-      voice.updatePeers(members);
-      await voice.join();
-      await event('connected');
-      expect(pulls, hasLength(1));
-      expect(pulls.single['sessionId'], 'session-1');
-      expect(pulls.single['tracks'], expectedTracks(members));
-      voice.updatePeers(members);
-      await voice.join(); // Drain the serialized membership update.
-      expect(pulls, hasLength(1));
-      await voice.setMuted(true);
-      replacementPull = Completer<void>();
-      await event('failed');
-      await replacementPull!.future;
-      await voice.join();
-      expect(peers, 2);
-      expect(pulls, hasLength(2));
-      expect(pulls.last['sessionId'], 'session-2');
-      expect(pulls.last['tracks'], expectedTracks(members));
-      expect(voice.muted.value, isTrue);
-      expect(announcements.last, containsPair('sessionId', 'session-2'));
-      expect(announcements.last, containsPair('muted', true));
-      expect(
-        nativeCalls
-            .where(
-              (c) =>
-                  c.method == 'mediaStreamTrackSetEnable' &&
-                  c.arguments['trackId'] == 'mic-2',
-            )
-            .map((c) => c.arguments['enabled']),
-        [false],
-      );
-      final announcementCount = announcements.length;
-      await event('failed', peer: 1);
-      await event('connected', peer: 1);
-      expect(peers, 2);
-      expect(pulls, hasLength(2));
-      expect(announcements, hasLength(announcementCount));
-      expect(voice.lastJoinMs, isNull);
-      expect(voice.recovering, isTrue);
-      await event('connected', peer: 2);
-      expect(voice.lastRecoveryMs, isNotNull);
-      expect(voice.recovering, isFalse);
+  for (final combined in [false, true]) {
+    test(
+      'seven remote peers survive muted replacement and membership changes combined=$combined',
+      () async {
+        supportsPublish = combined;
+        final initialSession = combined ? 'combined-initial' : 'session-1';
+        final replacementSession = combined
+            ? 'combined-replacement'
+            : 'session-2';
+        if (combined) publishedSession = initialSession;
+        VoicePeer remote(int id, {String? session}) => VoicePeer(
+          conn: 'friend-$id',
+          userId: 'user-$id',
+          sessionId: session ?? 'remote-session-$id',
+          track: 'mic-$id',
+          muted: id.isEven,
+        );
+        List<Map<String, Object>> expectedTracks(Iterable<VoicePeer> members) =>
+            [
+              for (final member in members)
+                {
+                  'location': 'remote',
+                  'sessionId': member.sessionId,
+                  'trackName': member.track,
+                },
+            ];
+        assignedMid = '0';
+        final members = [for (var id = 1; id <= 7; id++) remote(id)];
+        voice.updatePeers(members);
+        await voice.join();
+        await event('connected');
+        expect(
+          requests,
+          combined
+              ? ['ice', 'publish', 'tracks']
+              : ['ice', 'session', 'tracks', 'tracks'],
+        );
+        expect(pulls, hasLength(1));
+        expect(pulls.single['sessionId'], initialSession);
+        expect(pulls.single['tracks'], expectedTracks(members));
+        voice.updatePeers(members);
+        await voice.join(); // Drain the serialized membership update.
+        expect(pulls, hasLength(1));
+        await voice.setMuted(true);
+        if (combined) publishedSession = replacementSession;
+        replacementPull = Completer<void>();
+        await event('failed');
+        await replacementPull!.future;
+        await voice.join();
+        expect(peers, 2);
+        expect(sessionRequests, combined ? 0 : 2);
+        expect(
+          requests.where((op) => op == 'publish').length,
+          combined ? 2 : 0,
+        );
+        expect(publishes, hasLength(2));
+        for (final (index, publication) in publishes.indexed) {
+          if (combined) {
+            expect(publication.containsKey('sessionId'), isFalse);
+          } else {
+            expect(publication['sessionId'], 'session-${index + 1}');
+          }
+        }
+        expect(pulls, hasLength(2));
+        expect(pulls.last['sessionId'], replacementSession);
+        expect(pulls.last['tracks'], expectedTracks(members));
+        expect(voice.muted.value, isTrue);
+        expect(
+          announcements.last,
+          containsPair('sessionId', replacementSession),
+        );
+        expect(announcements.last, containsPair('muted', true));
+        expect(
+          nativeCalls
+              .where(
+                (c) =>
+                    c.method == 'mediaStreamTrackSetEnable' &&
+                    c.arguments['trackId'] == 'mic-2',
+              )
+              .map((c) => c.arguments['enabled']),
+          [false],
+        );
+        final announcementCount = announcements.length;
+        await event('failed', peer: 1);
+        await event('connected', peer: 1);
+        expect(peers, 2);
+        expect(pulls, hasLength(2));
+        expect(announcements, hasLength(announcementCount));
+        expect(voice.lastJoinMs, isNull);
+        expect(voice.recovering, isTrue);
+        await event('connected', peer: 2);
+        expect(voice.lastRecoveryMs, isNotNull);
+        expect(voice.recovering, isFalse);
 
-      // One participant leaves and another reconnects with a fresh SFU session.
-      final updated = [
-        for (var id = 2; id <= 7; id++)
-          remote(id, session: id == 2 ? 'remote-session-2-new' : null),
-      ];
-      voice.updatePeers(updated);
-      await voice.join();
-      expect(closes, hasLength(1));
-      expect(closes.single['sessionId'], 'session-2');
-      expect(closes.single['mids'], ['1', '2']);
-      expect(closes.single['force'], false);
-      expect(
-        nativeCalls
-            .where((c) => c.method == 'rtpTransceiverSetDirection')
-            .map((c) => c.arguments),
-        [
-          {
-            'peerConnectionId': 'timing-2',
-            'transceiverId': 'remote-1',
-            'direction': 'inactive',
-          },
-          {
-            'peerConnectionId': 'timing-2',
-            'transceiverId': 'remote-2',
-            'direction': 'inactive',
-          },
-        ],
-      );
-      expect(pulls, hasLength(3));
-      expect(pulls.last['sessionId'], 'session-2');
-      expect(pulls.last['tracks'], expectedTracks([updated.first]));
-      voice.updatePeers(updated);
-      await voice.join();
-      expect(pulls, hasLength(3));
-      expect(closes, hasLength(1));
-    },
-  );
+        // One participant leaves and another reconnects with a fresh SFU session.
+        final updated = [
+          for (var id = 2; id <= 7; id++)
+            remote(id, session: id == 2 ? 'remote-session-2-new' : null),
+        ];
+        voice.updatePeers(updated);
+        await voice.join();
+        expect(closes, hasLength(1));
+        expect(closes.single['sessionId'], replacementSession);
+        expect(closes.single['mids'], ['1', '2']);
+        expect(closes.single['force'], false);
+        expect(
+          nativeCalls
+              .where((c) => c.method == 'rtpTransceiverSetDirection')
+              .map((c) => c.arguments),
+          [
+            {
+              'peerConnectionId': 'timing-2',
+              'transceiverId': 'remote-1',
+              'direction': 'inactive',
+            },
+            {
+              'peerConnectionId': 'timing-2',
+              'transceiverId': 'remote-2',
+              'direction': 'inactive',
+            },
+          ],
+        );
+        expect(pulls, hasLength(3));
+        expect(pulls.last['sessionId'], replacementSession);
+        expect(pulls.last['tracks'], expectedTracks([updated.first]));
+        voice.updatePeers(updated);
+        await voice.join();
+        expect(pulls, hasLength(3));
+        expect(closes, hasLength(1));
+        expect(sessionRequests, combined ? 0 : 2);
+        expect(publishes, hasLength(2));
+      },
+    );
+  }
 
   for (final leave in [false, true]) {
     test('microphone offer overlaps session request, leave=$leave', () async {
