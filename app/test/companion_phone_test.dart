@@ -1,6 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/party/companion_room.dart';
+import 'package:watch_party/apps/streaming_apps.dart';
+import 'package:watch_party/party/party_screen.dart';
+import 'package:watch_party/party/reaction_overlay.dart';
+import 'package:watch_party/party/sync_health.dart';
 import 'package:watch_party/sync/protocol.dart';
 
 import 'support/harness.dart';
@@ -17,7 +23,107 @@ class _Session extends FakeSession {
   void reportPosition(double pos) => sent.add('at $pos');
 }
 
+class _ReactionSession extends _Session {
+  final incoming = StreamController<ReactionReceived>.broadcast();
+  @override
+  Stream<ReactionReceived> get reactions => incoming.stream;
+}
+
 void main() {
+  for (final host in [true, false]) {
+    testWidgets(
+      'companion reactions stay visible for ${host ? 'host' : 'guest'} across media changes',
+      (tester) async {
+        final session = _ReactionSession();
+        final chat = TextEditingController();
+        final video = TextEditingController();
+        final health = ValueNotifier(SyncHealth.ok);
+        tester.view.physicalSize = phone * 3;
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        const me = Member(id: 'me', name: 'Tester');
+        void show(String? mediaId) => session.show(
+          members: const [me],
+          me: me,
+          host: host ? 'me' : 'other',
+          state: PlaybackState(
+            mediaId: mediaId,
+            playing: false,
+            position: 0,
+            refTime: 0,
+            rate: 1,
+            version: 1,
+          ),
+        );
+        show('nf:80100172');
+        await tester.pumpWidget(
+          app(
+            await testPrefs(),
+            RoomView(
+              title: 'Movie',
+              app: StreamingApp.netflix,
+              session: session,
+              player: const Text('Native player'),
+              health: health,
+              voice: null,
+              events: const [],
+              chatInput: chat,
+              videoInput: video,
+              onSend: () {},
+              onLoadVideo: () {},
+              onResync: () {},
+              onStats: () {},
+              onInvite: () {},
+              onPassRemote: () {},
+            ),
+          ),
+        );
+        for (final mediaId in [
+          'nf:80100172',
+          'aqz-KE-bpKQ',
+          'nf:80100172',
+          null,
+        ]) {
+          show(mediaId);
+          await tester.pump();
+          expect(find.byType(ReactionOverlay), findsOneWidget);
+          final area = tester.getSize(find.byType(ReactionOverlay));
+          expect(
+            area.width,
+            greaterThanOrEqualTo(64),
+            reason: 'media: $mediaId',
+          );
+          expect(
+            area.height,
+            greaterThanOrEqualTo(64),
+            reason: 'media: $mediaId',
+          );
+          expect(
+            find.byType(ReactionOverlay, skipOffstage: false),
+            findsOneWidget,
+          );
+          session.incoming.add(
+            const ReactionReceived(from: 'me', emoji: '🔥', at: 0),
+          );
+          await tester.pump();
+          expect(
+            tester
+                .state<ReactionOverlayState>(find.byType(ReactionOverlay))
+                .visible,
+            contains('🔥'),
+          );
+          expect(tester.takeException(), isNull);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        await session.incoming.close();
+        session.dispose();
+        chat.dispose();
+        video.dispose();
+        health.dispose();
+      },
+    );
+  }
+
   testWidgets('large phone text keeps companion clock and controls usable', (
     tester,
   ) async {

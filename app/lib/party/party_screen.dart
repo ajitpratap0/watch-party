@@ -263,7 +263,22 @@ class _PartyScreenState extends State<PartyScreen> {
     title: widget.title,
     app: widget.app,
     session: session,
-    player: YoutubePlayer(controller: player),
+    player: YoutubePlayer(
+      controller: player,
+      controlsBuilder: (context, _) => ListenableBuilder(
+        listenable: session,
+        builder: (context, _) {
+          final companion =
+              CompanionApp.forMediaId(session.state.mediaId) != null;
+          final waiting =
+              session.state.mediaId == null &&
+              CompanionApp.forAppId(session.appId ?? widget.app.id) != null;
+          return companion || waiting
+              ? const SizedBox.shrink()
+              : _YoutubeDecorations(session: session);
+        },
+      ),
+    ),
     health: _health,
     voice: _voiceAvailability.available ? voice : null,
     events: _events,
@@ -688,7 +703,15 @@ class _RoomMediaState extends State<_RoomMedia> {
             offstage: widget.typing,
             child: CompanionPanel(session: widget.session),
           ),
+        if (!widget.showPlayer && !widget.companion)
+          const SizedBox(width: double.infinity, height: 64),
         if (widget.waitingText case final String text) Text(text),
+        if (!widget.showPlayer)
+          Positioned.fill(
+            child: ReactionOverlay(reactions: widget.session.reactions),
+          )
+        else if (widget.player is! YoutubePlayer)
+          Positioned.fill(child: _YoutubeDecorations(session: widget.session)),
       ],
     ),
   );
@@ -704,8 +727,6 @@ class _Stage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
-    final inVoice = {for (final p in session.voicePeers) p.userId};
-    final crew = session.members.take(3).toList();
     return DecoratedBox(
       decoration: BoxDecoration(
         color: s.surfaceContainerLowest,
@@ -729,48 +750,65 @@ class _Stage extends StatelessWidget {
               Center(
                 child: Icon(Icons.smart_display, size: 40, color: s.outline),
               ),
-            Positioned.fill(
-              child: ReactionOverlay(reactions: session.reactions),
-            ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: Row(
-                children: [
-                  for (final m in crew)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 4),
-                      child: Tooltip(
-                        message: m.id == session.me?.id
-                            ? '${m.name} (you)'
-                            : m.name,
-                        child: InitialsAvatar(
-                          name: m.name,
-                          size: 36,
-                          ring: inVoice.contains(m.id) ? SyncRoom.mint : null,
-                          badge: inVoice.contains(m.id)
-                              ? Container(
-                                  width: 14,
-                                  height: 14,
-                                  decoration: const BoxDecoration(
-                                    color: SyncRoom.mint,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(
-                                    Icons.mic,
-                                    size: 10,
-                                    color: s.onSecondary,
-                                  ),
-                                )
-                              : null,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Native YouTube surfaces place decorations inside their overlay portal.
+class _YoutubeDecorations extends StatelessWidget {
+  const _YoutubeDecorations({required this.session});
+  final PartySession session;
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final inVoice = {for (final p in session.voicePeers) p.userId};
+    final crew = session.members.take(3).toList();
+    return IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(child: ReactionOverlay(reactions: session.reactions)),
+          Positioned(
+            top: 8,
+            right: 8,
+            child: Row(
+              children: [
+                for (final m in crew)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: Tooltip(
+                      message: m.id == session.me?.id
+                          ? '${m.name} (you)'
+                          : m.name,
+                      child: InitialsAvatar(
+                        name: m.name,
+                        size: 36,
+                        ring: inVoice.contains(m.id) ? SyncRoom.mint : null,
+                        badge: inVoice.contains(m.id)
+                            ? Container(
+                                width: 14,
+                                height: 14,
+                                decoration: const BoxDecoration(
+                                  color: SyncRoom.mint,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  Icons.mic,
+                                  size: 10,
+                                  color: s.onSecondary,
+                                ),
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
