@@ -226,6 +226,7 @@ class CloudflareVoice implements VoiceService {
           {'location': 'local', 'mid': mid, 'trackName': trackName},
         ],
       });
+      _checkSignalling(res);
       final answer = res['sessionDescription'] as Map<String, dynamic>;
       await pc.setRemoteDescription(
         RTCSessionDescription(answer['sdp'] as String, 'answer'),
@@ -349,9 +350,20 @@ class CloudflareVoice implements VoiceService {
     );
   }
 
+  // The signalling proxy can return an HTTP success with a rejected operation
+  // or track. Keep provider details out of exceptions shown by the app.
+  static void _checkSignalling(Map<String, dynamic> result) {
+    final tracks = result['tracks'] as List?;
+    if (result['errorCode'] != null ||
+        (tracks != null && tracks.any((t) => t['errorCode'] != null))) {
+      throw StateError('Voice signalling failed');
+    }
+  }
+
   Future<void> _syncPulls() async {
     final pc = _pc;
     if (pc == null) return;
+    final intent = _intent;
     final plan = planPulls(
       pulling: _pulling.keys,
       peers: _peers,
@@ -382,11 +394,15 @@ class CloudflareVoice implements VoiceService {
       }
     }
 
-    if (plan.pull.isNotEmpty) {
+    var pending = plan.pull;
+    // A track can disappear between the roster event and the SFU response.
+    // Retry just the missing, still-advertised tracks once.
+    for (var attempt = 0; attempt < 2 && pending.isNotEmpty; attempt++) {
+      if (!_active(intent)) return;
       final res = await api.voice(code, 'tracks', {
         'sessionId': _sessionId,
         'tracks': [
-          for (final p in plan.pull)
+          for (final p in pending)
             {
               'location': 'remote',
               'sessionId': p.sessionId,
@@ -394,10 +410,14 @@ class CloudflareVoice implements VoiceService {
             },
         ],
       });
+      if (res['errorCode'] != null) throw StateError('Voice pull failed');
+      final received = <String, String>{};
       for (final t in (res['tracks'] as List? ?? const [])) {
         final m = t as Map<String, dynamic>;
-        if (m['errorCode'] != null || m['mid'] == null) continue;
-        _pulling['${m['sessionId']}/${m['trackName']}'] = m['mid'] as String;
+        final mid = m['mid'];
+        if (m['errorCode'] != null || mid is! String || mid.isEmpty) continue;
+        final key = '${m['sessionId']}/${m['trackName']}';
+        if (pending.any((p) => p.key == key)) received[key] = mid;
       }
       if (res['requiresImmediateRenegotiation'] == true) {
         final offer = res['sessionDescription'] as Map<String, dynamic>;
@@ -406,11 +426,23 @@ class CloudflareVoice implements VoiceService {
         );
         final answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
-        await api.voice(code, 'renegotiate', {
+        final result = await api.voice(code, 'renegotiate', {
           'sessionId': _sessionId,
           'sessionDescription': {'type': 'answer', 'sdp': answer.sdp},
         });
+        _checkSignalling(result);
       }
+      if (!_active(intent)) return;
+      _pulling.addAll(received);
+      final wanted = _peers.map((p) => p.key).toSet();
+      pending = [
+        for (final p in pending)
+          if (wanted.contains(p.key) && !_pulling.containsKey(p.key)) p,
+      ];
+    }
+    // Keep working audio if only a subset of the room failed to subscribe.
+    if (pending.isNotEmpty && !_peers.any((p) => _pulling.containsKey(p.key))) {
+      throw StateError('No remote microphone could be subscribed');
     }
   }
 
