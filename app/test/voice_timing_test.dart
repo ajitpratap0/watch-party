@@ -17,6 +17,9 @@ void main() {
   var peers = 0;
   Completer<void>? remoteDescription;
   var failIce = false;
+  var failPull = false;
+  Completer<void>? pullResponse;
+  Completer<void>? requestingPull;
   var assignedMid = '7';
   Completer<void>? sessionResponse;
   Completer<void>? requestingSession;
@@ -64,6 +67,9 @@ void main() {
     peers = 0;
     remoteDescription = null;
     failIce = false;
+    failPull = false;
+    pullResponse = null;
+    requestingPull = null;
     assignedMid = '7';
     publishes.clear();
     denyMicrophone = false;
@@ -180,6 +186,9 @@ void main() {
               tracks.isNotEmpty &&
               tracks.first['location'] == 'remote') {
             pulls.add(body);
+            requestingPull?.complete();
+            await pullResponse?.future;
+            if (failPull) return http.Response('{}', 503);
             return http.Response(
               jsonEncode({
                 'tracks': [
@@ -214,6 +223,82 @@ void main() {
         null,
       );
     }
+  });
+
+  test(
+    'a remote pull failure releases capture and allows manual retry',
+    () async {
+      await voice.join();
+      await event('connected');
+      failPull = true;
+      voice.updatePeers(const [
+        VoicePeer(
+          conn: 'friend',
+          userId: 'friend',
+          sessionId: 'friend-session',
+          track: 'mic',
+          muted: false,
+        ),
+      ]);
+      await pumpEventQueue(times: 100);
+      expect(voice.status.value, VoiceStatus.failed);
+      expect(announcements.last, {'t': 'voice', 'leave': true});
+      expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+      failPull = false;
+      await voice.join();
+      expect(voice.status.value, VoiceStatus.live);
+      expect(pulls.length, 2);
+    },
+  );
+
+  test(
+    'late remote failure cannot override leave and a queued rejoin',
+    () async {
+      await voice.join();
+      failPull = true;
+      pullResponse = Completer<void>();
+      requestingPull = Completer<void>();
+      voice.updatePeers(const [
+        VoicePeer(
+          conn: 'friend',
+          userId: 'friend',
+          sessionId: 'friend-session',
+          track: 'mic',
+          muted: false,
+        ),
+      ]);
+      await requestingPull!.future;
+      final leaving = voice.leave();
+      voice.updatePeers(const []);
+      final rejoining = voice.join();
+      pullResponse!.complete();
+      await leaving;
+      await rejoining;
+      expect(voice.status.value, VoiceStatus.live);
+      expect(peers, 2);
+      expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+      await event('connected', peer: 1);
+      expect(voice.lastJoinMs, isNull);
+      await event('connected', peer: 2);
+      expect(voice.lastJoinMs, isNotNull);
+    },
+  );
+
+  test('initial remote pull failure withdraws published microphone', () async {
+    failPull = true;
+    voice.updatePeers(const [
+      VoicePeer(
+        conn: 'friend',
+        userId: 'friend',
+        sessionId: 'friend-session',
+        track: 'mic',
+        muted: false,
+      ),
+    ]);
+    await expectLater(voice.join(), throwsA(isA<ApiException>()));
+    expect(voice.status.value, VoiceStatus.failed);
+    expect(announcements.last, {'t': 'voice', 'leave': true});
+    expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
   });
 
   for (final leave in [false, true]) {

@@ -243,6 +243,9 @@ class CloudflareVoice implements VoiceService {
       await _syncPulls();
     } catch (e) {
       started.stop();
+      if (_active(intent) && status.value == VoiceStatus.live) {
+        announce(Outgoing.voiceLeave());
+      }
       lastJoinMs = null;
       _recovery = null;
       status.value = VoiceStatus.failed;
@@ -306,7 +309,27 @@ class CloudflareVoice implements VoiceService {
   @override
   void updatePeers(List<VoicePeer> peers) {
     _peers = peers;
-    if (status.value == VoiceStatus.live) unawaited(_serial(_syncPulls));
+    if (status.value != VoiceStatus.live) return;
+    final intent = _intent;
+    unawaited(
+      _serial(() async {
+        if (!_active(intent) || status.value != VoiceStatus.live) return;
+        try {
+          await _syncPulls();
+        } catch (e) {
+          // Peer updates are fire-and-forget. A failed negotiation must release
+          // capture and expose manual retry instead of leaving a silent live call.
+          debugPrint('voice: peer update failed (${e.runtimeType})');
+          if (!_active(intent)) return;
+          announce(Outgoing.voiceLeave());
+          lastJoinMs = null;
+          lastRecoveryMs = null;
+          _recovery = null;
+          await _teardown();
+          status.value = VoiceStatus.failed;
+        }
+      }),
+    );
   }
 
   /// After a socket reconnect the server has forgotten us; say it again.
