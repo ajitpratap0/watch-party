@@ -112,9 +112,15 @@ class CloudflareVoice implements VoiceService {
     lastJoinMs = null;
     status.value = VoiceStatus.joining;
     try {
-      await _configureAudio();
-      if (!_active(intent)) return;
-      final ice = await api.voice(code, 'ice');
+      // Routing and ICE configuration are independent. Await both before
+      // acquiring the microphone, including when either operation fails.
+      late Map<String, dynamic> ice;
+      await Future.wait<void>([
+        _configureAudio(),
+        api.voice(code, 'ice').then((result) {
+          ice = result;
+        }),
+      ]);
       if (!_active(intent)) return;
       final pc = await createPeerConnection({
         'iceServers': ice['iceServers'],

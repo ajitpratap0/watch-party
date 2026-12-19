@@ -17,6 +17,8 @@ void main() {
   var peers = 0;
   Completer<void>? remoteDescription;
   var failIce = false;
+  Completer<void>? iceResponse;
+  Completer<void>? requestingIce;
   var failPull = false;
   var localTrackError = false;
   var renegotiationError = false;
@@ -71,6 +73,8 @@ void main() {
     peers = 0;
     remoteDescription = null;
     failIce = false;
+    iceResponse = null;
+    requestingIce = null;
     failPull = false;
     localTrackError = false;
     renegotiationError = false;
@@ -169,6 +173,8 @@ void main() {
         base: Uri.parse('http://test'),
         httpClient: MockClient((request) async {
           if (request.url.path.endsWith('/ice')) {
+            requestingIce?.complete();
+            await iceResponse?.future;
             return http.Response(
               jsonEncode({'iceServers': []}),
               failIce ? 503 : 200,
@@ -274,6 +280,32 @@ void main() {
     'trackName': 'mic',
     'mid': id == 'friend' ? '1' : '2',
   };
+
+  for (final fail in [false, true]) {
+    test(
+      'leaving during delayed ICE prevents capture and allocation fail=$fail',
+      () async {
+        iceResponse = Completer<void>();
+        requestingIce = Completer<void>();
+        failIce = fail;
+        final joining = voice.join();
+        // Observe an expected failure before releasing the delayed response.
+        final observed = fail
+            ? expectLater(joining, throwsA(isA<ApiException>()))
+            : joining;
+        await requestingIce!.future;
+        expect(nativeCalls.where((c) => c.method == 'getUserMedia'), isEmpty);
+        expect(sessionRequests, 0);
+        final leaving = voice.leave();
+        iceResponse!.complete();
+        await observed;
+        await leaving;
+        expect(voice.status.value, VoiceStatus.off);
+        expect(nativeCalls.where((c) => c.method == 'getUserMedia'), isEmpty);
+        expect(sessionRequests, 0);
+      },
+    );
+  }
 
   test('HTTP 200 local track error cannot announce microphone', () async {
     localTrackError = true;
