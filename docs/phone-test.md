@@ -110,11 +110,19 @@ If the report shows more detail, use it to locate the delay within a stage.
 - **Audio routing** and the **ICE request** run in parallel during setup.
   Compare the two durations to see which finished last. Adding both to
   the total would count overlapping work twice.
+- **ICE gathering wait** measures how long the phone waited for candidates
+  after setting the local description. A timeout means the 500 ms wait
+  expired. The call can still connect. Record that outcome separately
+  from a failed connection.
 - **Worker quota**, **session**, **ownership** and **tracks** measure the
   steps inside a combined publication request. They cover reserving an
   attempt, allocating a session, checking and recording ownership, and
   publishing the track. The phone also waits for the network and applies
   the answer. Keep the phone's **Publish** value in the total.
+- **Answer application** measures the phone applying the remote answer.
+  Subtract it and the four Worker readings from **Publish** for each
+  join before taking the median. The remainder includes network transit
+  and other unmeasured work.
 - An older phone build or Worker can omit the detail. Treat missing fields
   as unmeasured. Keep the first join separate when comparing later attempts.
 
@@ -312,6 +320,26 @@ whole milliseconds. A storage operation can still have occurred.
 A separate mute check connected in 3.541 s with zero unmuted microphones.
 A later playback attempt hit the hourly limit. Both checks are excluded
 from the comparison. Keep two-way audio and guest playback checks open.
+
+## Repeat the voice test with detailed timings
+
+Use the [#63 Android build](https://github.com/ajitpratap0/watch-party/actions/runs/50504127752)
+or a later build with both ICE gathering and answer application readings.
+The [#58 results](#voice-setup-and-publication) used an older APK. Its
+publication remainder still includes answer application.
+
+1. Keep the same phone, room, network and APK across the comparison.
+   Pause playback. Confirm the host is alone before testing microphone
+   capture. Budget attempts for both sets and leave spare quota for calls.
+2. Copy Sync stats after each connection and before leaving voice.
+   Confirm the microphone indicator clears before joining again. Record
+   the first join separately. Count denials and connection failures.
+3. Check that the five stages add up to each reported connection time.
+   Record how many joins beat two seconds and how many reached the ICE
+   gathering timeout. Calculate the median from connected attempts.
+4. If publication still dominates after subtracting the Worker timings
+   and answer application, measure request handling and transit separately
+   before changing candidate gathering or the voice provider.
 
 ## Report back
 
