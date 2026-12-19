@@ -26,7 +26,7 @@ for merge order.
 |---|---|---|
 | Playback | Ten-minute YouTube session including India and another country. Each guest's p95 absolute drift is below 250 ms. Inspect gaps before interpreting the result. | Awaiting guest reports |
 | Controls and network changes | Start, pause, seek and resume follow within 1 s. Playback recovers within 5 s of a Wi-Fi to mobile switch. Deliberate host departure transfers control. | Awaiting timed observations |
-| Voice | Android and iPhone join in under 2 s and recover within 5 s of the network switch. Verify mute, leave and intelligible audio in both directions. | [Android median 3.559 s over five joins](phone-test.md#android-voice-retest), above target. iPhone, recovery and listening checks remain open. |
+| Voice | Android and iPhone join in under 2 s and recover within 5 s of the network switch. Verify mute, leave and intelligible audio in both directions. | [Android median 3.183 s over five joins](phone-test.md#matched-voice-runs), above target. iPhone, recovery and listening checks remain open. |
 | Echo and routing | Compare speaker and headphone results on both platforms. Record device, audio route and how much echo each listener hears. | Awaiting listening tests |
 
 If a run misses a target, reproduce it on the same devices and keep
