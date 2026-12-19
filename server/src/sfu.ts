@@ -44,20 +44,46 @@ export class Sfu {
     private readonly fetcher: typeof fetch = fetch,
   ) {}
 
-  private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async call<T>(method: string, path: string, body?: unknown, emptyAcknowledgement = false): Promise<T> {
     const base = this.cfg.base ?? DEFAULT_SFU_BASE;
-    const res = await this.fetcher(`${base}/apps/${this.cfg.appId}${path}`, {
-      method,
-      headers: { authorization: `Bearer ${this.cfg.token}`, "content-type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const json = (await res.json().catch(() => ({}))) as T & { errorCode?: string; errorDescription?: string };
-    if (!res.ok) throw new SfuError(res.status, json.errorDescription ?? json.errorCode ?? `SFU ${res.status}`);
-    return json;
+    let res: Response;
+    try {
+      res = await this.fetcher(`${base}/apps/${this.cfg.appId}${path}`, {
+        method,
+        headers: { authorization: `Bearer ${this.cfg.token}`, "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch {
+      throw new SfuError(502, "SFU unavailable");
+    }
+    if (!res.ok) {
+      try {
+        await res.body?.cancel();
+      } catch {
+        // Preserve the upstream status if its body has already failed.
+      }
+      throw new SfuError(res.status, "SFU request failed");
+    }
+    try {
+      const text = await res.text();
+      // Renegotiation and closure can acknowledge without a JSON body.
+      if (emptyAcknowledgement && text.trim() === "") return {} as T;
+      const json: unknown = JSON.parse(text);
+      if (typeof json !== "object" || json === null || Array.isArray(json)) {
+        throw new Error("invalid response object");
+      }
+      return json as T;
+    } catch {
+      throw new SfuError(502, "Invalid SFU response");
+    }
   }
 
-  newSession() {
-    return this.call<{ sessionId: string }>("POST", "/sessions/new");
+  async newSession() {
+    const response = await this.call<{ sessionId: unknown }>("POST", "/sessions/new");
+    if (typeof response.sessionId !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(response.sessionId)) {
+      throw new SfuError(502, "Invalid SFU response");
+    }
+    return { ...response, sessionId: response.sessionId };
   }
 
   newTracks(sessionId: string, body: { sessionDescription?: SessionDescription; tracks: TrackObject[] }) {
@@ -65,11 +91,11 @@ export class Sfu {
   }
 
   renegotiate(sessionId: string, sessionDescription: SessionDescription) {
-    return this.call<Record<string, unknown>>("PUT", `/sessions/${sessionId}/renegotiate`, { sessionDescription });
+    return this.call<Record<string, unknown>>("PUT", `/sessions/${sessionId}/renegotiate`, { sessionDescription }, true);
   }
 
   closeTracks(sessionId: string, body: { tracks: { mid: string }[]; force: boolean; sessionDescription?: SessionDescription }) {
-    return this.call<Record<string, unknown>>("PUT", `/sessions/${sessionId}/tracks/close`, body);
+    return this.call<Record<string, unknown>>("PUT", `/sessions/${sessionId}/tracks/close`, body, true);
   }
 
   /** STUN always; TURN too when a TURN key is configured. */
