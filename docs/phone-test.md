@@ -445,8 +445,9 @@ recovery and iPhone behavior still need separate checks.
 
 ## Repeat the voice test with detailed timings
 
-Use the [#63 Android build](https://github.com/ajitpratap0/watch-party/actions/runs/50504127752)
-or a later build with both ICE gathering and answer application readings.
+Use the [#76 Android build](https://github.com/ajitpratap0/watch-party/actions/runs/50525333832)
+or a later build to measure both token lookups alongside ICE gathering
+and answer application. Keep nested timings inside their parent stages.
 The [#58 results](#voice-setup-and-publication) used an older APK. Its
 publication remainder still includes answer application.
 
