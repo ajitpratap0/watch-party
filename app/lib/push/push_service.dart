@@ -149,6 +149,7 @@ class PushService {
   String? _userId;
   bool _asked = false;
   bool _disposed = false;
+  bool _launchExpired = false;
   int _authGeneration = 0;
   int _tokenVersion = 0;
   final _registeredTokens = <String>{};
@@ -187,7 +188,9 @@ class PushService {
       );
     try {
       final initial = await messaging.initialMessage();
-      if (initial != null) _open(initial);
+      if (_disposed || _launchExpired) return;
+      final code = initial?.joinCode;
+      if (code != null) links.open(code, fromLaunch: true);
     } catch (e) {
       debugPrint('push: no initial message (${e.runtimeType})');
     }
@@ -202,6 +205,8 @@ class PushService {
   /// user and keeps it registered when FCM rotates it.
   Future<void> onAuthChanged(String? userId) async {
     if (_disposed || userId == _userId) return;
+    // First sign-in can complete a cold start. Leaving that account cannot.
+    if (_userId != null) _launchExpired = true;
     _userId = userId;
     _token = null;
     _tokenLookup = null;
@@ -266,6 +271,7 @@ class PushService {
   /// Removes this device from the signed-in account. Call before sign-out,
   /// while the ID token still works.
   Future<void> unregister() {
+    _launchExpired = true;
     final lookup = _userId == null || _registeredTokens.isNotEmpty
         ? null
         : (_tokenLookup ?? Future<String?>.sync(messaging.getToken));

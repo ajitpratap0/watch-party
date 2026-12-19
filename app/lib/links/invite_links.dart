@@ -29,10 +29,15 @@ String? inviteCodeFrom(Uri uri, {Uri? base}) {
   final b = base ?? Uri.parse(inviteBase);
   if (uri.scheme != 'https' && uri.scheme != 'http') return null;
   if (uri.host.toLowerCase() != b.host.toLowerCase()) return null;
-  final segs = uri.pathSegments.where((s) => s.isNotEmpty).toList();
-  if (segs.length != 2 || segs[0] != 'j') return null;
-  final code = segs[1].toUpperCase();
-  return _code.hasMatch(code) ? code : null;
+  try {
+    final segs = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (segs.length != 2 || segs[0] != 'j') return null;
+    final code = segs[1].toUpperCase();
+    return _code.hasMatch(code) ? code : null;
+  } on FormatException {
+    // Uri.parse can succeed before pathSegments decodes invalid UTF-8.
+    return null;
+  }
 }
 
 /// Share sheet text for a party invite.
@@ -57,7 +62,7 @@ class InviteLinks {
   InviteLinks(Stream<Uri> links, {Uri? base}) {
     _sub = links.listen((uri) {
       final code = inviteCodeFrom(uri, base: base);
-      if (code != null) pending.value = code;
+      if (code != null) open(code);
     });
   }
 
@@ -65,15 +70,21 @@ class InviteLinks {
   factory InviteLinks.fromPlatform() => InviteLinks(AppLinks().uriLinkStream);
 
   late final StreamSubscription<Uri> _sub;
+  bool _receivedInvite = false;
 
   /// The code waiting to be joined, if any.
   final pending = ValueNotifier<String?>(null);
 
   /// Queues a party code from elsewhere (a tapped push notification), to be
   /// joined the same way as an opened link.
-  void open(String code) {
+  void open(String code, {bool fromLaunch = false}) {
+    // A cold-start notification can resolve after a more recent tap, even
+    // after the join flow has consumed the newer code and cleared pending.
+    if (fromLaunch && _receivedInvite) return;
     final c = code.trim().toUpperCase();
-    if (_code.hasMatch(c)) pending.value = c;
+    if (!_code.hasMatch(c)) return;
+    _receivedInvite = true;
+    pending.value = c;
   }
 
   /// Takes the waiting code, so it's joined once.

@@ -41,6 +41,7 @@ void main() {
       expect(code('$host/j/K7Q2MXA0'), isNull); // 0 isn't in the alphabet
       expect(code('$host/j/K7Q2MXAI'), isNull); // nor is I
       expect(code('$host/j/K7Q2%3CAB'), isNull);
+      expect(code('$host/j/%FF'), isNull);
       expect(
         code('ftp://watch-party.watchparty-f3678.workers.dev/j/K7Q2MXAB'),
         isNull,
