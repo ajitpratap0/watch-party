@@ -201,6 +201,8 @@ void main() {
         iceGatheringTimedOut: combined,
         answerApplicationMs: 17,
         iceRequestMs: 190,
+        iceTokenMs: 12,
+        publishTokenMs: combined ? 13 : null,
         workerIce: const VoiceIceTimings(authMs: 2, lookupMs: 3, roomMs: 90),
         workerPublish: combined
             ? const VoicePublishTimings(
@@ -228,6 +230,14 @@ void main() {
         contains(
           'setup includes audio routing 20 ms and ICE request 190 ms (parallel)',
         ),
+      );
+      const tokenDetail = 'ICE request includes token lookup 12 ms';
+      expect(find.textContaining(tokenDetail), findsOneWidget);
+      expect(copies.single, contains(tokenDetail));
+      expect(copies.single, isNot(contains('test-token')));
+      expect(
+        copies.single.contains('publish includes token lookup 13 ms'),
+        combined,
       );
       const iceDetail =
           'ICE request includes Worker auth 2 ms · lookup 3 ms · room 90 ms';
@@ -262,6 +272,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await copy(tester);
       expect(copies.last, isNot(contains(iceDetail)));
+      expect(copies.last, isNot(contains(tokenDetail)));
       voice.lastJoinMs = null;
       await tester.pump(const Duration(seconds: 1));
       await copy(tester);
