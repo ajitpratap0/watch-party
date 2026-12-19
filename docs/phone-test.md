@@ -359,6 +359,48 @@ This run measures signalling and transport readiness. Speech delay, echo,
 guest playback and recovery after a network change still need separate
 checks.
 
+## Voice joins across the #71 rollout
+
+On 19 December 2026, a POCO on Android 13 ran the
+[same #67 debug APK](https://github.com/ajitpratap0/watch-party/actions/runs/50512091225)
+on both sides of the [#71 Worker rollout](https://github.com/ajitpratap0/watch-party/commit/fc6c5e8d4fe71a491b28790813a5f0ad6f6eb65e).
+The host stayed on Wi-Fi in a private room with playback paused and microphone
+permission granted. After the update to the [#71 APK](https://github.com/ajitpratap0/watch-party/actions/runs/50521201929),
+the same host rejoined the room for five separate checks. The host left voice
+between attempts. Android released the microphone each time.
+
+| Worker / APK | First join | Second | Third | Fourth | Fifth | Median (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| #67 / #67 | 3576 | 3266 | 3173 | 3471 | 2884 | 3266 |
+| #71 / #67 | 5060 | 4424 | 5185 | 5331 | 3073 | 5060 |
+| #71 / #71 | 4725 | 3372 | 3574 | 3068 | 3046 | 3372 |
+
+All 15 joins succeeded and missed the two-second target. The median on the
+unchanged APK rose by 1794 ms. The ranges overlap, and five consecutive
+samples per group cannot isolate the effect of a deployment. The final
+group changed both the client build and session. Keep it separate.
+
+| Worker / APK | Setup | Mic | Offer | Publish | Transport | ICE request | Worker publish phases | Remaining publish time |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| #67 / #67 | 533 | 46 | 613 | 1309 | 678 | 533 | 805 | 478 |
+| #71 / #67 | 1264 | 54 | 623 | 2109 | 656 | 1264 | 644 | 1277 |
+| #71 / #71 | 810 | 38 | 626 | 1324 | 623 | 810 | 721 | 518 |
+
+Columns show independent medians in milliseconds. The ICE request runs
+alongside audio routing during setup. Every offer reached the 500 ms ICE
+gathering limit. For each join, subtract the four measured Worker phases
+and answer application from publication to get the remaining time.
+That interval includes transit and unmeasured work.
+
+On #71 the app also reports Worker timings inside the ICE request.
+Median authentication took 0 ms at the displayed precision, the D1 lookup
+took 194 ms and the room call took 47 ms. Subtracting those three readings
+per join left a median of 575 ms. Measure client token acquisition next,
+then repeat across networks before changing the gathering limit.
+
+These readings cover connection setup. Speech delay, echo, guest playback,
+iOS and recovery after switching networks still require separate tests.
+
 ## Repeat the voice test with detailed timings
 
 Use the [#63 Android build](https://github.com/ajitpratap0/watch-party/actions/runs/50504127752)
