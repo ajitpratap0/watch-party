@@ -69,6 +69,7 @@ class PlayerSync {
   bool _pendingCorrect = false;
   bool _disposed = false;
   PlaybackState? _ending;
+  ({PlaybackState state, double position})? _resume;
 
   /// A correction was skipped (no clock yet, e.g. right after a reconnect);
   /// the next tick runs it, for the host too, before anything else.
@@ -86,6 +87,33 @@ class PlayerSync {
 
   bool get _localPlaying => player.value.playerState == PlayerState.playing;
   bool get _localBuffering => player.value.playerState == PlayerState.buffering;
+
+  // Empty rooms keep their clock running. The iframe only exposes duration
+  // after loading, and a start past the end can report position zero instead
+  // of an ended event. Check the original resume target, never a later tick
+  // of uninterrupted playback (where a live video's duration may grow).
+  bool _handleExpiredResume(PlaybackState state) {
+    final resume = _resume;
+    if (resume == null ||
+        !identical(resume.state, state) ||
+        !state.playing ||
+        _localMediaId != state.mediaId) {
+      return false;
+    }
+    final metadata = player.value.metaData;
+    final end = metadata.duration.inMilliseconds / 1000;
+    if (metadata.videoId != state.mediaId ||
+        end <= 0 ||
+        resume.position <= end) {
+      return false;
+    }
+    if (session.isHost && !_suppressed) {
+      // Avoid sending a pause on every tick while waiting for its echo.
+      _suppress();
+      session.pause(end);
+    }
+    return true;
+  }
 
   // A welcome replaces the playback state, even on a same-role reconnect.
   // Discard a read that crossed a reset, a playback change or a disconnect.
@@ -188,6 +216,14 @@ class PlayerSync {
       await _correct();
       return;
     }
+    if (_handleExpiredResume(session.state)) return;
+    // A periodic seek during a host load would renew suppression forever
+    // when the iframe has not yet reached the requested position.
+    if (session.isHost &&
+        _suppressed &&
+        _localMediaId == session.state.mediaId) {
+      return;
+    }
     // The end event can arrive inside the suppression window after a seek.
     // Avoid trying to restart the finished player while that window expires.
     if (session.isHost &&
@@ -257,7 +293,11 @@ class PlayerSync {
         _needsCorrect = true;
         return;
       }
+      if (_needsCorrect || s.mediaId != _localMediaId) {
+        _resume = (state: s, position: _roomPosition);
+      }
       _needsCorrect = false;
+      if (_handleExpiredResume(s)) return;
       final reading = sample ? _sampleContext : null;
       // Read the player first, then the room, so both describe one moment.
       final local = await player.currentTime;
