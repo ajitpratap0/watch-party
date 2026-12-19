@@ -103,15 +103,49 @@ export class Sfu {
     const stun = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.cloudflare.com:53"] }];
     if (!this.cfg.turnKeyId || !this.cfg.turnToken) return stun;
     const base = this.cfg.base ?? DEFAULT_SFU_BASE;
-    const res = await this.fetcher(`${base}/turn/keys/${this.cfg.turnKeyId}/credentials/generate-ice-servers`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${this.cfg.turnToken}`, "content-type": "application/json" },
-      body: JSON.stringify({ ttl: 6 * 3600 }),
-    });
-    if (!res.ok) return stun;
-    const json = (await res.json()) as { iceServers?: unknown[] | unknown };
-    const turn = Array.isArray(json.iceServers) ? json.iceServers : json.iceServers ? [json.iceServers] : [];
-    return [...stun, ...turn];
+    try {
+      const res = await this.fetcher(`${base}/turn/keys/${this.cfg.turnKeyId}/credentials/generate-ice-servers`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${this.cfg.turnToken}`, "content-type": "application/json" },
+        body: JSON.stringify({ ttl: 6 * 3600 }),
+      });
+      if (!res.ok) {
+        await res.body?.cancel();
+        return stun;
+      }
+      const json: unknown = await res.json();
+      if (!json || typeof json !== "object" || Array.isArray(json) || !("iceServers" in json)) return stun;
+      const servers = Array.isArray(json.iceServers) ? json.iceServers : [json.iceServers];
+      const valid: Record<string, unknown>[] = [];
+      for (const server of servers) {
+        if (!server || typeof server !== "object" || Array.isArray(server)) return stun;
+        const { urls, username, credential } = server as Record<string, unknown>;
+        const addresses = Array.isArray(urls) ? urls : [urls];
+        if (addresses.length === 0 ||
+            (username !== undefined && typeof username !== "string") ||
+            (credential !== undefined && typeof credential !== "string")) return stun;
+        for (const address of addresses) {
+          if (typeof address !== "string") return stun;
+          const match = /^(stuns?|turns?):([^/?#\\@%\s]+)(?:\?transport=(udp|tcp))?$/i.exec(address);
+          if (!match) return stun;
+          if (!/^(?:\[[0-9a-f:.]+\]|[^:[\]]+)(?::[0-9]+)?$/i.test(match[2])) return stun;
+          // Parse only the authority so malformed ports and user info cannot
+          // turn a provider response into invalid native ICE configuration.
+          const parsed = new URL(`https://${match[2]}`);
+          if (!parsed.hostname || parsed.username || parsed.password || parsed.pathname !== "/") return stun;
+          if (/^turn/i.test(address) &&
+              (typeof username !== "string" || !username || typeof credential !== "string" || !credential)) return stun;
+        }
+        // Native Android accepts a legacy `url` alias before `urls`.
+        // Return only the fields validated here so provider metadata cannot
+        // override the selected addresses or reach the client.
+        valid.push({ urls, ...(username === undefined ? {} : { username }), ...(credential === undefined ? {} : { credential }) });
+      }
+      return [...stun, ...valid];
+    } catch {
+      // A relay service failure should not disable a direct STUN connection.
+      return stun;
+    }
   }
 }
 
