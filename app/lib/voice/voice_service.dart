@@ -193,8 +193,19 @@ class CloudflareVoice implements VoiceService {
         await _teardown();
         return;
       }
-      final offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
+      final offer = await _microphoneOffer(pc);
+      if (!_active(intent)) {
+        await _teardown();
+        return;
+      }
+      // Native addTransceiver returns a snapshot. Its MID can still be
+      // empty even after setLocalDescription assigned one to the sender.
+      var mid = tx.mid;
+      if (mid.isEmpty) {
+        final senders = await pc.getTransceivers();
+        mid = senders.singleWhere((t) => t.sender.track?.id == track.id).mid;
+      }
+      if (mid.isEmpty) throw StateError('Microphone has no assigned media ID');
       if (!_active(intent)) {
         await _teardown();
         return;
@@ -203,7 +214,7 @@ class CloudflareVoice implements VoiceService {
         'sessionId': _sessionId,
         'sessionDescription': {'type': 'offer', 'sdp': offer.sdp},
         'tracks': [
-          {'location': 'local', 'mid': tx.mid, 'trackName': trackName},
+          {'location': 'local', 'mid': mid, 'trackName': trackName},
         ],
       });
       final answer = res['sessionDescription'] as Map<String, dynamic>;
@@ -230,6 +241,35 @@ class CloudflareVoice implements VoiceService {
       rethrow;
     }
   });
+
+  Future<RTCSessionDescription> _microphoneOffer(RTCPeerConnection pc) async {
+    final gathered = Completer<void>();
+    pc.onIceGatheringState = (state) {
+      if (state == RTCIceGatheringState.RTCIceGatheringStateComplete &&
+          !gathered.isCompleted) {
+        gathered.complete();
+      }
+    };
+    try {
+      await pc.setLocalDescription(await pc.createOffer());
+      // Send the current SDP including gathered candidates. A blocked
+      // STUN address must not hold up the join indefinitely.
+      if (pc.iceGatheringState !=
+          RTCIceGatheringState.RTCIceGatheringStateComplete) {
+        await gathered.future.timeout(
+          const Duration(milliseconds: 500),
+          onTimeout: () {},
+        );
+      }
+      final local = await pc.getLocalDescription();
+      if (local == null || local.type != 'offer' || (local.sdp ?? '').isEmpty) {
+        throw StateError('Missing local microphone offer');
+      }
+      return local;
+    } finally {
+      pc.onIceGatheringState = null;
+    }
+  }
 
   @override
   Future<void> leave() {

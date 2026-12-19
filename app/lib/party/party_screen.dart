@@ -344,6 +344,8 @@ class RoomView extends StatelessWidget {
       listenable: session,
       builder: (context, _) {
         if (session.roomFull) return RoomFullView(title: title);
+        // Scaffold removes the consumed keyboard inset from its body.
+        final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
         return Scaffold(
           backgroundColor: Colors.transparent,
           body: AmbientBackdrop(
@@ -352,7 +354,6 @@ class RoomView extends StatelessWidget {
                 final chatOn = session.me != null && session.chatOn;
                 // Keep room for chat: the player takes at most 30% of the
                 // height, and the controls step aside while typing.
-                final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
                 final playerHeight = math.min(
                   (box.maxWidth - 2 * SyncRoom.pageMargin) * 9 / 16,
                   box.maxHeight * 0.3,
@@ -374,7 +375,8 @@ class RoomView extends StatelessWidget {
                 final submit = pending == null
                     ? () => _submitVideo(context)
                     : () => _shareTitle(context, pending);
-                return Column(
+                final controls = Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     _RoomHeader(
                       title: title,
@@ -387,24 +389,20 @@ class RoomView extends StatelessWidget {
                     if (!session.ready)
                       const LinearProgressIndicator(minHeight: 2),
                     const SizedBox(height: SyncRoom.gutterLg),
-                    // The companion panel steps aside while typing.
-                    if (waiting && !session.isHost)
-                      Padding(
-                        padding: const EdgeInsets.all(SyncRoom.pageMargin),
-                        child: Text('Waiting for a title on ${roomApp.name}'),
-                      )
-                    else if (!waiting && !(companion && typing))
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: SyncRoom.pageMargin,
-                        ),
-                        child: companion
-                            ? CompanionPanel(session: session)
-                            : SizedBox(
-                                height: playerHeight,
-                                child: _Stage(session: session, player: player),
-                              ),
-                      ),
+                    // Preserve the native player when siblings change on welcome
+                    // or when a room switches temporarily to a companion title.
+                    _RoomMedia(
+                      key: const ValueKey('room-media'),
+                      session: session,
+                      player: player,
+                      showPlayer: !waiting && !companion,
+                      companion: companion,
+                      typing: typing,
+                      waitingText: waiting && !session.isHost
+                          ? 'Waiting for a title on ${roomApp.name}'
+                          : null,
+                      playerHeight: playerHeight,
+                    ),
                     if (!typing && !companion && !waiting)
                       _SyncCard(health: health, onResync: onResync),
                     if (!typing)
@@ -443,10 +441,41 @@ class RoomView extends StatelessWidget {
                           ),
                         ),
                       ),
+                  ],
+                );
+                // Keep the composer pinned. In short windows, scroll the
+                // controls rather than pushing chat behind the keyboard.
+                return Column(
+                  children: [
                     Expanded(
-                      child: chatOn
-                          ? _ChatList(session: session, events: events)
-                          : const SizedBox.shrink(),
+                      child: LayoutBuilder(
+                        builder: (context, available) {
+                          final height = available.maxHeight;
+                          final chatSpace = chatOn
+                              ? math.min(96.0, height * 0.35)
+                              : 0.0;
+                          return Column(
+                            children: [
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: height - chatSpace,
+                                ),
+                                child: SingleChildScrollView(
+                                  primary: false,
+                                  child: controls,
+                                ),
+                              ),
+                              if (chatOn)
+                                Expanded(
+                                  child: _ChatList(
+                                    session: session,
+                                    events: events,
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
                     ),
                     if (chatOn)
                       _ChatDock(
@@ -592,6 +621,77 @@ class _SyncStatus extends StatelessWidget {
       style: SyncRoom.monoSmall(color),
     );
   }
+}
+
+/// Lazily mounts YouTube once and keeps its native view for this room.
+/// Companion-only viewers never create a WebView. PlayerSync pauses an existing
+/// video when companion media is selected; hiding it must not reload its HTML.
+class _RoomMedia extends StatefulWidget {
+  const _RoomMedia({
+    super.key,
+    required this.session,
+    required this.player,
+    required this.showPlayer,
+    required this.companion,
+    required this.typing,
+    required this.waitingText,
+    required this.playerHeight,
+  });
+
+  final PartySession session;
+  final Widget player;
+  final bool showPlayer;
+  final bool companion;
+  final bool typing;
+  final String? waitingText;
+  final double playerHeight;
+
+  @override
+  State<_RoomMedia> createState() => _RoomMediaState();
+}
+
+class _RoomMediaState extends State<_RoomMedia> {
+  late bool _hasPlayer;
+
+  @override
+  void initState() {
+    super.initState();
+    _hasPlayer = widget.showPlayer;
+  }
+
+  @override
+  void didUpdateWidget(_RoomMedia oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _hasPlayer = _hasPlayer || widget.showPlayer;
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: SyncRoom.pageMargin),
+    child: Stack(
+      children: [
+        if (_hasPlayer)
+          Offstage(
+            key: const ValueKey('youtube-stage'),
+            offstage: !widget.showPlayer,
+            child: TickerMode(
+              enabled: widget.showPlayer,
+              child: SizedBox(
+                height: widget.playerHeight,
+                child: _Stage(session: widget.session, player: widget.player),
+              ),
+            ),
+          ),
+        if (widget.companion)
+          Offstage(
+            key: const ValueKey('companion-stage'),
+            offstage: widget.typing,
+            child: CompanionPanel(session: widget.session),
+          ),
+        if (widget.waitingText case final String text) Text(text),
+      ],
+    ),
+  );
 }
 
 /// The rounded player with the crew's bubbles in the corner. Cameras are

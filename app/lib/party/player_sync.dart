@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../apps/companion.dart';
@@ -113,12 +114,16 @@ class PlayerSync {
   }
 
   Future<void> _onTick() async {
+    // Stopping the retained YouTube player needs no clock estimate.
+    if (_companion) {
+      if (!_busy && _localMediaId != null) await _correct();
+      return;
+    }
     // Until the clock is synced, the room position is a guess: comparing
     // against it would make guests jump and the host report a false seek.
     if (_disposed || session.state.mediaId == null || !session.clockReady) {
       return;
     }
-    if (_companion) return;
     if (_needsCorrect) {
       // Catch up with the room first. A host who just rejoined must not
       // report a stale or empty player as a seek for everyone.
@@ -169,9 +174,9 @@ class PlayerSync {
       if (_companion) {
         // Switched from a YouTube video to a companion title: stop the video.
         if (_localMediaId != null) {
-          _localMediaId = null;
           _suppress();
           await player.pauseVideo();
+          _localMediaId = null;
         }
         return;
       }
@@ -208,7 +213,6 @@ class PlayerSync {
           return;
         case LoadMedia(:final mediaId, :final position, :final playing):
           _suppress(const Duration(seconds: 3));
-          _localMediaId = mediaId;
           if (playing) {
             await player.loadVideoById(
               videoId: mediaId,
@@ -217,6 +221,7 @@ class PlayerSync {
           } else {
             await player.cueVideoById(videoId: mediaId, startSeconds: position);
           }
+          _localMediaId = mediaId;
         case SetPlaying(:final playing, :final position):
           _suppress();
           if (position != null) {
@@ -228,6 +233,12 @@ class PlayerSync {
           _suppress();
           await player.seekTo(seconds: position, allowSeekAhead: true);
       }
+    } on PlatformException {
+      // A WebView can briefly reject calls while initializing. Keep the
+      // existing tick able to load the media after the player becomes ready.
+      _needsCorrect = true;
+    } on TimeoutException {
+      _needsCorrect = true;
     } finally {
       _busy = false;
       if (!_disposed && (_pendingCorrect || !identical(s, session.state))) {

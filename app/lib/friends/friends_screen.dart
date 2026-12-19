@@ -562,6 +562,7 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
   }
 
   Future<void> _go() async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -592,42 +593,44 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
         SyncRoom.gutterXl,
         SyncRoom.gutterXl + MediaQuery.viewInsetsOf(context).bottom,
       ),
-      child: SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Add a friend', style: theme.textTheme.titleLarge),
-            const SizedBox(height: SyncRoom.gutterSm),
-            Text(
-              mine == null
-                  ? 'Enter the friend code they shared with you.'
-                  : 'Enter the friend code they shared with you. '
-                        'Yours is $mine.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: s.onSurfaceVariant,
+      child: SingleChildScrollView(
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Add a friend', style: theme.textTheme.titleLarge),
+              const SizedBox(height: SyncRoom.gutterSm),
+              Text(
+                mine == null
+                    ? 'Enter the friend code they shared with you.'
+                    : 'Enter the friend code they shared with you. '
+                          'Yours is $mine.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: s.onSurfaceVariant,
+                ),
               ),
-            ),
-            const SizedBox(height: SyncRoom.gutterLg),
-            GlassField(
-              controller: _code,
-              hint: 'Friend code',
-              icon: Icons.person_add_alt,
-              textCapitalization: TextCapitalization.characters,
-              textInputAction: TextInputAction.go,
-              onSubmitted: (_) => _go(),
-              style: SyncRoom.monoSmall(s.onSurface)
-                  .copyWith(fontSize: 16, letterSpacing: 2),
-            ),
-            if (_error != null) HelperText(_error!, color: s.error),
-            const SizedBox(height: SyncRoom.gutterLg),
-            PrimaryPill(
-              label: 'Send request',
-              icon: Icons.send,
-              busy: _busy,
-              onPressed: _go,
-            ),
-          ],
+              const SizedBox(height: SyncRoom.gutterLg),
+              GlassField(
+                controller: _code,
+                hint: 'Friend code',
+                icon: Icons.person_add_alt,
+                textCapitalization: TextCapitalization.characters,
+                textInputAction: TextInputAction.go,
+                onSubmitted: (_) => _go(),
+                style: SyncRoom.monoSmall(s.onSurface)
+                    .copyWith(fontSize: 16, letterSpacing: 2),
+              ),
+              if (_error != null) HelperText(_error!, color: s.error),
+              const SizedBox(height: SyncRoom.gutterLg),
+              PrimaryPill(
+                label: 'Send request',
+                icon: Icons.send,
+                busy: _busy,
+                onPressed: _go,
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -17,6 +17,8 @@ void main() {
   var peers = 0;
   Completer<void>? remoteDescription;
   var failIce = false;
+  var assignedMid = '7';
+  final publishes = <Map<String, dynamic>>[];
   var denyMicrophone = false;
   Completer<void>? releaseMicrophone;
   Completer<void>? requestingMicrophone;
@@ -52,6 +54,8 @@ void main() {
     peers = 0;
     remoteDescription = null;
     failIce = false;
+    assignedMid = '7';
+    publishes.clear();
     denyMicrophone = false;
     releaseMicrophone = null;
     requestingMicrophone = null;
@@ -81,14 +85,30 @@ void main() {
             ],
             'videoTracks': <Object>[],
           };
+        case 'setLocalDescription':
+          await messenger.handlePlatformMessage(
+            'FlutterWebRTC/peerConnectionEventtiming-$peers',
+            const StandardMethodCodec().encodeSuccessEnvelope({
+              'event': 'iceGatheringState',
+              'state': 'complete',
+            }),
+            (_) {},
+          );
+          return null;
+        case 'getLocalDescription':
+          return {'type': 'offer', 'sdp': 'gathered-offer'};
+        case 'getTransceivers':
         case 'addTransceiver':
-          return {
-            'transceiverId': 'tx',
+          Map<String, Object> transceiver(String sender, String mid) => {
+            'transceiverId': 'tx-$sender',
             'direction': 'sendonly',
-            'mid': '0',
+            'mid': mid,
             'sender': {
-              'senderId': 'sender',
-              'track': track,
+              'senderId': sender,
+              'track': {
+                ...track,
+                'id': sender == 'sender' ? 'mic-$peers' : 'other',
+              },
               'rtpParameters': parameters,
               'ownsTrack': false,
             },
@@ -97,6 +117,15 @@ void main() {
               'track': track,
               'rtpParameters': parameters,
             },
+          };
+          // Android returns a snapshot with an unassigned MID until the
+          // local description is set. The sender is stable across reads.
+          if (call.method == 'addTransceiver') return transceiver('sender', '');
+          return {
+            'transceivers': [
+              transceiver('other', '1'),
+              transceiver('sender', assignedMid),
+            ],
           };
         case 'createOffer':
           return {'type': 'offer', 'sdp': 'test-offer'};
@@ -126,6 +155,12 @@ void main() {
           }
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           final tracks = body['tracks'] as List?;
+          if (tracks != null && tracks.first['location'] == 'local') {
+            publishes.add(body);
+            if (tracks.first['mid'] == '') {
+              return http.Response('{"error":"bad_tracks"}', 400);
+            }
+          }
           if (tracks != null &&
               tracks.isNotEmpty &&
               tracks.first['location'] == 'remote') {
@@ -165,6 +200,42 @@ void main() {
       );
     }
   });
+
+  test('publishes the assigned microphone MID and local description', () async {
+    await voice.join();
+    final body = publishes.single;
+    expect((body['tracks'] as List).single, {
+      'location': 'local',
+      'mid': '7',
+      'trackName': 'mic',
+    });
+    expect(body['sessionDescription'], {
+      'type': 'offer',
+      'sdp': 'gathered-offer',
+    });
+    final calls = nativeCalls.map((c) => c.method).toList();
+    expect(
+      calls.indexOf('getTransceivers'),
+      greaterThan(calls.indexOf('setLocalDescription')),
+    );
+    expect(voice.status.value, VoiceStatus.live);
+  });
+
+  test(
+    'an unassigned microphone never sends a malformed publish and can retry',
+    () async {
+      assignedMid = '';
+      await expectLater(voice.join(), throwsStateError);
+      expect(publishes, isEmpty);
+      expect(announcements, isEmpty);
+      expect(voice.status.value, VoiceStatus.failed);
+      expect(nativeCalls.any((c) => c.method == 'peerConnectionClose'), isTrue);
+      assignedMid = '0';
+      await voice.join();
+      expect((publishes.single['tracks'] as List).single['mid'], '0');
+      expect(voice.status.value, VoiceStatus.live);
+    },
+  );
 
   test(
     'signalling completion alone has no connected join measurement',
