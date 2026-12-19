@@ -99,6 +99,19 @@ stage includes session creation. **Transport** is the remaining wait for
 WebRTC connectivity. These times add up to the connection time. Compare
 totals on the same phone and network with permission already granted.
 
+If the report shows more detail, use it to locate the delay within a stage.
+
+- **Audio routing** and the **ICE request** run in parallel during setup.
+  Compare the two durations to see which finished last. Adding both to
+  the total would count overlapping work twice.
+- **Worker quota**, **session**, **ownership** and **tracks** measure the
+  steps inside a combined publication request. They cover reserving an
+  attempt, allocating a session, checking and recording ownership, and
+  publishing the track. The phone also waits for the network and applies
+  the answer. Keep the phone's **Publish** value in the total.
+- An older phone build or Worker can omit the detail. Treat missing fields
+  as unmeasured. Keep the first join separate when comparing later attempts.
+
 During a network switch, watch the Voice line for **transport reconnecting**.
 **Last recovery** measures from the first disconnect or failure detected
 by WebRTC until the original or replacement transport connects with
@@ -227,6 +240,33 @@ For the next run, compare setup and publication on the same network and
 record the first join separately from later attempts. The medians for
 these stages were 941 ms and 1,321 ms respectively. Compute connection
 time from each complete attempt before taking the median.
+
+## Matched voice runs
+
+On 19 December 2026, the same Android 13 phone and #46 debug build made
+five joins immediately before and five after the [#54 rollout](https://github.com/ajitpratap0/watch-party/commit/bc52f14beb99b719a4431136d4b75f5b02a9fa07).
+The host stayed in the same room on Wi-Fi, paused playback and left voice
+between attempts. Microphone permission was already granted. Times are in ms.
+
+| Worker | First join | Second | Third | Fourth | Fifth | Median |
+|---|---:|---:|---:|---:|---:|---:|
+| Before (#50) | 3351 | 3876 | 3889 | 3699 | 3406 | 3699 |
+| After (#54) | 4083 | 3266 | 2929 | 3183 | 2784 | 3183 |
+
+All ten connections exceeded two seconds. The median fell by 516 ms,
+but the first join after deployment took 732 ms longer than the first join
+beforehand. With five observations per version and variable setup times,
+these results do not establish that the release reduced latency.
+
+Median setup time fell from 942 to 477 ms. Median publication time fell
+from 1,319 to 1,225 ms. The test build only measured the five original
+stages. Repeat with the detailed report to determine which setup and
+publication steps account for the waits.
+
+In a separate muted join during playback, the connection took 4.066 s.
+The video advanced from 3:05 to 3:11 and the app showed zero unmuted
+microphones. This short host run cannot establish guest drift or verify
+what another listener heard.
 
 ## Report back
 
