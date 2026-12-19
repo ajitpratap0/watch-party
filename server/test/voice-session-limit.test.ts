@@ -3,7 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
 import type { PartyRoom } from "../src/party";
-import { reserveVoiceSession } from "../src/voice-session-limit";
+import { reserveVoiceSession, voiceRetryAfterSeconds } from "../src/voice-session-limit";
 import { api, emulatorToken, join } from "./helpers";
 
 const HOUR = 3_600_000;
@@ -27,6 +27,33 @@ async function reserveMany(userId: string, count: number, now = Date.now()) {
 }
 
 describe("D1 voice session reservations", () => {
+  it("reports the next slot with ceiling seconds and keeps account windows independent", async () => {
+    await addUser("alice");
+    await addUser("bob");
+    await reserveMany("alice", 30, 10_000);
+    await reserveMany("bob", 30, 20_000);
+    expect(await voiceRetryAfterSeconds(env.DB, "alice", 10_001)).toBe(3600);
+    expect(await voiceRetryAfterSeconds(env.DB, "alice", 11_000)).toBe(3599);
+    expect(await voiceRetryAfterSeconds(env.DB, "alice", 10_000 + HOUR - 1)).toBe(1);
+    expect(await voiceRetryAfterSeconds(env.DB, "alice", 10_000 + HOUR)).toBeUndefined();
+    expect(await voiceRetryAfterSeconds(env.DB, "bob", 20_000)).toBe(3600);
+    expect(await voiceRetryAfterSeconds(env.DB, "missing", 20_000)).toBeUndefined();
+  });
+
+  it("omits a wait when capacity reopened or timestamps are invalid", async () => {
+    await addUser("alice");
+    await reserveMany("alice", 29, 10_000);
+    expect(await voiceRetryAfterSeconds(env.DB, "alice", 10_001)).toBeUndefined();
+    await reserveVoiceSession(env.DB, "alice", 20_000);
+    expect(await voiceRetryAfterSeconds(env.DB, "alice", 10_001)).toBeUndefined();
+    expect(await voiceRetryAfterSeconds(env.DB, "alice", Number.NaN)).toBeUndefined();
+  });
+
+  it("omits a wait when the denied-path lookup fails", async () => {
+    const db = { prepare() { throw new Error("private database diagnostic"); } } as unknown as D1Database;
+    expect(await voiceRetryAfterSeconds(db, "alice", 10_000)).toBeUndefined();
+  });
+
   it("atomically permits exactly 30 concurrent attempts even at the same millisecond", async () => {
     await addUser("alice");
     const results = await reserveMany("alice", 80, 10_000);
@@ -102,6 +129,33 @@ async function installSfu(code: string, failSessions = false) {
 }
 
 describe("voice session quota through Workers REST", () => {
+  it("reports bounded wait metadata for both denied allocation paths without contacting the media service", async () => {
+    const token = emulatorToken("alice");
+    const code = await createParty(token);
+    const socket = await enterParty(code, token);
+    const calls = await installSfu(code);
+    try {
+      await reserveMany("alice", 30);
+      for (const op of ["session", "publish"]) {
+        const response = await voice(code, op, token, op === "session" ? {} : {
+          sessionDescription: { type: "offer", sdp: "v=0" },
+          tracks: [{ location: "local", mid: "0", trackName: "mic" }],
+        });
+        expect(response.status).toBe(429);
+        const body = await response.json<{ error: string; retryAfterSeconds: number }>();
+        expect(Object.keys(body).sort()).toEqual(["error", "retryAfterSeconds"]);
+        expect(body.error).toBe("rate_limited");
+        expect(Number.isInteger(body.retryAfterSeconds)).toBe(true);
+        expect(body.retryAfterSeconds).toBeGreaterThanOrEqual(1);
+        expect(body.retryAfterSeconds).toBeLessThanOrEqual(3600);
+      }
+      expect(calls).toHaveLength(0);
+      expect(await reservations("alice")).toBe(30);
+    } finally {
+      socket.ws.close();
+    }
+  });
+
   it("shares one atomic quota across concurrent requests in different rooms", async () => {
     const alice = emulatorToken("alice");
     const bob = emulatorToken("bob");
@@ -116,7 +170,7 @@ describe("voice session quota through Workers REST", () => {
       expect(replies.filter((reply) => reply.status === 201)).toHaveLength(30);
       const denied = replies.filter((reply) => reply.status === 429);
       expect(denied).toHaveLength(20);
-      for (const reply of denied) expect(await reply.json()).toEqual({ error: "rate_limited" });
+      for (const reply of denied) expect(await reply.json()).toMatchObject({ error: "rate_limited", retryAfterSeconds: expect.any(Number) });
       expect(firstCalls.length + secondCalls.length).toBe(30);
       expect(await reservations("alice")).toBe(30);
       expect((await voice(second, "session", bob)).status).toBe(201);
@@ -205,7 +259,7 @@ describe("voice session quota through Workers REST", () => {
       expect((await voice(code, "session", alice)).status).toBe(502);
       const denied = await voice(code, "session", alice);
       expect(denied.status).toBe(429);
-      expect(await denied.json()).toEqual({ error: "rate_limited" });
+      expect(await denied.json()).toMatchObject({ error: "rate_limited", retryAfterSeconds: expect.any(Number) });
       expect(await reservations("alice")).toBe(30);
       expect(calls).toHaveLength(1);
     } finally {
