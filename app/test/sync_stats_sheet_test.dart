@@ -204,6 +204,9 @@ void main() {
         iceTokenMs: 12,
         publishTokenMs: combined ? 13 : null,
         workerIce: const VoiceIceTimings(authMs: 2, lookupMs: 3, roomMs: 90),
+        workerPublishRoute: combined
+            ? const VoiceIceTimings(authMs: 1, lookupMs: 9, roomMs: 120)
+            : null,
         workerPublish: combined
             ? const VoicePublishTimings(
                 quotaMs: 2,
@@ -243,6 +246,13 @@ void main() {
           'ICE request includes Worker auth 2 ms · lookup 3 ms · room 90 ms';
       expect(find.textContaining(iceDetail), findsOneWidget);
       expect(copies.single, contains(iceDetail));
+      const routeDetail =
+          'publish request includes Worker auth 1 ms · lookup 9 ms · room 120 ms (room includes Worker publication phases)';
+      expect(
+        find.textContaining(routeDetail),
+        combined ? findsOneWidget : findsNothing,
+      );
+      expect(copies.single.contains(routeDetail), combined);
       final workerDetail =
           'publish includes Worker quota 2 ms · session 40 ms · ownership 3 ms · tracks 50 ms';
       expect(

@@ -30,7 +30,7 @@ async function setup(options: { delays?: boolean; fail?: boolean; spoof?: boolea
       return Response.json({
         sessionDescription: { type: "answer", sdp: "v=0 answer" },
         tracks: [{ location: "local", mid: "0", trackName: "mic" }],
-        ...(options.spoof ? { publishTimingMs: { quota: -1, session: -1, ownership: -1, tracks: -1, secret: "untrusted" } } : {}),
+        ...(options.spoof ? { publishRouteTimingMs: { secret: "upstream" }, publishTimingMs: { quota: -1, session: -1, ownership: -1, tracks: -1, secret: "untrusted" } } : {}),
       });
     };
   });
@@ -42,7 +42,7 @@ it("reports elapsed publish phases and includes upstream waits", async () => {
   try {
     const response = await call(code, "publish", publication);
     expect(response.status).toBe(200);
-    const body = await response.json<{ publishTimingMs: Record<string, number> }>();
+    const body = await response.json<{ publishTimingMs: Record<string, number>; publishRouteTimingMs: Record<string, number> }>();
     expect(body).toMatchObject({ sessionId: "timed-session", sessionDescription: { type: "answer", sdp: "v=0 answer" } });
     expect(Object.keys(body.publishTimingMs).sort()).toEqual(["ownership", "quota", "session", "tracks"]);
     for (const elapsed of Object.values(body.publishTimingMs)) {
@@ -51,6 +51,12 @@ it("reports elapsed publish phases and includes upstream waits", async () => {
     }
     expect(body.publishTimingMs.session).toBeGreaterThanOrEqual(20);
     expect(body.publishTimingMs.tracks).toBeGreaterThanOrEqual(40);
+    expect(Object.keys(body.publishRouteTimingMs).sort()).toEqual(['authMs', 'lookupMs', 'roomMs']);
+    for (const elapsed of Object.values(body.publishRouteTimingMs)) {
+      expect(Number.isSafeInteger(elapsed)).toBe(true);
+      expect(elapsed).toBeGreaterThanOrEqual(0);
+    }
+    expect(body.publishRouteTimingMs.roomMs).toBeGreaterThanOrEqual(60);
     expect(calls).toHaveLength(2);
   } finally { socket.ws.close(); }
 });
@@ -60,10 +66,11 @@ it("reserves timings for Worker measurements instead of upstream data", async ()
   try {
     const response = await call(code, "publish", { ...publication, publishTimingMs: { secret: "client-controlled" } });
     expect(response.status).toBe(200);
-    const body = await response.json<{ publishTimingMs: Record<string, number> }>();
+    const body = await response.json<{ publishTimingMs: Record<string, number>; publishRouteTimingMs: Record<string, number> }>();
     expect(Object.keys(body.publishTimingMs).sort()).toEqual(["ownership", "quota", "session", "tracks"]);
     expect(Object.values(body.publishTimingMs).every(value => Number.isInteger(value) && value >= 0)).toBe(true);
-    expect(JSON.stringify(body.publishTimingMs)).not.toContain("secret");
+    expect(JSON.stringify(body)).not.toContain("secret");
+    expect(Object.keys(body.publishRouteTimingMs).sort()).toEqual(["authMs", "lookupMs", "roomMs"]);
   } finally { socket.ws.close(); }
 });
 
@@ -89,5 +96,23 @@ it("keeps upstream failures sanitized without timing fields", async () => {
     const response = await call(code, "publish", publication);
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ error: "sfu_error" });
+  } finally { socket.ws.close(); }
+});
+
+
+it("keeps publication route timings off authorization failures", async () => {
+  const { code, socket } = await setup();
+  try {
+    for (const [id, credentials, status, error] of [
+      [code, "", 401, "unauthenticated"],
+      [code, emulatorToken("publish-timing-outsider"), 403, "not_in_party"],
+      ["NO-ROOM", token, 404, "not_found"],
+    ] as const) {
+      const response = await api(`/api/parties/${id}/voice/publish`, credentials, {
+        method: "POST", body: JSON.stringify(publication),
+      });
+      expect(response.status).toBe(status);
+      expect(await response.json()).toEqual({ error });
+    }
   } finally { socket.ws.close(); }
 });

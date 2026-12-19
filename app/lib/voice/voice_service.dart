@@ -10,7 +10,7 @@ import 'voice_plan.dart';
 
 enum VoiceStatus { off, joining, live, failed }
 
-/// Worker durations inside the ICE request, measured on a separate clock.
+/// Worker route durations measured on a separate clock.
 class VoiceIceTimings {
   const VoiceIceTimings({
     required this.authMs,
@@ -78,6 +78,7 @@ class VoiceJoinTimings {
     this.publishTokenMs,
     this.workerPublish,
     this.workerIce,
+    this.workerPublishRoute,
     this.iceGatheringWaitMs,
     this.iceGatheringTimedOut,
     this.answerApplicationMs,
@@ -98,6 +99,9 @@ class VoiceJoinTimings {
   final int? publishTokenMs;
   final VoicePublishTimings? workerPublish;
   final VoiceIceTimings? workerIce;
+
+  /// Route room duration includes the phases in [workerPublish].
+  final VoiceIceTimings? workerPublishRoute;
 
   /// Initial candidate wait inside offer, excluding local description work.
   final int? iceGatheringWaitMs;
@@ -288,6 +292,7 @@ class CloudflareVoice implements VoiceService {
       var publishDone = setupDone;
       final publishTogether = ice['supportsPublish'] == true;
       VoicePublishTimings? workerPublish;
+      VoiceIceTimings? workerPublishRoute;
       int? gatheringWaitMs;
       bool? gatheringTimedOut;
       int? answerApplicationMs;
@@ -325,6 +330,7 @@ class CloudflareVoice implements VoiceService {
             publishTokenMs: publishTokenMs,
             workerPublish: workerPublish,
             workerIce: workerIce,
+            workerPublishRoute: workerPublishRoute,
             iceGatheringWaitMs: gatheringWaitMs,
             iceGatheringTimedOut: gatheringTimedOut,
             answerApplicationMs: answerApplicationMs,
@@ -448,6 +454,9 @@ class CloudflareVoice implements VoiceService {
       _checkSignalling(res);
       if (publishTogether) {
         workerPublish = VoicePublishTimings.fromJson(res['publishTimingMs']);
+        workerPublishRoute = VoiceIceTimings.fromJson(
+          res['publishRouteTimingMs'],
+        );
         final session = res['sessionId'];
         if (session is! String ||
             !RegExp(r'^[A-Za-z0-9_-]{1,256}$').hasMatch(session)) {

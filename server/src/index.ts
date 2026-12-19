@@ -98,11 +98,11 @@ app.post("/api/parties/:id/voice/:op", async (c) => {
   const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
   const res = await room.voice(user.uid, op as VoiceOp, body);
   const roomFinished = performance.now();
-  if (op === "ice" && res.status === 200) {
-    const ice: Record<string, unknown> = JSON.parse(res.json);
+  if ((op === "ice" || op === "publish") && res.status === 200) {
+    const response: Record<string, unknown> = JSON.parse(res.json);
     return c.json({
-      ...ice,
-      iceTimingMs: {
+      ...response,
+      [op === "ice" ? "iceTimingMs" : "publishRouteTimingMs"]: {
         authMs: Math.max(0, Math.round(authenticated - started)),
         lookupMs: Math.max(0, Math.round(lookedUp - lookupStarted)),
         roomMs: Math.max(0, Math.round(roomFinished - roomStarted)),
