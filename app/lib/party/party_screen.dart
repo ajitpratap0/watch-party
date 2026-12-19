@@ -1567,6 +1567,8 @@ class _StatsSheetState extends State<SyncStatsSheet> {
       if (stages != null && stages.totalMs == joinMs) ...[
         if (stages.audioRoutingMs != null && stages.iceRequestMs != null)
           'setup includes audio routing ${stages.audioRoutingMs} ms and ICE request ${stages.iceRequestMs} ms (parallel)',
+        if (stages.workerIce case final worker?)
+          'ICE request includes Worker auth ${worker.authMs} ms · lookup ${worker.lookupMs} ms · room ${worker.roomMs} ms',
         if (stages.iceGatheringWaitMs != null &&
             stages.iceGatheringTimedOut != null)
           'offer includes ICE gathering wait ${stages.iceGatheringWaitMs} ms (${stages.iceGatheringTimedOut! ? 'timed out' : 'complete'})',

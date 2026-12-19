@@ -27,6 +27,7 @@ void main() {
   var omitPublishedSession = false;
   String? publishedSession;
   Object? publishTimingMs;
+  Object? iceTimingMs;
   final requests = <String>[];
   Completer<void>? iceResponse;
   Completer<void>? requestingIce;
@@ -88,6 +89,7 @@ void main() {
     omitPublishedSession = false;
     publishedSession = null;
     publishTimingMs = null;
+    iceTimingMs = null;
     requests.clear();
     sessionResponse = null;
     requestingSession = null;
@@ -217,6 +219,7 @@ void main() {
             return http.Response(
               jsonEncode({
                 'iceServers': [],
+                'iceTimingMs': ?iceTimingMs,
                 if (supportsPublish) 'supportsPublish': true,
               }),
               failIce ? 503 : 200,
@@ -484,6 +487,49 @@ void main() {
       await event('connected');
       expect(voice.status.value, VoiceStatus.live);
       expect(voice.lastJoinTimings!.workerPublish, isNull);
+      expect(voice.lastJoinTimings!.totalMs, voice.lastJoinMs);
+    });
+  }
+
+  test('ICE timing is attached only to its completed connection', () async {
+    iceTimingMs = {
+      'authMs': 0,
+      'lookupMs': 60000,
+      'roomMs': 4,
+      'private': 'excluded',
+    };
+    await voice.join();
+    expect(voice.lastJoinTimings, isNull);
+    await event('connected');
+    final timing = voice.lastJoinTimings!;
+    expect(timing.workerIce?.authMs, 0);
+    expect(timing.workerIce?.lookupMs, 60000);
+    expect(timing.workerIce?.roomMs, 4);
+    expect(timing.totalMs, voice.lastJoinMs);
+    await voice.leave();
+    iceTimingMs = null;
+    await voice.join();
+    await event('connected');
+    expect(voice.lastJoinTimings!.workerIce, isNull);
+  });
+
+  for (final invalid in [
+    null,
+    'private',
+    [],
+    {},
+    {'authMs': 0, 'lookupMs': 1},
+    {'authMs': -1, 'lookupMs': 1, 'roomMs': 2},
+    {'authMs': 1.0, 'lookupMs': 1, 'roomMs': 2},
+    {'authMs': true, 'lookupMs': 1, 'roomMs': 2},
+    {'authMs': 0, 'lookupMs': 60001, 'roomMs': 2},
+  ]) {
+    test('invalid ICE timing does not prevent joining: $invalid', () async {
+      iceTimingMs = invalid;
+      await voice.join();
+      await event('connected');
+      expect(voice.status.value, VoiceStatus.live);
+      expect(voice.lastJoinTimings!.workerIce, isNull);
       expect(voice.lastJoinTimings!.totalMs, voice.lastJoinMs);
     });
   }
