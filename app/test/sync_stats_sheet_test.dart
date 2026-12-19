@@ -50,6 +50,9 @@ class _Voice extends CloudflareVoice {
 
   @override
   bool recovering = false;
+
+  @override
+  VoiceJoinTimings? lastJoinTimings;
 }
 
 void main() {
@@ -138,6 +141,43 @@ void main() {
   Future<void> copy(WidgetTester tester) async {
     await tester.tap(find.text('Copy report'));
     await tester.pump();
+  }
+
+  for (final combined in [true, false]) {
+    testWidgets(
+      'voice stages are visible and safe to copy, combined=$combined',
+      (tester) async {
+        voice.status.value = VoiceStatus.live;
+        voice.lastJoinMs = 1500;
+        voice.lastJoinTimings = VoiceJoinTimings(
+          combined: combined,
+          setupMs: 200,
+          captureMs: 100,
+          offerMs: 300,
+          publishMs: 400,
+          transportMs: 500,
+        );
+        await mount(tester, scale: 1.5);
+        final path = combined ? 'combined' : 'legacy';
+        final detail =
+            '$path · setup 200 ms · mic 100 ms · offer 300 ms · '
+            'publish 400 ms · transport 500 ms';
+        await tester.scrollUntilVisible(
+          find.textContaining(detail),
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await copy(tester);
+        expect(copies.single, contains(detail));
+        expect(copies.single, isNot(contains(session.code)));
+        expect(copies.single, isNot(contains('Private name')));
+        expect(tester.takeException(), isNull);
+        voice.lastJoinMs = null;
+        await tester.pump(const Duration(seconds: 1));
+        await copy(tester);
+        expect(copies.last, isNot(contains(detail)));
+      },
+    );
   }
 
   testWidgets('voice report separates an outage from the last join', (

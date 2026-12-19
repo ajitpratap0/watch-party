@@ -89,6 +89,16 @@ negotiation finishes and WebRTC confirms connectivity. Also ask the other
 person when speech becomes audible. Record both observations. Copy a
 report while the failure is visible if voice never connects.
 
+For a slow connection, copy the Voice line with its five elapsed times.
+**Setup** includes audio routing and ICE configuration. **Mic** covers
+peer creation, permission, audio capture and adding the sender. **Offer**
+includes gathering candidates and locating the assigned media ID. On the
+**legacy** path it also includes waiting for the parallel session request.
+**Publish** ends when the answer is applied. On the **combined** path this
+stage includes session creation. **Transport** is the remaining wait for
+WebRTC connectivity. These times add up to the connection time. Compare
+totals on the same phone and network with permission already granted.
+
 During a network switch, watch the Voice line for **transport reconnecting**.
 **Last recovery** measures from the first disconnect or failure detected
 by WebRTC until the original or replacement transport connects with
