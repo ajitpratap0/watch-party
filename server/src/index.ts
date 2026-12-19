@@ -81,17 +81,34 @@ const VOICE_OPS = new Set(["ice", "session", "publish", "tracks", "renegotiate",
 
 /** Verify every voice request without writing a profile. The party enforces membership. */
 app.post("/api/parties/:id/voice/:op", async (c) => {
+  const started = performance.now();
   const user = await verify(c.req.raw, c.env);
+  const authenticated = performance.now();
   if (!user) return c.json({ error: "unauthenticated" }, 401);
   const id = c.req.param("id").toUpperCase();
   const op = c.req.param("op");
   if (!VOICE_OPS.has(op)) return c.json({ error: "unknown_op" }, 404);
+  const lookupStarted = performance.now();
   const exists = await c.env.DB.prepare("SELECT 1 FROM party WHERE id = ?").bind(id).first();
+  const lookedUp = performance.now();
   if (!exists) return c.json({ error: "not_found" }, 404);
   const body = await c.req.text();
   if (body.length > 100_000) return c.json({ error: "too_large" }, 413);
+  const roomStarted = performance.now();
   const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
   const res = await room.voice(user.uid, op as VoiceOp, body);
+  const roomFinished = performance.now();
+  if (op === "ice" && res.status === 200) {
+    const ice: Record<string, unknown> = JSON.parse(res.json);
+    return c.json({
+      ...ice,
+      iceTimingMs: {
+        authMs: Math.max(0, Math.round(authenticated - started)),
+        lookupMs: Math.max(0, Math.round(lookedUp - lookupStarted)),
+        roomMs: Math.max(0, Math.round(roomFinished - roomStarted)),
+      },
+    });
+  }
   return c.body(res.json, res.status as 200, { "content-type": "application/json" });
 });
 
