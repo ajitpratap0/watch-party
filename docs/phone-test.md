@@ -145,6 +145,10 @@ push-to-talk when video plays out loud.
 - Fill all eight seats. A second device on one account should share its
   seat. A ninth account should see the full-room message until someone
   leaves on their last device and the ninth viewer tries again.
+- With eight people on voice, have one listener mute and switch networks.
+  Ask the other seven to speak in turn. Check that the listener hears each
+  person once, stays muted and can still leave. Have one speaker leave
+  and another reconnect, then check the remaining voices again.
 - Disconnect one guest. Have the host send a message while that guest is
   offline. Check that the guest's unsent draft survives and the missed
   message does not appear after reconnect. Send the draft once and
