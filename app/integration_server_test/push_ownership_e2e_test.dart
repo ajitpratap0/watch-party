@@ -37,8 +37,12 @@ class _Messaging implements PushMessaging {
 
 /// Hold one fully received registration response after the Worker commits it.
 class _ObserveDeviceRequests extends http.BaseClient {
-  _ObserveDeviceRequests({this.holdRegistration = false});
+  _ObserveDeviceRequests({
+    this.holdRegistration = false,
+    this.dropRegistration = false,
+  });
   final bool holdRegistration;
+  final bool dropRegistration;
   final _inner = http.Client();
   final accepted = Completer<void>();
   final release = Completer<void>();
@@ -55,6 +59,12 @@ class _ObserveDeviceRequests extends http.BaseClient {
       if (holdRegistration && puts == 1) {
         accepted.complete();
         await release.future.timeout(_deadline);
+      }
+      if (dropRegistration && puts == 1) {
+        throw http.ClientException(
+          'Registration response lost after commit',
+          request.url,
+        );
       }
     }
     if (request.method == 'DELETE' &&
@@ -76,64 +86,83 @@ void main() {
   final base = Platform.environment['WP_API'];
   final emulator = Platform.environment['WP_AUTH_EMULATOR'] ?? '127.0.0.1:9099';
 
-  test('old account cleanup preserves a device reassigned while its response waits', () async {
-    final aliceToken = await emulatorGuest(emulator);
-    final bobToken = await emulatorGuest(emulator);
-    final device = 'test-device-${DateTime.now().microsecondsSinceEpoch}';
-    final aliceHttp = _ObserveDeviceRequests(holdRegistration: true);
-    final bobHttp = _ObserveDeviceRequests();
-    final aliceLinks = InviteLinks(const Stream.empty());
-    final bobLinks = InviteLinks(const Stream.empty());
-    final alice = PushService(
-      api: ApiClient(
-        base: Uri.parse(base!),
-        token: aliceToken,
-        httpClient: aliceHttp,
-      ),
-      messaging: _Messaging(device),
-      links: aliceLinks,
-      platform: 'android',
+  for (final dropRegistration in [false, true]) {
+    test(
+      dropRegistration
+          ? 'lost registration response cleanup preserves the new device owner'
+          : 'old account cleanup preserves a device reassigned while its response waits',
+      () async {
+        final aliceToken = await emulatorGuest(emulator);
+        final bobToken = await emulatorGuest(emulator);
+        final device = 'test-device-${DateTime.now().microsecondsSinceEpoch}';
+        final aliceHttp = _ObserveDeviceRequests(
+          holdRegistration: true,
+          dropRegistration: dropRegistration,
+        );
+        final bobHttp = _ObserveDeviceRequests();
+        final aliceLinks = InviteLinks(const Stream.empty());
+        final bobLinks = InviteLinks(const Stream.empty());
+        final alice = PushService(
+          api: ApiClient(
+            base: Uri.parse(base!),
+            token: aliceToken,
+            httpClient: aliceHttp,
+          ),
+          messaging: _Messaging(device),
+          links: aliceLinks,
+          platform: 'android',
+        );
+        final bob = PushService(
+          api: ApiClient(
+            base: Uri.parse(base),
+            token: bobToken,
+            httpClient: bobHttp,
+          ),
+          messaging: _Messaging(device),
+          links: bobLinks,
+          platform: 'android',
+        );
+        addTearDown(() {
+          if (!aliceHttp.release.isCompleted) aliceHttp.release.complete();
+          alice.dispose();
+          bob.dispose();
+          aliceLinks.dispose();
+          bobLinks.dispose();
+          aliceHttp.close();
+          bobHttp.close();
+        });
+
+        final registering = alice.onAuthChanged('alice');
+        await aliceHttp.accepted.future.timeout(_deadline);
+        var cleaned = false;
+        Future<void>? cleanup;
+        if (!dropRegistration) {
+          cleanup = alice.unregister().then((_) => cleaned = true);
+        }
+        await bob.onAuthChanged('bob').timeout(_deadline);
+        expect(bob.registeredToken, device);
+        expect(cleaned, isFalse);
+        expect(aliceHttp.deletes, isEmpty);
+
+        aliceHttp.release.complete();
+        await registering.timeout(_deadline);
+        if (dropRegistration) {
+          // The Worker committed the PUT, but Alice never confirmed registration.
+          expect(alice.registeredToken, isNull);
+          cleanup = alice.unregister();
+        }
+        await cleanup!.timeout(_deadline);
+        expect(alice.registeredToken, isNull);
+        expect(aliceHttp.deletes, [404]);
+        expect(aliceHttp.puts, 1);
+        expect(bobHttp.puts, 1);
+
+        // The real DELETE succeeds only if Bob still owns the D1 row.
+        await bob.unregister().timeout(_deadline);
+        expect(bobHttp.deletes, [204]);
+        expect(bob.registeredToken, isNull);
+      },
+      skip: base == null ? 'set WP_API to run against a server' : false,
     );
-    final bob = PushService(
-      api: ApiClient(
-        base: Uri.parse(base),
-        token: bobToken,
-        httpClient: bobHttp,
-      ),
-      messaging: _Messaging(device),
-      links: bobLinks,
-      platform: 'android',
-    );
-    addTearDown(() {
-      if (!aliceHttp.release.isCompleted) aliceHttp.release.complete();
-      alice.dispose();
-      bob.dispose();
-      aliceLinks.dispose();
-      bobLinks.dispose();
-      aliceHttp.close();
-      bobHttp.close();
-    });
-
-    final registering = alice.onAuthChanged('alice');
-    await aliceHttp.accepted.future.timeout(_deadline);
-    var cleaned = false;
-    final cleanup = alice.unregister().then((_) => cleaned = true);
-    await bob.onAuthChanged('bob').timeout(_deadline);
-    expect(bob.registeredToken, device);
-    expect(cleaned, isFalse);
-    expect(aliceHttp.deletes, isEmpty);
-
-    aliceHttp.release.complete();
-    await registering.timeout(_deadline);
-    await cleanup.timeout(_deadline);
-    expect(alice.registeredToken, isNull);
-    expect(aliceHttp.deletes, [404]);
-    expect(aliceHttp.puts, 1);
-    expect(bobHttp.puts, 1);
-
-    // The real DELETE succeeds only if Bob still owns the D1 row.
-    await bob.unregister().timeout(_deadline);
-    expect(bobHttp.deletes, [204]);
-    expect(bob.registeredToken, isNull);
-  }, skip: base == null ? 'set WP_API to run against a server' : false);
+  }
 }
