@@ -47,8 +47,8 @@ async function verify(req: Request, env: Env): Promise<FirebaseUser | null> {
 }
 
 /**
- * Upsert the user row on each authenticated call. The token's name/picture
- * (Google, Apple) win; guests set their name via PUT /api/me.
+ * Upsert profiles on authenticated calls outside voice signalling. The token's
+ * name/picture (Google, Apple) win; guests set their name via PUT /api/me.
  */
 async function currentUser(req: Request, env: Env): Promise<Member | null> {
   const fb = await verify(req, env);
@@ -75,6 +75,26 @@ async function requireUser(c: Ctx, next: Next) {
   c.set("user", user);
   await next();
 }
+
+// Register this self-authenticating route before profile-updating middleware.
+const VOICE_OPS = new Set(["ice", "session", "publish", "tracks", "renegotiate", "close"]);
+
+/** Verify every voice request without writing a profile. The party enforces membership. */
+app.post("/api/parties/:id/voice/:op", async (c) => {
+  const user = await verify(c.req.raw, c.env);
+  if (!user) return c.json({ error: "unauthenticated" }, 401);
+  const id = c.req.param("id").toUpperCase();
+  const op = c.req.param("op");
+  if (!VOICE_OPS.has(op)) return c.json({ error: "unknown_op" }, 404);
+  const exists = await c.env.DB.prepare("SELECT 1 FROM party WHERE id = ?").bind(id).first();
+  if (!exists) return c.json({ error: "not_found" }, 404);
+  const body = await c.req.text();
+  if (body.length > 100_000) return c.json({ error: "too_large" }, 413);
+  const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
+  const res = await room.voice(user.uid, op as VoiceOp, body);
+  return c.body(res.json, res.status as 200, { "content-type": "application/json" });
+});
+
 app.use("/api/me", requireUser);
 app.use("/api/parties", requireUser);
 app.use("/api/parties/*", requireUser);
@@ -202,22 +222,6 @@ async function redeemTicket(ticket: string, partyId: string, env: Env): Promise<
 
 /** Push an invite to accepted friends (see push.ts). */
 app.post("/api/parties/:id/invite", inviteFriends);
-
-const VOICE_OPS = new Set(["ice", "session", "publish", "tracks", "renegotiate", "close"]);
-
-/** Voice signalling: the party server proxies the SFU so its secret stays here. */
-app.post("/api/parties/:id/voice/:op", async (c) => {
-  const id = c.req.param("id").toUpperCase();
-  const op = c.req.param("op");
-  if (!VOICE_OPS.has(op)) return c.json({ error: "unknown_op" }, 404);
-  const exists = await c.env.DB.prepare("SELECT 1 FROM party WHERE id = ?").bind(id).first();
-  if (!exists) return c.json({ error: "not_found" }, 404);
-  const body = await c.req.text();
-  if (body.length > 100_000) return c.json({ error: "too_large" }, 413);
-  const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
-  const res = await room.voice(c.get("user").id, op as VoiceOp, body);
-  return c.body(res.json, res.status as 200, { "content-type": "application/json" });
-});
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext) {
