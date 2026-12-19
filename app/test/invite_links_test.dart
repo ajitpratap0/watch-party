@@ -5,11 +5,35 @@ import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/links/invite_links.dart';
 import 'package:watch_party/party/create_party_screen.dart' show InviteSheet;
 import 'package:watch_party/party/join_party_screen.dart';
+import 'package:watch_party/push/push_service.dart';
 
 import 'support/harness.dart';
 
 void main() {
   const host = 'https://watch-party.watchparty-f3678.workers.dev';
+
+  test(
+    'a malformed platform link leaves the next valid invitation usable',
+    () async {
+      final source = StreamController<Uri>();
+      final links = InviteLinks(source.stream);
+      addTearDown(links.dispose);
+      source.add(Uri.parse('$host/j/%FF'));
+      source.add(Uri.parse('$host/j/k7q2mxab'));
+      await source.close();
+      expect(links.take(), 'K7Q2MXAB');
+      expect(links.take(), isNull);
+    },
+  );
+
+  test('a malformed notification URL can still use its valid room ID', () {
+    const invalid = '$host/j/%E2%82';
+    expect(const PushPayload(url: invalid).joinCode, isNull);
+    expect(
+      const PushPayload(url: invalid, partyId: 'k7q2mxab').joinCode,
+      'K7Q2MXAB',
+    );
+  });
 
   group('inviteCodeFrom', () {
     String? code(String url) => inviteCodeFrom(Uri.parse(url));

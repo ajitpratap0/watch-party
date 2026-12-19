@@ -4,6 +4,29 @@ import 'package:material_ui/material_ui.dart';
 import 'support/screens.dart';
 
 void main() {
+  for (final screen in ['create_room', 'room_synced']) {
+    testWidgets('$screen keeps room actions usable with large text', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(960, 1704);
+      tester.view.devicePixelRatio = 3;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(await figmaScreens()[screen]!());
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+      if (screen == 'create_room') {
+        expect(find.text('Launch watch room').hitTestable(), findsOneWidget);
+        expect(find.text('Invite').hitTestable(), findsOneWidget);
+      } else {
+        expect(find.byTooltip('Sync stats').hitTestable(), findsOneWidget);
+        expect(find.byTooltip('Send').hitTestable(), findsOneWidget);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   for (final screen in [
     'room_synced',
     'room_resyncing',

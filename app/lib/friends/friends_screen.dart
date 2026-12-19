@@ -366,10 +366,16 @@ class _CodeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
+    final stacked =
+        MediaQuery.sizeOf(context).width <
+        24 * MediaQuery.textScalerOf(context).scale(14);
     return GlassCard(
-      child: Row(
+      child: Flex(
+        direction: stacked ? Axis.vertical : Axis.horizontal,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
+          Flexible(
+            fit: stacked ? FlexFit.loose : FlexFit.tight,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -469,12 +475,17 @@ class _PersonRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
+    final stacked =
+        MediaQuery.sizeOf(context).width <
+        24 * MediaQuery.textScalerOf(context).scale(14);
     return Padding(
       padding: const EdgeInsets.only(bottom: SyncRoom.gutterSm),
       child: GestureDetector(
         onLongPress: onLongPress,
         child: GlassCard(
-          child: Row(
+          child: Flex(
+            direction: stacked ? Axis.vertical : Axis.horizontal,
+            mainAxisSize: MainAxisSize.min,
             children: [
               InitialsAvatar(
                 name: name,
@@ -492,8 +503,12 @@ class _PersonRow extends StatelessWidget {
                       )
                     : null,
               ),
-              const SizedBox(width: SyncRoom.gutterMd),
-              Expanded(
+              const SizedBox(
+                width: SyncRoom.gutterMd,
+                height: SyncRoom.gutterMd,
+              ),
+              Flexible(
+                fit: stacked ? FlexFit.loose : FlexFit.tight,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -515,7 +530,10 @@ class _PersonRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: SyncRoom.gutterSm),
+              const SizedBox(
+                width: SyncRoom.gutterSm,
+                height: SyncRoom.gutterSm,
+              ),
               ...actions,
             ],
           ),

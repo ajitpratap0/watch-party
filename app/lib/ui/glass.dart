@@ -407,12 +407,13 @@ class SectionHeader extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: SyncRoom.gutterMd),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 8,
         children: [
-          Expanded(
-            child: Text(title, style: large ? t.headlineMedium : t.titleLarge),
-          ),
+          Text(title, style: large ? t.headlineMedium : t.titleLarge),
           ?trailing,
         ],
       ),

@@ -59,6 +59,7 @@ class PlayerSync {
   bool _busy = false;
   bool _pendingCorrect = false;
   bool _disposed = false;
+  PlaybackState? _ending;
 
   /// A correction was skipped (no clock yet, e.g. right after a reconnect);
   /// the next tick runs it, for the host too, before anything else.
@@ -92,6 +93,34 @@ class PlayerSync {
       identical(state, session.state) &&
       !_suppressed;
 
+  /// Stop the room clock at the host's final frame. Treating this as a
+  /// scrub keeps the room playing and can seek past the end on replay.
+  Future<void> _finishPlayback() async {
+    final state = session.state;
+    final host = session.hostId;
+    bool current() =>
+        _canControl(state, host) &&
+        session.ready &&
+        session.clockReady &&
+        !_needsCorrect &&
+        !_busy &&
+        state.playing &&
+        state.mediaId == _localMediaId &&
+        player.value.playerState == PlayerState.ended;
+    if (identical(state, _ending) || !current()) return;
+    _ending = state;
+    try {
+      final end = await player.currentTime;
+      if (current()) session.pause(end);
+    } on PlatformException {
+      // The next tick can read the final position again.
+    } on TimeoutException {
+      // The embedded player can be temporarily unavailable.
+    } finally {
+      if (identical(state, _ending)) _ending = null;
+    }
+  }
+
   /// Host pressed play/pause on the YouTube controls.
   void _onPlayerValue(YoutubePlayerValue v) async {
     if (_disposed ||
@@ -104,6 +133,10 @@ class PlayerSync {
     final state = session.state;
     final host = session.hostId;
     final s = v.playerState;
+    if (s == PlayerState.ended) {
+      await _finishPlayback();
+      return;
+    }
     final play = s == PlayerState.playing && !state.playing;
     final pause = s == PlayerState.paused && state.playing;
     if (!play && !pause) return;
@@ -128,6 +161,14 @@ class PlayerSync {
       // Catch up with the room first. A host who just rejoined must not
       // report a stale or empty player as a seek for everyone.
       await _correct();
+      return;
+    }
+    // The end event can arrive inside the suppression window after a seek.
+    // Avoid trying to restart the finished player while that window expires.
+    if (session.isHost &&
+        _localMediaId == session.state.mediaId &&
+        player.value.playerState == PlayerState.ended) {
+      await _finishPlayback();
       return;
     }
     if (session.isHost &&

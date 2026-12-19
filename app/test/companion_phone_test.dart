@@ -10,6 +10,7 @@ import 'package:watch_party/party/sync_health.dart';
 import 'package:watch_party/sync/protocol.dart';
 
 import 'support/harness.dart';
+import 'support/screens.dart';
 
 class _Session extends FakeSession {
   final sent = <String>[];
@@ -30,6 +31,29 @@ class _ReactionSession extends _Session {
 }
 
 void main() {
+  for (final width in [320.0, 393.0]) {
+    for (final scale in [1.0, 1.5, 2.0]) {
+      testWidgets('companion controls fit width $width and text $scale', (
+        tester,
+      ) async {
+        tester.view.physicalSize = Size(width * 3, 873 * 3);
+        tester.view.devicePixelRatio = 3;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(await figmaScreens()['room_companion']!());
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull);
+        expect(find.text('Open in Netflix'), findsOneWidget);
+        expect(find.text('I’m here'), findsOneWidget);
+        for (final label in ['−10', '−1', '+1', '+10']) {
+          expect(find.text(label), findsOneWidget);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+  }
+
   for (final host in [true, false]) {
     testWidgets(
       'companion reactions stay visible for ${host ? 'host' : 'guest'} across media changes',

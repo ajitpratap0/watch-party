@@ -27,6 +27,46 @@ import 'player_sync.dart';
 import 'sync_health.dart';
 import 'voice_availability.dart';
 
+/// Apply a manual catch-up to the current YouTube playback.
+Future<void> manualResyncPlayback(
+  PartySession session,
+  YoutubePlayerController player, {
+  required bool Function() isActive,
+}) async {
+  final state = session.state;
+  final host = session.hostId;
+  bool current() =>
+      isActive() &&
+      session.ready &&
+      session.clockReady &&
+      identical(state, session.state) &&
+      host == session.hostId;
+  if (state.mediaId == null || isCompanionId(state.mediaId) || !current()) {
+    return;
+  }
+  // A handoff or reconnect can complete while the native seek is pending.
+  // Once invalidated, this request stays invalid even if the role returns.
+  var invalidated = false;
+  void changed() {
+    if (!current()) invalidated = true;
+  }
+
+  session.addListener(changed);
+  try {
+    await player.seekTo(
+      seconds: state.expectedPosition(session.serverNow()),
+      allowSeekAhead: true,
+    );
+    if (!invalidated && current() && state.playing) await player.playVideo();
+  } on PlatformException {
+    // The player may be rebuilding. A later manual attempt can retry.
+  } on TimeoutException {
+    // Do not leave an unhandled future when the native view is unavailable.
+  } finally {
+    session.removeListener(changed);
+  }
+}
+
 bool _roomInputReady(BuildContext context, PartySession session) {
   if (session.ready) return true;
   ScaffoldMessenger.of(context).showSnackBar(
@@ -205,14 +245,8 @@ class _PartyScreenState extends State<PartyScreen> {
 
   /// "Resync now": jump straight to where the room is.
   Future<void> _resync() async {
-    final s = session.state;
-    if (s.mediaId == null) return;
     _tracker.reset();
-    await player.seekTo(
-      seconds: s.expectedPosition(session.serverNow()),
-      allowSeekAhead: true,
-    );
-    if (s.playing) await player.playVideo();
+    await manualResyncPlayback(session, player, isActive: () => mounted);
   }
 
   void _loadVideo() {
@@ -541,16 +575,16 @@ class _RoomHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Flexible(
-                      child: Text(
-                        title,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.titleMedium,
-                      ),
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.titleMedium,
                     ),
-                    const SizedBox(width: 4),
                     AppTag(app),
                   ],
                 ),
@@ -828,6 +862,9 @@ class _SyncCard extends StatelessWidget {
       builder: (context, h, _) {
         final theme = Theme.of(context);
         final s = theme.colorScheme;
+        final stackActions =
+            MediaQuery.sizeOf(context).width <
+            24 * MediaQuery.textScalerOf(context).scale(14);
         final (String title, String body, Widget trailing)? content =
             switch (h.phase) {
               SyncPhase.synced => null,
@@ -877,9 +914,17 @@ class _SyncCard extends StatelessWidget {
                         horizontal: 14,
                         vertical: 12,
                       ),
-                      child: Row(
+                      child: Flex(
+                        direction: stackActions
+                            ? Axis.vertical
+                            : Axis.horizontal,
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: stackActions
+                            ? CrossAxisAlignment.start
+                            : CrossAxisAlignment.center,
                         children: [
-                          Expanded(
+                          Flexible(
+                            fit: stackActions ? FlexFit.loose : FlexFit.tight,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -898,7 +943,10 @@ class _SyncCard extends StatelessWidget {
                               ],
                             ),
                           ),
-                          const SizedBox(width: SyncRoom.gutterMd),
+                          const SizedBox(
+                            width: SyncRoom.gutterMd,
+                            height: SyncRoom.gutterMd,
+                          ),
                           content.$3,
                         ],
                       ),
@@ -1074,7 +1122,11 @@ class _Reactions extends StatelessWidget {
         horizontal: SyncRoom.pageMargin,
         vertical: SyncRoom.gutterMd,
       ),
-      child: Row(
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: SyncRoom.gutterSm,
+        runSpacing: SyncRoom.gutterSm,
         children: [
           Text(
             'React',
@@ -1082,18 +1134,14 @@ class _Reactions extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          const Spacer(),
           for (final (icon, color, emoji, name) in _items)
-            Padding(
-              padding: const EdgeInsets.only(left: SyncRoom.gutterSm),
-              child: GlassIconButton(
-                icon: icon,
-                size: 40,
-                iconColor: color,
-                color: Glass.fill(theme.colorScheme),
-                tooltip: '$name reaction',
-                onPressed: () => onReact(emoji),
-              ),
+            GlassIconButton(
+              icon: icon,
+              size: 40,
+              iconColor: color,
+              color: Glass.fill(theme.colorScheme),
+              tooltip: '$name reaction',
+              onPressed: () => onReact(emoji),
             ),
         ],
       ),

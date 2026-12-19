@@ -29,7 +29,13 @@ String? inviteCodeFrom(Uri uri, {Uri? base}) {
   final b = base ?? Uri.parse(inviteBase);
   if (uri.scheme != 'https' && uri.scheme != 'http') return null;
   if (uri.host.toLowerCase() != b.host.toLowerCase()) return null;
-  final segs = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  final List<String> segs;
+  try {
+    segs = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  } on FormatException {
+    // Uri.parse can succeed before the platform link's UTF-8 is decoded.
+    return null;
+  }
   if (segs.length != 2 || segs[0] != 'j') return null;
   final code = segs[1].toUpperCase();
   return _code.hasMatch(code) ? code : null;
