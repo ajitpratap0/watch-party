@@ -76,6 +76,61 @@ class _DropEcho implements WebSocketChannel {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Suppress one outgoing chat frame before the real socket accepts it.
+class _DropSend implements WebSocketChannel {
+  _DropSend(this.inner, String text) : sink = _DropChatSink(inner.sink, text);
+  final WebSocketChannel inner;
+  @override
+  final _DropChatSink sink;
+  @override
+  Stream<dynamic> get stream => inner.stream;
+  @override
+  Future<void> get ready => inner.ready;
+  @override
+  int? get closeCode => inner.closeCode;
+  @override
+  String? get closeReason => inner.closeReason;
+  @override
+  String? get protocol => inner.protocol;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _DropChatSink implements WebSocketSink {
+  _DropChatSink(this.inner, this.text);
+  final WebSocketSink inner;
+  final String text;
+  final dropped = Completer<void>();
+
+  @override
+  void add(dynamic data) {
+    if (!dropped.isCompleted && data is String) {
+      final message = jsonDecode(data) as Map<String, dynamic>;
+      if (message['t'] == 'chat' && message['text'] == text) {
+        dropped.complete();
+        return;
+      }
+    }
+    inner.add(data);
+  }
+
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) =>
+      inner.addError(error, stackTrace);
+  @override
+  Future<void> addStream(Stream<dynamic> stream) async {
+    await for (final data in stream) {
+      add(data);
+    }
+  }
+
+  @override
+  Future<void> close([int? closeCode, String? closeReason]) =>
+      inner.close(closeCode, closeReason);
+  @override
+  Future<void> get done => inner.done;
+}
+
 void main() {
   final base = Platform.environment['WP_API'];
   final emulator = Platform.environment['WP_AUTH_EMULATOR'] ?? '127.0.0.1:9099';
@@ -273,6 +328,100 @@ void main() {
         expect(echoed.id, delivered.id);
         expect(echoed.from.id, delivered.from.id);
       }
+      expect(connections, 2);
+    },
+    skip: base == null ? 'set WP_API to run against a server' : false,
+  );
+  test(
+    'chat lost before acceptance requires an explicit resend after reconnect',
+    () async {
+      final owner = ApiClient(
+        base: Uri.parse(base!),
+        token: await emulatorGuest(emulator),
+      );
+      final viewer = ApiClient(
+        base: Uri.parse(base),
+        token: await emulatorGuest(emulator),
+      );
+      final party = await owner.createParty(title: 'Chat before acceptance');
+      final host = PartySession(
+        party.id,
+        PartyClient(uri: () => owner.partySocketUri(party.id)),
+      );
+      addTearDown(host.dispose);
+      await until(() => host.ready && host.isHost, what: 'host welcomed');
+
+      const text = 'send lost before acceptance';
+      late _DropSend first;
+      final reconnectEntered = Completer<void>();
+      final releaseReconnect = Completer<void>();
+      var attempts = 0;
+      var connections = 0;
+      final guest = PartySession(
+        party.id,
+        PartyClient(
+          uri: () async {
+            if (++attempts > 1) {
+              if (!reconnectEntered.isCompleted) reconnectEntered.complete();
+              await releaseReconnect.future;
+            }
+            return viewer.partySocketUri(party.id);
+          },
+          connect: (uri) {
+            final channel = WebSocketChannel.connect(uri);
+            if (++connections == 1) {
+              first = _DropSend(channel, text);
+              return first;
+            }
+            return channel;
+          },
+        ),
+      );
+      addTearDown(() {
+        guest.dispose();
+        if (!releaseReconnect.isCompleted) releaseReconnect.complete();
+      });
+      await until(
+        () => guest.ready && host.members.length == 2,
+        what: 'guest welcomed',
+      );
+      final guestId = guest.me!.id;
+      guest.sendChat(text);
+      await first.sink.dropped.future.timeout(_deadline);
+      await _barrier(guest.client, 10000000000201);
+      await _barrier(host.client, 10000000000202);
+      expect(guest.chat, isEmpty);
+      expect(host.chat, isEmpty);
+
+      final disconnected = guest.client.status
+          .firstWhere((s) => s == ConnectionStatus.reconnecting)
+          .timeout(_deadline);
+      await guest.client.debugDropConnection();
+      await disconnected;
+      await reconnectEntered.future.timeout(_deadline);
+      expect(guest.ready, isFalse);
+      expect(guest.chat, isEmpty);
+      expect(host.chat, isEmpty);
+      expect(attempts, 2);
+      expect(connections, 1);
+
+      releaseReconnect.complete();
+      await until(() => guest.ready, what: 'guest reconnected');
+      await _barrier(guest.client, 10000000000203);
+      await _barrier(host.client, 10000000000204);
+      expect(guest.me!.id, guestId);
+      expect(guest.chat, isEmpty);
+      expect(host.chat, isEmpty);
+
+      await _deliver(guest, host, text);
+      await _barrier(guest.client, 10000000000205);
+      await _barrier(host.client, 10000000000206);
+      expect(guest.chat.map((m) => m.text), [text]);
+      expect(host.chat.map((m) => m.text), [text]);
+      expect(guest.chat.single.id, host.chat.single.id);
+      expect(guest.chat.single.from.id, guestId);
+      expect(host.chat.single.from.id, guestId);
+      expect(attempts, 2);
       expect(connections, 2);
     },
     skip: base == null ? 'set WP_API to run against a server' : false,
