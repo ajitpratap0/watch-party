@@ -1545,6 +1545,12 @@ class _StatsSheetState extends State<SyncStatsSheet> {
         "${stages.combined ? 'combined' : 'legacy'} · setup ${stages.setupMs} ms · "
             'mic ${stages.captureMs} ms · offer ${stages.offerMs} ms · '
             'publish ${stages.publishMs} ms · transport ${stages.transportMs} ms',
+      if (stages != null && stages.totalMs == joinMs) ...[
+        if (stages.audioRoutingMs != null && stages.iceRequestMs != null)
+          'setup includes audio routing ${stages.audioRoutingMs} ms and ICE request ${stages.iceRequestMs} ms (parallel)',
+        if (stages.workerPublish case final worker?)
+          'publish includes Worker quota ${worker.quotaMs} ms · session ${worker.sessionMs} ms · ownership ${worker.ownershipMs} ms · tracks ${worker.tracksMs} ms',
+      ],
     ].join(' · ');
     return SyncReport.capture(
       stats: widget.stats,

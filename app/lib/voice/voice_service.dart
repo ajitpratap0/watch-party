@@ -9,6 +9,34 @@ import 'voice_plan.dart';
 
 enum VoiceStatus { off, joining, live, failed }
 
+/// Worker durations included in publication, measured on a separate clock.
+class VoicePublishTimings {
+  const VoicePublishTimings({
+    required this.quotaMs,
+    required this.sessionMs,
+    required this.ownershipMs,
+    required this.tracksMs,
+  });
+  final int quotaMs;
+  final int sessionMs;
+  final int ownershipMs;
+  final int tracksMs;
+
+  static VoicePublishTimings? fromJson(Object? value) {
+    if (value is! Map<Object?, Object?>) return null;
+    final values = [
+      for (final key in ['quota', 'session', 'ownership', 'tracks']) value[key],
+    ];
+    if (values.any((v) => v is! int || v < 0 || v > 60000)) return null;
+    return VoicePublishTimings(
+      quotaMs: values[0] as int,
+      sessionMs: values[1] as int,
+      ownershipMs: values[2] as int,
+      tracksMs: values[3] as int,
+    );
+  }
+}
+
 /// Elapsed stages for the latest confirmed connection, without identifiers.
 class VoiceJoinTimings {
   const VoiceJoinTimings({
@@ -18,6 +46,9 @@ class VoiceJoinTimings {
     required this.publishMs,
     required this.transportMs,
     required this.combined,
+    this.audioRoutingMs,
+    this.iceRequestMs,
+    this.workerPublish,
   });
   final int setupMs;
   final int captureMs;
@@ -25,6 +56,11 @@ class VoiceJoinTimings {
   final int publishMs;
   final int transportMs;
   final bool combined;
+
+  /// Both start with setup and overlap. They do not add to the total.
+  final int? audioRoutingMs;
+  final int? iceRequestMs;
+  final VoicePublishTimings? workerPublish;
   int get totalMs => setupMs + captureMs + offerMs + publishMs + transportMs;
 }
 
@@ -150,18 +186,26 @@ class CloudflareVoice implements VoiceService {
       // Routing and ICE configuration are independent. Await both before
       // acquiring the microphone, including when either operation fails.
       late Map<String, dynamic> ice;
+      var audioRoutingMs = 0;
+      var iceRequestMs = 0;
+      final setupStarted = Stopwatch()..start();
       await Future.wait<void>([
-        _configureAudio(),
+        _configureAudio().then((_) {
+          audioRoutingMs = setupStarted.elapsedMilliseconds;
+        }),
         api.voice(code, 'ice').then((result) {
           ice = result;
+          iceRequestMs = setupStarted.elapsedMilliseconds;
         }),
       ]);
+      setupStarted.stop();
       if (!_active(intent)) return;
       final setupDone = started.elapsedMilliseconds;
       var captureDone = setupDone;
       var offerDone = setupDone;
       var publishDone = setupDone;
       final publishTogether = ice['supportsPublish'] == true;
+      VoicePublishTimings? workerPublish;
       final pc = await createPeerConnection({
         'iceServers': ice['iceServers'],
         'bundlePolicy': 'max-bundle',
@@ -185,6 +229,9 @@ class CloudflareVoice implements VoiceService {
             publishMs: publishDone - offerDone,
             transportMs: total - publishDone,
             combined: publishTogether,
+            audioRoutingMs: audioRoutingMs,
+            iceRequestMs: iceRequestMs,
+            workerPublish: workerPublish,
           );
         }
         started.stop();
@@ -299,6 +346,7 @@ class CloudflareVoice implements VoiceService {
       }
       _checkSignalling(res);
       if (publishTogether) {
+        workerPublish = VoicePublishTimings.fromJson(res['publishTimingMs']);
         final session = res['sessionId'];
         if (session is! String ||
             !RegExp(r'^[A-Za-z0-9_-]{1,256}$').hasMatch(session)) {
