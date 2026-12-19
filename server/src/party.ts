@@ -25,7 +25,7 @@ import type { Env } from "./env";
 import { Sfu, SfuError, parseSessionDescription, parseTracks } from "./sfu";
 import { presenceJoin, presenceLeave, presenceSafely } from "./presence";
 import { roomOptions, type RoomOptions } from "./room-options";
-import { reserveVoiceSession } from "./voice-session-limit";
+import { reserveVoiceSession, voiceRetryAfterSeconds } from "./voice-session-limit";
 
 /** Header the Worker sets after verifying the session; never trusted from clients. */
 export const USER_HEADER = "x-wp-user";
@@ -217,7 +217,10 @@ export class PartyRoom extends Server<Env> {
         } catch {
           return { status: 503, body: { error: "voice_unavailable" } };
         }
-        if (!reserved) return { status: 429, body: { error: "rate_limited" } };
+        if (!reserved) {
+          const retryAfterSeconds = await voiceRetryAfterSeconds(this.env.DB, userId);
+          return { status: 429, body: { error: "rate_limited", ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }) } };
+        }
         const reservedAt = performance.now();
         const created = await sfu.newSession();
         const allocatedAt = performance.now();
@@ -251,7 +254,10 @@ export class PartyRoom extends Server<Env> {
         } catch {
           return { status: 503, body: { error: "voice_unavailable" } };
         }
-        if (!reserved) return { status: 429, body: { error: "rate_limited" } };
+        if (!reserved) {
+          const retryAfterSeconds = await voiceRetryAfterSeconds(this.env.DB, userId);
+          return { status: 429, body: { error: "rate_limited", ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }) } };
+        }
         const { sessionId } = await sfu.newSession();
         // Match combined publication when membership ends during allocation.
         if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
