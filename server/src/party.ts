@@ -233,6 +233,7 @@ export class PartyRoom extends Server<Env> {
         const ownedAt = performance.now();
         const result = await sfu.newTracks(sessionId, { sessionDescription: offer, tracks });
         const publishedAt = performance.now();
+        if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
         // Elapsed phases only. Reserve this field after spreading upstream data
         // so the media service cannot substitute its own measurements.
         const publishTimingMs = {
@@ -252,7 +253,11 @@ export class PartyRoom extends Server<Env> {
         }
         if (!reserved) return { status: 429, body: { error: "rate_limited" } };
         const { sessionId } = await sfu.newSession();
+        // Match combined publication when membership ends during allocation.
+        if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
+        if (!this.options.voiceOn) return { status: 403, body: { error: "voice_disabled" } };
         await this.ctx.storage.put(SFU_KEY(sessionId), userId);
+        if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
         return { status: 201, body: { sessionId } };
       }
       const sessionId = body?.sessionId;
@@ -271,7 +276,9 @@ export class PartyRoom extends Server<Env> {
               return { status: 403, body: { error: "unknown_session" } };
             }
           }
-          return { status: 200, body: (await sfu.newTracks(sessionId, { sessionDescription: sdp, tracks })) };
+          const result = await sfu.newTracks(sessionId, { sessionDescription: sdp, tracks });
+          if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
+          return { status: 200, body: result };
         }
         case "renegotiate":
           if (!sdp) return { status: 400, body: { error: "answer_required" } };
