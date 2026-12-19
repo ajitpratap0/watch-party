@@ -21,6 +21,9 @@ void main() {
   var failIce = false;
   var supportsPublish = false;
   var publishStatus = 200;
+  Object? retryAfterSeconds;
+  String? quotaBody;
+  var quotaError = "rate_limited";
   var omitPublishedSession = false;
   String? publishedSession;
   Object? publishTimingMs;
@@ -78,6 +81,9 @@ void main() {
 
   setUp(() {
     supportsPublish = false;
+    quotaBody = null;
+    retryAfterSeconds = null;
+    quotaError = "rate_limited";
     publishStatus = 200;
     omitPublishedSession = false;
     publishedSession = null;
@@ -232,6 +238,9 @@ void main() {
             publishes.add(body);
             requestingSession?.complete();
             await sessionResponse?.future;
+            if (publishStatus == 429 && quotaBody != null) {
+              return http.Response(quotaBody!, 429);
+            }
             return http.Response(
               jsonEncode({
                 if (!omitPublishedSession)
@@ -239,6 +248,8 @@ void main() {
                 'sessionDescription': {'type': 'answer', 'sdp': 'test-answer'},
                 if (localTrackError) 'errorCode': 'track_failed',
                 'publishTimingMs': ?publishTimingMs,
+                if (publishStatus == 429) 'error': quotaError,
+                'retryAfterSeconds': ?retryAfterSeconds,
               }),
               publishStatus,
             );
@@ -513,6 +524,73 @@ void main() {
       expect(announcements.where((a) => a.containsKey('sessionId')), isEmpty);
     },
   );
+
+  for (final value in [1, 61, 3600, 0, -1, 3601, 1.5, '60', null]) {
+    test('quota retry estimate validates $value', () async {
+      supportsPublish = true;
+      publishStatus = 429;
+      retryAfterSeconds = value;
+      quotaError = 'rate_limited';
+      final before = DateTime.now();
+      await expectLater(voice.join(), throwsA(isA<ApiException>()));
+      final valid = value is int && value >= 1 && value <= 3600;
+      if (valid) {
+        expect(voice.hourlyRetryAt, isNotNull);
+        expect(
+          voice.hourlyRetryAt!.isBefore(before.add(Duration(seconds: value))),
+          isFalse,
+        );
+        expect(
+          voice.hourlyRetryAt!.isAfter(
+            DateTime.now().add(Duration(seconds: value)),
+          ),
+          isFalse,
+        );
+      } else {
+        expect(voice.hourlyRetryAt, isNull);
+      }
+      await voice.leave();
+      expect(voice.hourlyRetryAt, isNull);
+    });
+  }
+
+  for (final body in [
+    'invalid JSON',
+    '[]',
+    'null',
+    '{"error":"rate_limited","retryAfterSeconds":true}',
+  ]) {
+    test('invalid quota metadata retains generic warning: $body', () async {
+      supportsPublish = true;
+      publishStatus = 429;
+      quotaBody = body;
+      await expectLater(voice.join(), throwsA(isA<ApiException>()));
+      expect(voice.hourlyLimitReached, isTrue);
+      expect(voice.hourlyRetryAt, isNull);
+    });
+  }
+
+  test('successful retry clears a valid quota estimate', () async {
+    supportsPublish = true;
+    publishStatus = 429;
+    retryAfterSeconds = 60;
+    quotaError = 'rate_limited';
+    await expectLater(voice.join(), throwsA(isA<ApiException>()));
+    expect(voice.hourlyRetryAt, isNotNull);
+    publishStatus = 200;
+    await voice.join();
+    expect(voice.hourlyRetryAt, isNull);
+    expect(voice.hourlyLimitReached, isFalse);
+  });
+
+  test('unrelated quota response supplies no retry estimate', () async {
+    supportsPublish = true;
+    publishStatus = 429;
+    retryAfterSeconds = 60;
+    quotaError = 'different_error';
+    await expectLater(voice.join(), throwsA(isA<ApiException>()));
+    expect(voice.hourlyRetryAt, isNull);
+  });
 
   for (final status in [429, 503]) {
     test(
