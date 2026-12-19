@@ -38,6 +38,7 @@ void main() {
   Completer<void>? sessionResponse;
   Completer<void>? requestingSession;
   var failOffer = false;
+  var completeGathering = true;
   var failSession = false;
   var sessionRequests = 0;
   final publishes = <Map<String, dynamic>>[];
@@ -85,6 +86,7 @@ void main() {
     sessionResponse = null;
     requestingSession = null;
     failOffer = false;
+    completeGathering = true;
     failSession = false;
     sessionRequests = 0;
     peers = 0;
@@ -136,6 +138,7 @@ void main() {
             'videoTracks': <Object>[],
           };
         case 'setLocalDescription':
+          if (!completeGathering) return null;
           await messenger.handlePlatformMessage(
             'FlutterWebRTC/peerConnectionEventtiming-$peers',
             const StandardMethodCodec().encodeSuccessEnvelope({
@@ -342,6 +345,33 @@ void main() {
       expect(voice.lastJoinMs, isNotNull);
     },
   );
+
+  for (final completes in [true, false]) {
+    test(
+      'records gathering outcome and native answer time, complete=$completes',
+      () async {
+        supportsPublish = true;
+        completeGathering = completes;
+        await voice.join();
+        await event('connected');
+        final timings = voice.lastJoinTimings!;
+        expect(timings.iceGatheringTimedOut, !completes);
+        expect(timings.iceGatheringWaitMs, isNonNegative);
+        expect(timings.iceGatheringWaitMs!, lessThanOrEqualTo(timings.offerMs));
+        expect(timings.answerApplicationMs, isNonNegative);
+        expect(
+          timings.answerApplicationMs!,
+          lessThanOrEqualTo(timings.publishMs),
+        );
+        expect(timings.totalMs, voice.lastJoinMs);
+        await voice.leave();
+        completeGathering = true;
+        await voice.join();
+        await event('connected');
+        expect(voice.lastJoinTimings!.iceGatheringTimedOut, isFalse);
+      },
+    );
+  }
 
   for (final combined in [false, true]) {
     test(

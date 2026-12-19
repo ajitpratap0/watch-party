@@ -49,6 +49,9 @@ class VoiceJoinTimings {
     this.audioRoutingMs,
     this.iceRequestMs,
     this.workerPublish,
+    this.iceGatheringWaitMs,
+    this.iceGatheringTimedOut,
+    this.answerApplicationMs,
   });
   final int setupMs;
   final int captureMs;
@@ -61,6 +64,13 @@ class VoiceJoinTimings {
   final int? audioRoutingMs;
   final int? iceRequestMs;
   final VoicePublishTimings? workerPublish;
+
+  /// Initial candidate wait inside offer, excluding local description work.
+  final int? iceGatheringWaitMs;
+  final bool? iceGatheringTimedOut;
+
+  /// Native application of the initial answer, included in publication.
+  final int? answerApplicationMs;
   int get totalMs => setupMs + captureMs + offerMs + publishMs + transportMs;
 }
 
@@ -206,6 +216,14 @@ class CloudflareVoice implements VoiceService {
       var publishDone = setupDone;
       final publishTogether = ice['supportsPublish'] == true;
       VoicePublishTimings? workerPublish;
+      int? gatheringWaitMs;
+      bool? gatheringTimedOut;
+      int? answerApplicationMs;
+      void gathered(int elapsed, bool timedOut) {
+        gatheringWaitMs = elapsed;
+        gatheringTimedOut = timedOut;
+      }
+
       final pc = await createPeerConnection({
         'iceServers': ice['iceServers'],
         'bundlePolicy': 'max-bundle',
@@ -232,6 +250,9 @@ class CloudflareVoice implements VoiceService {
             audioRoutingMs: audioRoutingMs,
             iceRequestMs: iceRequestMs,
             workerPublish: workerPublish,
+            iceGatheringWaitMs: gatheringWaitMs,
+            iceGatheringTimedOut: gatheringTimedOut,
+            answerApplicationMs: answerApplicationMs,
           );
         }
         started.stop();
@@ -301,13 +322,13 @@ class CloudflareVoice implements VoiceService {
       captureDone = started.elapsedMilliseconds;
       late RTCSessionDescription offer;
       if (publishTogether) {
-        offer = await _microphoneOffer(pc);
+        offer = await _microphoneOffer(pc, gathered);
       } else {
         await Future.wait<void>([
           api.voice(code, 'session').then((res) {
             _sessionId = res['sessionId'] as String;
           }),
-          _microphoneOffer(pc).then((local) {
+          _microphoneOffer(pc, gathered).then((local) {
             offer = local;
           }),
         ]);
@@ -355,9 +376,12 @@ class CloudflareVoice implements VoiceService {
         _sessionId = session;
       }
       final answer = res['sessionDescription'] as Map<String, dynamic>;
+      final applyingAnswer = Stopwatch()..start();
       await pc.setRemoteDescription(
         RTCSessionDescription(answer['sdp'] as String, 'answer'),
       );
+      applyingAnswer.stop();
+      answerApplicationMs = applyingAnswer.elapsedMilliseconds;
 
       if (!_active(intent)) {
         await _teardown();
@@ -384,7 +408,10 @@ class CloudflareVoice implements VoiceService {
     }
   });
 
-  Future<RTCSessionDescription> _microphoneOffer(RTCPeerConnection pc) async {
+  Future<RTCSessionDescription> _microphoneOffer(
+    RTCPeerConnection pc,
+    void Function(int, bool) recordGathering,
+  ) async {
     final gathered = Completer<void>();
     pc.onIceGatheringState = (state) {
       if (state == RTCIceGatheringState.RTCIceGatheringStateComplete &&
@@ -396,13 +423,19 @@ class CloudflareVoice implements VoiceService {
       await pc.setLocalDescription(await pc.createOffer());
       // Send the current SDP including gathered candidates. A blocked
       // STUN address must not hold up the join indefinitely.
+      var timedOut = false;
+      final waiting = Stopwatch()..start();
       if (pc.iceGatheringState !=
           RTCIceGatheringState.RTCIceGatheringStateComplete) {
         await gathered.future.timeout(
           const Duration(milliseconds: 500),
-          onTimeout: () {},
+          onTimeout: () {
+            timedOut = true;
+          },
         );
       }
+      waiting.stop();
+      recordGathering(waiting.elapsedMilliseconds, timedOut);
       final local = await pc.getLocalDescription();
       if (local == null || local.type != 'offer' || (local.sdp ?? '').isEmpty) {
         throw StateError('Missing local microphone offer');
