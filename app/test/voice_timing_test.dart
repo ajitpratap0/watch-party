@@ -18,6 +18,11 @@ void main() {
   Completer<void>? remoteDescription;
   var failIce = false;
   var assignedMid = '7';
+  Completer<void>? sessionResponse;
+  Completer<void>? requestingSession;
+  var failOffer = false;
+  var failSession = false;
+  var sessionRequests = 0;
   final publishes = <Map<String, dynamic>>[];
   var denyMicrophone = false;
   Completer<void>? releaseMicrophone;
@@ -51,6 +56,11 @@ void main() {
   }
 
   setUp(() {
+    sessionResponse = null;
+    requestingSession = null;
+    failOffer = false;
+    failSession = false;
+    sessionRequests = 0;
     peers = 0;
     remoteDescription = null;
     failIce = false;
@@ -128,6 +138,7 @@ void main() {
             ],
           };
         case 'createOffer':
+          if (failOffer) throw PlatformException(code: 'offer_failed');
           return {'type': 'offer', 'sdp': 'test-offer'};
         case 'setRemoteDescription':
           await remoteDescription?.future;
@@ -148,6 +159,10 @@ void main() {
             );
           }
           if (request.url.path.endsWith('/session')) {
+            sessionRequests++;
+            if (failSession) return http.Response('{}', 503);
+            requestingSession?.complete();
+            await sessionResponse?.future;
             return http.Response(
               jsonEncode({'sessionId': 'session-$peers'}),
               200,
@@ -199,6 +214,57 @@ void main() {
         null,
       );
     }
+  });
+
+  for (final leave in [false, true]) {
+    test('microphone offer overlaps session request, leave=$leave', () async {
+      sessionResponse = Completer<void>();
+      requestingSession = Completer<void>();
+      final joining = voice.join();
+      await requestingSession!.future;
+      await pumpEventQueue();
+      final offeredBeforeSession = nativeCalls.any(
+        (c) => c.method == 'setLocalDescription',
+      );
+      final leaving = leave ? voice.leave() : null;
+      sessionResponse!.complete();
+      await joining;
+      await leaving;
+      expect(offeredBeforeSession, isTrue);
+      expect(publishes.length, leave ? 0 : 1);
+      expect(voice.status.value, leave ? VoiceStatus.off : VoiceStatus.live);
+      if (leave) {
+        expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+        expect(
+          nativeCalls.where((c) => c.method == 'peerConnectionClose').length,
+          1,
+        );
+      }
+    });
+  }
+
+  test('failed parallel offer cleans up without publishing', () async {
+    failOffer = true;
+    await expectLater(voice.join(), throwsA(isA<String>()));
+    expect(voice.status.value, VoiceStatus.failed);
+    expect(publishes, isEmpty);
+    expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+    expect(
+      nativeCalls.where((c) => c.method == 'peerConnectionClose').length,
+      1,
+    );
+  });
+
+  test('failed parallel session cleans up without publishing', () async {
+    failSession = true;
+    await expectLater(voice.join(), throwsA(isA<ApiException>()));
+    expect(voice.status.value, VoiceStatus.failed);
+    expect(publishes, isEmpty);
+    expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+    expect(
+      nativeCalls.where((c) => c.method == 'peerConnectionClose').length,
+      1,
+    );
   });
 
   test('publishes the assigned microphone MID and local description', () async {
@@ -440,6 +506,7 @@ void main() {
         1,
       );
       expect(announcements, isEmpty);
+      expect(sessionRequests, 0);
       denyMicrophone = false;
       await voice.join();
       await event('connected');

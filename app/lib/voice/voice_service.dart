@@ -188,12 +188,21 @@ class CloudflareVoice implements VoiceService {
         ),
       );
 
-      _sessionId = (await api.voice(code, 'session'))['sessionId'] as String;
       if (!_active(intent)) {
         await _teardown();
         return;
       }
-      final offer = await _microphoneOffer(pc);
+      // Gather the local offer while the SFU allocates its session. Await
+      // both operations before cleanup so a late result cannot reuse a peer.
+      late RTCSessionDescription offer;
+      await Future.wait<void>([
+        api.voice(code, 'session').then((res) {
+          _sessionId = res['sessionId'] as String;
+        }),
+        _microphoneOffer(pc).then((local) {
+          offer = local;
+        }),
+      ]);
       if (!_active(intent)) {
         await _teardown();
         return;
