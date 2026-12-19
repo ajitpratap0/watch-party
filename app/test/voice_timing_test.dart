@@ -18,6 +18,7 @@ void main() {
   Completer<void>? remoteDescription;
   Completer<void>? localTrackResponse;
   Completer<void>? requestingLocalTracks;
+  var tokenDelay = Duration.zero;
   var failIce = false;
   var supportsPublish = false;
   var publishStatus = 200;
@@ -81,6 +82,7 @@ void main() {
   }
 
   setUp(() {
+    tokenDelay = Duration.zero;
     supportsPublish = false;
     quotaBody = null;
     retryAfterSeconds = null;
@@ -209,7 +211,12 @@ void main() {
     });
     voice = CloudflareVoice(
       api: ApiClient(
-        token: () async => 'test-token',
+        token: () async {
+          if (tokenDelay != Duration.zero) {
+            await Future<void>.delayed(tokenDelay);
+          }
+          return 'test-token';
+        },
         base: Uri.parse('http://test'),
         httpClient: MockClient((request) async {
           requests.add(request.url.path.split('/').last);
@@ -490,6 +497,27 @@ void main() {
       expect(voice.lastJoinTimings!.totalMs, voice.lastJoinMs);
     });
   }
+
+  test('token lookup durations belong to the completed attempt', () async {
+    supportsPublish = true;
+    tokenDelay = const Duration(milliseconds: 35);
+    await voice.join();
+    expect(voice.lastJoinTimings, isNull);
+    await event('connected');
+    final timing = voice.lastJoinTimings!;
+    expect(timing.iceTokenMs, greaterThanOrEqualTo(30));
+    expect(timing.publishTokenMs, greaterThanOrEqualTo(30));
+    expect(timing.iceTokenMs!, lessThanOrEqualTo(timing.setupMs));
+    expect(timing.publishTokenMs!, lessThanOrEqualTo(timing.publishMs));
+    expect(timing.totalMs, voice.lastJoinMs);
+    await voice.leave();
+    tokenDelay = Duration.zero;
+    supportsPublish = false;
+    await voice.join();
+    await event('connected');
+    expect(voice.lastJoinTimings!.publishTokenMs, isNull);
+    expect(voice.lastJoinTimings!.iceTokenMs, isNonNegative);
+  });
 
   test('ICE timing is attached only to its completed connection', () async {
     iceTimingMs = {

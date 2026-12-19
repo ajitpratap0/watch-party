@@ -201,16 +201,20 @@ class ApiClient {
   }
 
   /// One voice signalling call, proxied by the party server to the SFU.
+  /// Optional token timing belongs to this request and contains elapsed ms only.
   /// [op] is ice, session, tracks, renegotiate or close.
   Future<Map<String, dynamic>> voice(
     String code,
     String op, [
     Map<String, Object?> body = const {},
+    void Function(int elapsedMs)? onTokenMeasured,
   ]) async {
     final res = await _send(
       'POST',
       '/api/parties/${code.toUpperCase()}/voice/$op',
       body,
+      const {},
+      onTokenMeasured,
     );
     if (res.statusCode >= 300) throw ApiException(res.statusCode, res.body);
     return jsonDecode(res.body) as Map<String, dynamic>;
@@ -236,15 +240,21 @@ class ApiClient {
     String path, [
     Map<String, Object?>? body,
     Map<String, String> headers = const {},
+    void Function(int elapsedMs)? onTokenMeasured,
   ]) async {
     final abort = Completer<void>();
     var expired = false;
 
     Future<http.Response> perform() async {
+      final tokenTimer = onTokenMeasured == null
+          ? null
+          : (Stopwatch()..start());
       final t = await token();
+      tokenTimer?.stop();
       // Future.timeout cannot cancel token lookup. Never let its late result
       // start a mutation after the caller has already received a timeout.
       if (expired) throw ApiTimeoutException();
+      if (tokenTimer != null) onTokenMeasured!(tokenTimer.elapsedMilliseconds);
       final req =
           http.AbortableRequest(
               method,

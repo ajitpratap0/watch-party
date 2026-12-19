@@ -74,6 +74,8 @@ class VoiceJoinTimings {
     required this.combined,
     this.audioRoutingMs,
     this.iceRequestMs,
+    this.iceTokenMs,
+    this.publishTokenMs,
     this.workerPublish,
     this.workerIce,
     this.iceGatheringWaitMs,
@@ -90,6 +92,10 @@ class VoiceJoinTimings {
   /// Both start with setup and overlap. They do not add to the total.
   final int? audioRoutingMs;
   final int? iceRequestMs;
+
+  /// Token acquisition within the ICE and combined publication requests.
+  final int? iceTokenMs;
+  final int? publishTokenMs;
   final VoicePublishTimings? workerPublish;
   final VoiceIceTimings? workerIce;
 
@@ -257,15 +263,21 @@ class CloudflareVoice implements VoiceService {
       late Map<String, dynamic> ice;
       var audioRoutingMs = 0;
       var iceRequestMs = 0;
+      int? iceTokenMs;
+      int? publishTokenMs;
       final setupStarted = Stopwatch()..start();
       await Future.wait<void>([
         _configureAudio().then((_) {
           audioRoutingMs = setupStarted.elapsedMilliseconds;
         }),
-        api.voice(code, 'ice').then((result) {
-          ice = result;
-          iceRequestMs = setupStarted.elapsedMilliseconds;
-        }),
+        api
+            .voice(code, 'ice', const {}, (elapsed) {
+              iceTokenMs = elapsed;
+            })
+            .then((result) {
+              ice = result;
+              iceRequestMs = setupStarted.elapsedMilliseconds;
+            }),
       ]);
       setupStarted.stop();
       if (!_active(intent)) return;
@@ -309,6 +321,8 @@ class CloudflareVoice implements VoiceService {
             combined: publishTogether,
             audioRoutingMs: audioRoutingMs,
             iceRequestMs: iceRequestMs,
+            iceTokenMs: iceTokenMs,
+            publishTokenMs: publishTokenMs,
             workerPublish: workerPublish,
             workerIce: workerIce,
             iceGatheringWaitMs: gatheringWaitMs,
@@ -421,6 +435,11 @@ class CloudflareVoice implements VoiceService {
             {'location': 'local', 'mid': mid, 'trackName': trackName},
           ],
         },
+        publishTogether
+            ? (elapsed) {
+                publishTokenMs = elapsed;
+              }
+            : null,
       );
       if (!_active(intent)) {
         await _teardown();
