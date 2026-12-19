@@ -75,10 +75,13 @@ void main() {
       await expectLater(voice.join(), throwsA(anything));
       await Future<void>.delayed(Duration.zero);
       expect(iceCalls, 2);
+      expect(voice.hourlyLimitReached, statusCode == 429);
       expect(paths, everyElement('/api/parties/ROOM/voice/ice'));
       expect(voice.status.value, VoiceStatus.failed);
       expect(announcements, contains(equals({'t': 'voice', 'leave': true})));
       expect(logs.join('\n'), isNot(contains('private upstream diagnostic')));
+      await voice.leave();
+      expect(voice.hourlyLimitReached, isFalse);
     });
   }
   for (final disposing in [false, true]) {

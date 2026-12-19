@@ -1041,7 +1041,7 @@ class _RoomControlsState extends State<_RoomControls> {
     if (v == null) {
       label = '${session.members.length} WATCHING';
     } else if (status == VoiceStatus.failed) {
-      label = 'VOICE • RETRY';
+      label = v.hourlyLimitReached ? 'HOURLY LIMIT' : 'VOICE • RETRY';
     } else {
       // The server's list includes this phone once its mic is live.
       label = 'VOICE • ${session.voicePeers.length}';
@@ -1062,7 +1062,9 @@ class _RoomControlsState extends State<_RoomControls> {
                 alignment: Alignment.centerLeft,
                 child: Tooltip(
                   message: status == VoiceStatus.failed
-                      ? 'Voice didn’t connect. Tap Join voice to retry.'
+                      ? v?.hourlyLimitReached == true
+                            ? 'You’ve reached the hourly voice limit. Try joining again later.'
+                            : 'Voice didn’t connect. Tap Join voice to retry.'
                       : '',
                   child: pending
                       ? Semantics(
@@ -1537,6 +1539,8 @@ class _StatsSheetState extends State<SyncStatsSheet> {
         'transport pending'
       else
         voiceState.name,
+      if (voice is CloudflareVoice && voice.hourlyLimitReached)
+        'hourly voice limit reached. Try joining again later.',
       if (joinMs != null) 'last connection in $joinMs ms',
       if (voice.lastRecoveryMs case final ms?) 'last recovery in $ms ms',
       if (connected && session.me != null)

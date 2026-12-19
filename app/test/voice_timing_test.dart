@@ -523,10 +523,12 @@ void main() {
         await expectLater(voice.join(), throwsA(isA<ApiException>()));
         expect(requests, ['ice', 'publish']);
         expect(voice.status.value, VoiceStatus.failed);
+        expect(voice.hourlyLimitReached, status == 429);
         expect(announcements, isEmpty);
         expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
         publishStatus = 200;
         await voice.join();
+        expect(voice.hourlyLimitReached, isFalse);
         expect(requests, ['ice', 'publish', 'ice', 'publish']);
         expect(voice.status.value, VoiceStatus.live);
       },
