@@ -1,10 +1,23 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
+import '../links/invite_links.dart' show inviteCodeFrom, isPartyCode;
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import 'create_party_screen.dart';
 import 'join_party_screen.dart';
+
+String? _roomCode(String input) {
+  final value = input.trim();
+  final code = value.toUpperCase();
+  if (isPartyCode(code)) return code;
+  try {
+    final uri = Uri.tryParse(value);
+    return uri == null ? null : inviteCodeFrom(uri);
+  } on FormatException {
+    return null;
+  }
+}
 
 /// Ways into a room, shared by the home, friends and room screens.
 abstract final class RoomFlow {
@@ -27,8 +40,9 @@ abstract final class RoomFlow {
     bool Function()? isCurrent,
     VoidCallback? onOpened,
   }) async {
-    final c = code.trim().toUpperCase();
-    if (c.isEmpty) return 'Enter a room code first';
+    if (code.trim().isEmpty) return 'Enter a room code first';
+    final c = _roomCode(code);
+    if (c == null) return 'Enter a valid room code or invite link';
     final PartyInfo? party;
     try {
       party = await api.getParty(c);
@@ -74,9 +88,13 @@ class _CodeSheetState extends State<_CodeSheet> {
 
   Future<void> _go() async {
     if (_busy) return;
-    final c = _code.text.trim().toUpperCase();
-    if (c.isEmpty) {
+    if (_code.text.trim().isEmpty) {
       setState(() => _error = 'Enter a room code first');
+      return;
+    }
+    final c = _roomCode(_code.text);
+    if (c == null) {
+      setState(() => _error = 'Enter a valid room code or invite link');
       return;
     }
     setState(() {
@@ -122,39 +140,41 @@ class _CodeSheetState extends State<_CodeSheet> {
         SyncRoom.gutterXl,
         SyncRoom.gutterXl + MediaQuery.viewInsetsOf(context).bottom,
       ),
-      child: SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Jump into a room', style: theme.textTheme.titleLarge),
-            const SizedBox(height: SyncRoom.gutterSm),
-            Text(
-              'Enter the code your friend shared.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: s.onSurfaceVariant,
+      child: SingleChildScrollView(
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Jump into a room', style: theme.textTheme.titleLarge),
+              const SizedBox(height: SyncRoom.gutterSm),
+              Text(
+                'Enter the room code or invite link your friend shared.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: s.onSurfaceVariant,
+                ),
               ),
-            ),
-            const SizedBox(height: SyncRoom.gutterLg),
-            GlassField(
-              controller: _code,
-              hint: 'Room code',
-              icon: Icons.tag,
-              textCapitalization: TextCapitalization.characters,
-              textInputAction: TextInputAction.go,
-              onSubmitted: (_) => _go(),
-              style: SyncRoom.monoSmall(s.onSurface)
-                  .copyWith(fontSize: 16, letterSpacing: 2),
-            ),
-            if (_error != null) HelperText(_error!, color: s.error),
-            const SizedBox(height: SyncRoom.gutterLg),
-            PrimaryPill(
-              label: 'Jump in',
-              icon: Icons.play_arrow,
-              busy: _busy,
-              onPressed: _go,
-            ),
-          ],
+              const SizedBox(height: SyncRoom.gutterLg),
+              GlassField(
+                controller: _code,
+                hint: 'Room code',
+                icon: Icons.tag,
+                textCapitalization: TextCapitalization.none,
+                textInputAction: TextInputAction.go,
+                onSubmitted: (_) => _go(),
+                style: SyncRoom.monoSmall(s.onSurface)
+                    .copyWith(fontSize: 16, letterSpacing: 2),
+              ),
+              if (_error != null) HelperText(_error!, color: s.error),
+              const SizedBox(height: SyncRoom.gutterLg),
+              PrimaryPill(
+                label: 'Jump in',
+                icon: Icons.play_arrow,
+                busy: _busy,
+                onPressed: _go,
+              ),
+            ],
+          ),
         ),
       ),
     );

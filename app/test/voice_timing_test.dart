@@ -16,13 +16,39 @@ void main() {
   late CloudflareVoice voice;
   var peers = 0;
   Completer<void>? remoteDescription;
+  Completer<void>? localTrackResponse;
+  Completer<void>? requestingLocalTracks;
   var failIce = false;
+  var supportsPublish = false;
+  var publishStatus = 200;
+  var omitPublishedSession = false;
+  String? publishedSession;
+  final requests = <String>[];
+  Completer<void>? iceResponse;
+  Completer<void>? requestingIce;
+  var failPull = false;
+  var localTrackError = false;
+  var renegotiationError = false;
+  final remoteReplies = <Map<String, dynamic>>[];
+  void Function()? onRemoteReply;
+  Completer<void>? pullResponse;
+  Completer<void>? requestingPull;
+  var assignedMid = '7';
+  Completer<void>? sessionResponse;
+  Completer<void>? requestingSession;
+  var failOffer = false;
+  var failSession = false;
+  var sessionRequests = 0;
+  final publishes = <Map<String, dynamic>>[];
   var denyMicrophone = false;
   Completer<void>? releaseMicrophone;
   Completer<void>? requestingMicrophone;
   final nativeCalls = <MethodCall>[];
   final announcements = <Map<String, Object?>>[];
   final pulls = <Map<String, dynamic>>[];
+  final closes = <Map<String, dynamic>>[];
+  final remoteMids = <String, Map<String, String>>{};
+  Completer<void>? replacementPull;
   const track = {
     'id': 'mic',
     'label': 'Microphone',
@@ -49,15 +75,41 @@ void main() {
   }
 
   setUp(() {
+    supportsPublish = false;
+    publishStatus = 200;
+    omitPublishedSession = false;
+    publishedSession = null;
+    requests.clear();
+    sessionResponse = null;
+    requestingSession = null;
+    failOffer = false;
+    failSession = false;
+    sessionRequests = 0;
     peers = 0;
     remoteDescription = null;
+    localTrackResponse = null;
+    requestingLocalTracks = null;
     failIce = false;
+    iceResponse = null;
+    requestingIce = null;
+    failPull = false;
+    localTrackError = false;
+    renegotiationError = false;
+    remoteReplies.clear();
+    onRemoteReply = null;
+    pullResponse = null;
+    requestingPull = null;
+    assignedMid = '7';
+    publishes.clear();
     denyMicrophone = false;
     releaseMicrophone = null;
     requestingMicrophone = null;
     nativeCalls.clear();
     announcements.clear();
     pulls.clear();
+    closes.clear();
+    remoteMids.clear();
+    replacementPull = null;
     messenger.setMockMethodCallHandler(native, (call) async {
       nativeCalls.add(call);
       switch (call.method) {
@@ -81,14 +133,30 @@ void main() {
             ],
             'videoTracks': <Object>[],
           };
+        case 'setLocalDescription':
+          await messenger.handlePlatformMessage(
+            'FlutterWebRTC/peerConnectionEventtiming-$peers',
+            const StandardMethodCodec().encodeSuccessEnvelope({
+              'event': 'iceGatheringState',
+              'state': 'complete',
+            }),
+            (_) {},
+          );
+          return null;
+        case 'getLocalDescription':
+          return {'type': 'offer', 'sdp': 'gathered-offer'};
+        case 'getTransceivers':
         case 'addTransceiver':
-          return {
-            'transceiverId': 'tx',
+          Map<String, Object> transceiver(String sender, String mid) => {
+            'transceiverId': 'tx-$sender',
             'direction': 'sendonly',
-            'mid': '0',
+            'mid': mid,
             'sender': {
-              'senderId': 'sender',
-              'track': track,
+              'senderId': sender,
+              'track': {
+                ...track,
+                'id': sender == 'sender' ? 'mic-$peers' : 'other',
+              },
               'rtpParameters': parameters,
               'ownsTrack': false,
             },
@@ -98,8 +166,26 @@ void main() {
               'rtpParameters': parameters,
             },
           };
+          // Android returns a snapshot with an unassigned MID until the
+          // local description is set. The sender is stable across reads.
+          if (call.method == 'addTransceiver') return transceiver('sender', '');
+          return {
+            'transceivers': [
+              for (final mid
+                  in remoteMids['session-$peers']?.values ?? <String>[])
+                {
+                  ...transceiver('other', mid),
+                  'transceiverId': 'remote-$mid',
+                  'direction': 'recvonly',
+                },
+              transceiver('sender', assignedMid),
+            ],
+          };
         case 'createOffer':
+          if (failOffer) throw PlatformException(code: 'offer_failed');
           return {'type': 'offer', 'sdp': 'test-offer'};
+        case 'createAnswer':
+          return {'type': 'answer', 'sdp': 'test-answer'};
         case 'setRemoteDescription':
           await remoteDescription?.future;
           return null;
@@ -112,36 +198,106 @@ void main() {
         token: () async => 'test-token',
         base: Uri.parse('http://test'),
         httpClient: MockClient((request) async {
+          requests.add(request.url.path.split('/').last);
           if (request.url.path.endsWith('/ice')) {
+            requestingIce?.complete();
+            await iceResponse?.future;
             return http.Response(
-              jsonEncode({'iceServers': []}),
+              jsonEncode({
+                'iceServers': [],
+                if (supportsPublish) 'supportsPublish': true,
+              }),
               failIce ? 503 : 200,
             );
           }
           if (request.url.path.endsWith('/session')) {
+            sessionRequests++;
+            if (failSession) return http.Response('{}', 503);
+            requestingSession?.complete();
+            await sessionResponse?.future;
             return http.Response(
               jsonEncode({'sessionId': 'session-$peers'}),
               200,
             );
           }
           final body = jsonDecode(request.body) as Map<String, dynamic>;
+          if (request.url.path.endsWith('/close')) closes.add(body);
+          if (request.url.path.endsWith('/publish')) {
+            publishes.add(body);
+            requestingSession?.complete();
+            await sessionResponse?.future;
+            return http.Response(
+              jsonEncode({
+                if (!omitPublishedSession)
+                  'sessionId': publishedSession ?? 'session-$peers',
+                'sessionDescription': {'type': 'answer', 'sdp': 'test-answer'},
+                if (localTrackError) 'errorCode': 'track_failed',
+              }),
+              publishStatus,
+            );
+          }
+          if (request.url.path.endsWith('/renegotiate') && renegotiationError) {
+            return http.Response('{"errorCode":"upstream_failed"}', 200);
+          }
           final tracks = body['tracks'] as List?;
+          if (tracks != null && tracks.first['location'] == 'local') {
+            requestingLocalTracks?.complete();
+            await localTrackResponse?.future;
+            publishes.add(body);
+            if (localTrackError) {
+              return http.Response(
+                jsonEncode({
+                  'sessionDescription': {
+                    'type': 'answer',
+                    'sdp': 'test-answer',
+                  },
+                  'tracks': [
+                    {
+                      'location': 'local',
+                      'mid': assignedMid,
+                      'trackName': 'mic',
+                      'errorCode': 'track_failed',
+                    },
+                  ],
+                }),
+                200,
+              );
+            }
+            if (tracks.first['mid'] == '') {
+              return http.Response('{"error":"bad_tracks"}', 400);
+            }
+          }
           if (tracks != null &&
               tracks.isNotEmpty &&
               tracks.first['location'] == 'remote') {
             pulls.add(body);
-            return http.Response(
-              jsonEncode({
-                'tracks': [
-                  {
-                    'sessionId': 'friend-session',
-                    'trackName': 'mic',
-                    'mid': '1',
-                  },
-                ],
-              }),
-              200,
-            );
+            requestingPull?.complete();
+            await pullResponse?.future;
+            if (failPull) return http.Response('{}', 503);
+            if (remoteReplies.isNotEmpty) {
+              final reply = remoteReplies.removeAt(0);
+              onRemoteReply?.call();
+              return http.Response(jsonEncode(reply), 200);
+            }
+            final session = body['sessionId'] as String;
+            final mids = remoteMids.putIfAbsent(session, () => {});
+            final responseTracks = [
+              for (final remote in tracks)
+                {
+                  'sessionId': remote['sessionId'],
+                  'trackName': remote['trackName'],
+                  'mid': mids.putIfAbsent(
+                    '${remote['sessionId']}/${remote['trackName']}',
+                    () => '${mids.length + 1}',
+                  ),
+                },
+            ];
+            if (session == 'session-2' &&
+                replacementPull != null &&
+                !replacementPull!.isCompleted) {
+              replacementPull!.complete();
+            }
+            return http.Response(jsonEncode({'tracks': responseTracks}), 200);
           }
           return http.Response(
             jsonEncode({
@@ -165,6 +321,635 @@ void main() {
       );
     }
   });
+
+  test(
+    'capability publishes after permission with two requests and resolved MID',
+    () async {
+      supportsPublish = true;
+      await voice.setMuted(true);
+      await voice.join();
+      await event('connected');
+      expect(requests, ['ice', 'publish']);
+      expect(sessionRequests, 0);
+      expect(publishes.single.containsKey('sessionId'), isFalse);
+      expect((publishes.single['tracks'] as List).single['mid'], '7');
+      expect(announcements.single, containsPair('sessionId', 'session-1'));
+      expect(announcements.single, containsPair('muted', true));
+      expect(voice.lastJoinMs, isNotNull);
+    },
+  );
+
+  for (final combined in [false, true]) {
+    test(
+      'join timings sum to measured connection combined=$combined',
+      () async {
+        supportsPublish = combined;
+        await voice.join();
+        expect(voice.lastJoinTimings, isNull);
+        await event('connected');
+        final timings = voice.lastJoinTimings!;
+        expect(timings.combined, combined);
+        expect(timings.totalMs, voice.lastJoinMs);
+        expect(
+          [
+            timings.setupMs,
+            timings.captureMs,
+            timings.offerMs,
+            timings.publishMs,
+            timings.transportMs,
+          ].every((n) => n >= 0),
+          isTrue,
+        );
+        await event('connected');
+        expect(voice.lastJoinTimings, same(timings));
+        await voice.leave();
+        failIce = true;
+        await expectLater(voice.join(), throwsA(isA<ApiException>()));
+        expect(voice.lastJoinTimings, isNull);
+        expect(voice.lastJoinMs, isNull);
+      },
+    );
+  }
+
+  test('old Worker keeps session and tracks requests', () async {
+    await voice.join();
+    expect(requests, ['ice', 'session', 'tracks']);
+  });
+
+  test('capability permission denial allocates no session', () async {
+    supportsPublish = true;
+    denyMicrophone = true;
+    await expectLater(voice.join(), throwsA(contains('getUserMedia')));
+    expect(requests, ['ice']);
+    expect(sessionRequests, 0);
+    expect(announcements, isEmpty);
+  });
+
+  test('capable Worker does not allocate when the local offer fails', () async {
+    supportsPublish = true;
+    failOffer = true;
+    await expectLater(voice.join(), throwsA(anything));
+    expect(requests, ['ice']);
+    expect(sessionRequests, 0);
+    expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+    expect(announcements, isEmpty);
+  });
+
+  test(
+    'leaving during microphone acquisition avoids publish allocation',
+    () async {
+      supportsPublish = true;
+      requestingMicrophone = Completer<void>();
+      releaseMicrophone = Completer<void>();
+      final joining = voice.join();
+      await requestingMicrophone!.future;
+      final leaving = voice.leave();
+      releaseMicrophone!.complete();
+      await joining;
+      await leaving;
+      expect(requests, ['ice']);
+      expect(voice.status.value, VoiceStatus.off);
+      expect(announcements.where((a) => a.containsKey('sessionId')), isEmpty);
+    },
+  );
+
+  for (final status in [429, 503]) {
+    test(
+      'publish $status fails without duplicate allocation and can retry',
+      () async {
+        supportsPublish = true;
+        publishStatus = status;
+        await expectLater(voice.join(), throwsA(isA<ApiException>()));
+        expect(requests, ['ice', 'publish']);
+        expect(voice.status.value, VoiceStatus.failed);
+        expect(announcements, isEmpty);
+        expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+        publishStatus = 200;
+        await voice.join();
+        expect(requests, ['ice', 'publish', 'ice', 'publish']);
+        expect(voice.status.value, VoiceStatus.live);
+      },
+    );
+  }
+
+  test(
+    'cancel while publishing ignores late session and releases microphone',
+    () async {
+      supportsPublish = true;
+      sessionResponse = Completer<void>();
+      requestingSession = Completer<void>();
+      final joining = voice.join();
+      await requestingSession!.future;
+      final leaving = voice.leave();
+      sessionResponse!.complete();
+      await joining;
+      await leaving;
+      expect(requests, ['ice', 'publish']);
+      expect(voice.status.value, VoiceStatus.off);
+      expect(
+        nativeCalls.where((c) => c.method == 'setRemoteDescription'),
+        isEmpty,
+      );
+      expect(announcements.where((a) => a.containsKey('sessionId')), isEmpty);
+      expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+    },
+  );
+
+  test(
+    'cancelled legacy track publish discards its remote description',
+    () async {
+      localTrackResponse = Completer<void>();
+      requestingLocalTracks = Completer<void>();
+      final joining = voice.join();
+      await requestingLocalTracks!.future;
+      final leaving = voice.leave();
+      localTrackResponse!.complete();
+      await joining;
+      await leaving;
+      expect(requests, ['ice', 'session', 'tracks']);
+      expect(voice.status.value, VoiceStatus.off);
+      expect(
+        nativeCalls.where((c) => c.method == 'setRemoteDescription'),
+        isEmpty,
+      );
+      expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+      expect(announcements.where((a) => a.containsKey('sessionId')), isEmpty);
+    },
+  );
+
+  for (final invalidId in ['bad session', '../session', '', 'x' * 257]) {
+    test('publish rejects invalid session id ${invalidId.length}', () async {
+      supportsPublish = true;
+      publishedSession = invalidId;
+      await expectLater(voice.join(), throwsStateError);
+      expect(voice.status.value, VoiceStatus.failed);
+      expect(announcements, isEmpty);
+      expect(
+        nativeCalls.where((c) => c.method == 'setRemoteDescription'),
+        isEmpty,
+      );
+    });
+  }
+
+  for (final missingSession in [false, true]) {
+    test(
+      'invalid publish response fails safely missingSession=$missingSession',
+      () async {
+        supportsPublish = true;
+        omitPublishedSession = missingSession;
+        localTrackError = !missingSession;
+        await expectLater(voice.join(), throwsStateError);
+        expect(requests, ['ice', 'publish']);
+        expect(voice.status.value, VoiceStatus.failed);
+        expect(announcements, isEmpty);
+      },
+    );
+  }
+
+  VoicePeer remote(String id) => VoicePeer(
+    conn: id,
+    userId: id,
+    sessionId: '$id-session',
+    track: 'mic',
+    muted: false,
+  );
+  Map<String, dynamic> remoteTrack(String id) => {
+    'sessionId': '$id-session',
+    'trackName': 'mic',
+    'mid': id == 'friend' ? '1' : '2',
+  };
+
+  for (final fail in [false, true]) {
+    test(
+      'leaving during delayed ICE prevents capture and allocation fail=$fail',
+      () async {
+        iceResponse = Completer<void>();
+        requestingIce = Completer<void>();
+        failIce = fail;
+        final joining = voice.join();
+        // Observe an expected failure before releasing the delayed response.
+        final observed = fail
+            ? expectLater(joining, throwsA(isA<ApiException>()))
+            : joining;
+        await requestingIce!.future;
+        expect(nativeCalls.where((c) => c.method == 'getUserMedia'), isEmpty);
+        expect(sessionRequests, 0);
+        final leaving = voice.leave();
+        iceResponse!.complete();
+        await observed;
+        await leaving;
+        expect(voice.status.value, VoiceStatus.off);
+        expect(nativeCalls.where((c) => c.method == 'getUserMedia'), isEmpty);
+        expect(sessionRequests, 0);
+      },
+    );
+  }
+
+  test('HTTP 200 local track error cannot announce microphone', () async {
+    localTrackError = true;
+    await expectLater(voice.join(), throwsStateError);
+    expect(voice.status.value, VoiceStatus.failed);
+    expect(announcements, isEmpty);
+    expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+  });
+
+  for (final missingMid in [false, true]) {
+    test(
+      'HTTP 200 repeated remote error fails safely missingMid=$missingMid',
+      () async {
+        await voice.join();
+        final failure = {
+          'tracks': [
+            {
+              'sessionId': 'friend-session',
+              'trackName': 'mic',
+              if (!missingMid) 'errorCode': 'track_failed',
+            },
+          ],
+        };
+        remoteReplies.addAll([failure, failure]);
+        voice.updatePeers([remote('friend')]);
+        await pumpEventQueue(times: 200);
+        expect(pulls.length, 2);
+        expect(voice.status.value, VoiceStatus.failed);
+        expect(announcements.last, {'t': 'voice', 'leave': true});
+        expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+      },
+    );
+  }
+
+  test(
+    'HTTP 200 transient remote error retries without a roster event',
+    () async {
+      await voice.join();
+      remoteReplies.addAll([
+        {
+          'tracks': [
+            {
+              'sessionId': 'friend-session',
+              'trackName': 'mic',
+              'errorCode': 'track_failed',
+            },
+          ],
+        },
+        {
+          'tracks': [remoteTrack('friend')],
+        },
+      ]);
+      voice.updatePeers([remote('friend')]);
+      await pumpEventQueue(times: 200);
+      expect(pulls.length, 2);
+      expect(voice.status.value, VoiceStatus.live);
+      expect(nativeCalls.where((c) => c.method == 'trackDispose'), isEmpty);
+    },
+  );
+
+  test('HTTP 200 partial success retries only missing remote audio', () async {
+    await voice.join();
+    remoteReplies.addAll([
+      {
+        'tracks': [
+          remoteTrack('friend'),
+          {
+            'sessionId': 'other-session',
+            'trackName': 'mic',
+            'errorCode': 'track_failed',
+          },
+        ],
+      },
+      {
+        'tracks': [remoteTrack('other')],
+      },
+    ]);
+    voice.updatePeers([remote('friend'), remote('other')]);
+    await pumpEventQueue(times: 200);
+    expect(pulls.length, 2);
+    expect((pulls.last['tracks'] as List).single['sessionId'], 'other-session');
+    expect(voice.status.value, VoiceStatus.live);
+    expect(nativeCalls.where((c) => c.method == 'trackDispose'), isEmpty);
+  });
+
+  test('unavailable peer cannot end working audio after the retry', () async {
+    await voice.join();
+    final friend = remote('friend');
+    voice.updatePeers([friend]);
+    await pumpEventQueue(times: 100);
+    final failure = {
+      'tracks': [
+        {...remoteTrack('other'), 'errorCode': 'track_failed'},
+      ],
+    };
+    remoteReplies.addAll([failure, failure]);
+    voice.updatePeers([friend, remote('other')]);
+    await pumpEventQueue(times: 200);
+    expect(pulls.length, 3);
+    for (final retry in pulls.skip(1)) {
+      expect((retry['tracks'] as List).single['sessionId'], 'other-session');
+    }
+    expect(voice.status.value, VoiceStatus.live);
+    expect(nativeCalls.where((c) => c.method == 'trackDispose'), isEmpty);
+  });
+
+  test(
+    'HTTP 200 error for departed peer does not retry or end the call',
+    () async {
+      await voice.join();
+      remoteReplies.add({
+        'tracks': [
+          {
+            'sessionId': 'friend-session',
+            'trackName': 'mic',
+            'errorCode': 'track_failed',
+          },
+        ],
+      });
+      onRemoteReply = () => voice.updatePeers(const []);
+      voice.updatePeers([remote('friend')]);
+      await pumpEventQueue(times: 200);
+      expect(pulls.length, 1);
+      expect(voice.status.value, VoiceStatus.live);
+      expect(nativeCalls.where((c) => c.method == 'trackDispose'), isEmpty);
+    },
+  );
+
+  test('HTTP 200 renegotiation error releases the microphone', () async {
+    await voice.join();
+    renegotiationError = true;
+    remoteReplies.add({
+      'tracks': [remoteTrack('friend')],
+      'requiresImmediateRenegotiation': true,
+      'sessionDescription': {'type': 'offer', 'sdp': 'remote-offer'},
+    });
+    voice.updatePeers([remote('friend')]);
+    await pumpEventQueue(times: 200);
+    expect(voice.status.value, VoiceStatus.failed);
+    expect(announcements.last, {'t': 'voice', 'leave': true});
+    expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+  });
+
+  test(
+    'a remote pull failure releases capture and allows manual retry',
+    () async {
+      await voice.join();
+      await event('connected');
+      failPull = true;
+      voice.updatePeers(const [
+        VoicePeer(
+          conn: 'friend',
+          userId: 'friend',
+          sessionId: 'friend-session',
+          track: 'mic',
+          muted: false,
+        ),
+      ]);
+      await pumpEventQueue(times: 100);
+      expect(voice.status.value, VoiceStatus.failed);
+      expect(announcements.last, {'t': 'voice', 'leave': true});
+      expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+      failPull = false;
+      await voice.join();
+      expect(voice.status.value, VoiceStatus.live);
+      expect(pulls.length, 2);
+    },
+  );
+
+  test(
+    'late remote failure cannot override leave and a queued rejoin',
+    () async {
+      await voice.join();
+      failPull = true;
+      pullResponse = Completer<void>();
+      requestingPull = Completer<void>();
+      voice.updatePeers(const [
+        VoicePeer(
+          conn: 'friend',
+          userId: 'friend',
+          sessionId: 'friend-session',
+          track: 'mic',
+          muted: false,
+        ),
+      ]);
+      await requestingPull!.future;
+      final leaving = voice.leave();
+      voice.updatePeers(const []);
+      final rejoining = voice.join();
+      pullResponse!.complete();
+      await leaving;
+      await rejoining;
+      expect(voice.status.value, VoiceStatus.live);
+      expect(peers, 2);
+      expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+      await event('connected', peer: 1);
+      expect(voice.lastJoinMs, isNull);
+      await event('connected', peer: 2);
+      expect(voice.lastJoinMs, isNotNull);
+    },
+  );
+
+  test('initial remote pull failure withdraws published microphone', () async {
+    failPull = true;
+    voice.updatePeers(const [
+      VoicePeer(
+        conn: 'friend',
+        userId: 'friend',
+        sessionId: 'friend-session',
+        track: 'mic',
+        muted: false,
+      ),
+    ]);
+    await expectLater(voice.join(), throwsA(isA<ApiException>()));
+    expect(voice.status.value, VoiceStatus.failed);
+    expect(announcements.last, {'t': 'voice', 'leave': true});
+    expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+  });
+
+  test(
+    'seven remote peers survive muted replacement and membership changes',
+    () async {
+      VoicePeer remote(int id, {String? session}) => VoicePeer(
+        conn: 'friend-$id',
+        userId: 'user-$id',
+        sessionId: session ?? 'remote-session-$id',
+        track: 'mic-$id',
+        muted: id.isEven,
+      );
+      List<Map<String, Object>> expectedTracks(Iterable<VoicePeer> members) => [
+        for (final member in members)
+          {
+            'location': 'remote',
+            'sessionId': member.sessionId,
+            'trackName': member.track,
+          },
+      ];
+      assignedMid = '0';
+      final members = [for (var id = 1; id <= 7; id++) remote(id)];
+      voice.updatePeers(members);
+      await voice.join();
+      await event('connected');
+      expect(pulls, hasLength(1));
+      expect(pulls.single['sessionId'], 'session-1');
+      expect(pulls.single['tracks'], expectedTracks(members));
+      voice.updatePeers(members);
+      await voice.join(); // Drain the serialized membership update.
+      expect(pulls, hasLength(1));
+      await voice.setMuted(true);
+      replacementPull = Completer<void>();
+      await event('failed');
+      await replacementPull!.future;
+      await voice.join();
+      expect(peers, 2);
+      expect(pulls, hasLength(2));
+      expect(pulls.last['sessionId'], 'session-2');
+      expect(pulls.last['tracks'], expectedTracks(members));
+      expect(voice.muted.value, isTrue);
+      expect(announcements.last, containsPair('sessionId', 'session-2'));
+      expect(announcements.last, containsPair('muted', true));
+      expect(
+        nativeCalls
+            .where(
+              (c) =>
+                  c.method == 'mediaStreamTrackSetEnable' &&
+                  c.arguments['trackId'] == 'mic-2',
+            )
+            .map((c) => c.arguments['enabled']),
+        [false],
+      );
+      final announcementCount = announcements.length;
+      await event('failed', peer: 1);
+      await event('connected', peer: 1);
+      expect(peers, 2);
+      expect(pulls, hasLength(2));
+      expect(announcements, hasLength(announcementCount));
+      expect(voice.lastJoinMs, isNull);
+      expect(voice.recovering, isTrue);
+      await event('connected', peer: 2);
+      expect(voice.lastRecoveryMs, isNotNull);
+      expect(voice.recovering, isFalse);
+
+      // One participant leaves and another reconnects with a fresh SFU session.
+      final updated = [
+        for (var id = 2; id <= 7; id++)
+          remote(id, session: id == 2 ? 'remote-session-2-new' : null),
+      ];
+      voice.updatePeers(updated);
+      await voice.join();
+      expect(closes, hasLength(1));
+      expect(closes.single['sessionId'], 'session-2');
+      expect(closes.single['mids'], ['1', '2']);
+      expect(closes.single['force'], false);
+      expect(
+        nativeCalls
+            .where((c) => c.method == 'rtpTransceiverSetDirection')
+            .map((c) => c.arguments),
+        [
+          {
+            'peerConnectionId': 'timing-2',
+            'transceiverId': 'remote-1',
+            'direction': 'inactive',
+          },
+          {
+            'peerConnectionId': 'timing-2',
+            'transceiverId': 'remote-2',
+            'direction': 'inactive',
+          },
+        ],
+      );
+      expect(pulls, hasLength(3));
+      expect(pulls.last['sessionId'], 'session-2');
+      expect(pulls.last['tracks'], expectedTracks([updated.first]));
+      voice.updatePeers(updated);
+      await voice.join();
+      expect(pulls, hasLength(3));
+      expect(closes, hasLength(1));
+    },
+  );
+
+  for (final leave in [false, true]) {
+    test('microphone offer overlaps session request, leave=$leave', () async {
+      sessionResponse = Completer<void>();
+      requestingSession = Completer<void>();
+      final joining = voice.join();
+      await requestingSession!.future;
+      await pumpEventQueue();
+      final offeredBeforeSession = nativeCalls.any(
+        (c) => c.method == 'setLocalDescription',
+      );
+      final leaving = leave ? voice.leave() : null;
+      sessionResponse!.complete();
+      await joining;
+      await leaving;
+      expect(offeredBeforeSession, isTrue);
+      expect(publishes.length, leave ? 0 : 1);
+      expect(voice.status.value, leave ? VoiceStatus.off : VoiceStatus.live);
+      if (leave) {
+        expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+        expect(
+          nativeCalls.where((c) => c.method == 'peerConnectionClose').length,
+          1,
+        );
+      }
+    });
+  }
+
+  test('failed parallel offer cleans up without publishing', () async {
+    failOffer = true;
+    await expectLater(voice.join(), throwsA(isA<String>()));
+    expect(voice.status.value, VoiceStatus.failed);
+    expect(publishes, isEmpty);
+    expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+    expect(
+      nativeCalls.where((c) => c.method == 'peerConnectionClose').length,
+      1,
+    );
+  });
+
+  test('failed parallel session cleans up without publishing', () async {
+    failSession = true;
+    await expectLater(voice.join(), throwsA(isA<ApiException>()));
+    expect(voice.status.value, VoiceStatus.failed);
+    expect(publishes, isEmpty);
+    expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+    expect(
+      nativeCalls.where((c) => c.method == 'peerConnectionClose').length,
+      1,
+    );
+  });
+
+  test('publishes the assigned microphone MID and local description', () async {
+    await voice.join();
+    final body = publishes.single;
+    expect((body['tracks'] as List).single, {
+      'location': 'local',
+      'mid': '7',
+      'trackName': 'mic',
+    });
+    expect(body['sessionDescription'], {
+      'type': 'offer',
+      'sdp': 'gathered-offer',
+    });
+    final calls = nativeCalls.map((c) => c.method).toList();
+    expect(
+      calls.indexOf('getTransceivers'),
+      greaterThan(calls.indexOf('setLocalDescription')),
+    );
+    expect(voice.status.value, VoiceStatus.live);
+  });
+
+  test(
+    'an unassigned microphone never sends a malformed publish and can retry',
+    () async {
+      assignedMid = '';
+      await expectLater(voice.join(), throwsStateError);
+      expect(publishes, isEmpty);
+      expect(announcements, isEmpty);
+      expect(voice.status.value, VoiceStatus.failed);
+      expect(nativeCalls.any((c) => c.method == 'peerConnectionClose'), isTrue);
+      assignedMid = '0';
+      await voice.join();
+      expect((publishes.single['tracks'] as List).single['mid'], '0');
+      expect(voice.status.value, VoiceStatus.live);
+    },
+  );
 
   test(
     'signalling completion alone has no connected join measurement',
@@ -369,6 +1154,7 @@ void main() {
         1,
       );
       expect(announcements, isEmpty);
+      expect(sessionRequests, 0);
       denyMicrophone = false;
       await voice.join();
       await event('connected');

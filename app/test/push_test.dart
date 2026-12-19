@@ -20,6 +20,7 @@ class FakeMessaging implements PushMessaging {
   String? token = 'fcm-token-1';
   Future<String?>? pendingToken;
   PushPayload? initial;
+  Future<PushPayload?>? launch;
   int permissionAsks = 0;
   final refresh = StreamController<String>.broadcast();
   Stream<String>? refreshStream;
@@ -39,7 +40,7 @@ class FakeMessaging implements PushMessaging {
   }
 
   @override
-  Future<PushPayload?> initialMessage() async => initial;
+  Future<PushPayload?> initialMessage() async => launch ?? initial;
   @override
   Stream<PushPayload> get onOpened => opened.stream;
   @override
@@ -366,6 +367,74 @@ void main() {
       fcm.initial = invite;
       await push.start();
       expect(links.pending.value, 'ABCDEFGH');
+    });
+
+    test('a newer tap wins even after the join flow took the code', () async {
+      final launch = Completer<PushPayload?>();
+      fcm.launch = launch.future;
+      final started = push.start();
+      fcm.opened.add(const PushPayload(partyId: 'K7Q2MXAB'));
+      await pumpEventQueue();
+      expect(links.take(), 'K7Q2MXAB');
+      launch.complete(invite);
+      await started;
+      expect(links.take(), isNull);
+      fcm.opened.add(invite);
+      await pumpEventQueue();
+      expect(links.take(), 'ABCDEFGH');
+    });
+
+    test('a newer app link survives a late launch notification', () async {
+      final stream = StreamController<Uri>();
+      final routed = InviteLinks(stream.stream);
+      final service = PushService(api: api, messaging: fcm, links: routed);
+      addTearDown(() async {
+        service.dispose();
+        routed.dispose();
+        await stream.close();
+      });
+      final launch = Completer<PushPayload?>();
+      fcm.launch = launch.future;
+      final started = service.start();
+      stream.add(Uri.parse('$host/j/K7Q2MXAB'));
+      await pumpEventQueue();
+      launch.complete(invite);
+      await started;
+      expect(routed.take(), 'K7Q2MXAB');
+    });
+
+    for (final change in ['switch accounts', 'sign out', 'dispose']) {
+      test('a pending launch invite expires on $change', () async {
+        fcm.token = null;
+        await push.onAuthChanged('alice');
+        final launch = Completer<PushPayload?>();
+        fcm.launch = launch.future;
+        final started = push.start();
+        switch (change) {
+          case 'switch accounts':
+            await push.onAuthChanged('bob');
+          case 'sign out':
+            await push.unregister();
+          case 'dispose':
+            push.dispose();
+        }
+        launch.complete(invite);
+        await started;
+        expect(links.take(), isNull);
+      });
+    }
+
+    test('first sign-in and an invalid tap keep the launch invite', () async {
+      final launch = Completer<PushPayload?>();
+      fcm.launch = launch.future;
+      final started = push.start();
+      fcm.opened.add(const PushPayload(partyId: 'invalid'));
+      fcm.opened.add(const PushPayload(url: '$host/j/%FF'));
+      await push.onAuthChanged('alice');
+      await pumpEventQueue();
+      launch.complete(invite);
+      await started;
+      expect(links.take(), 'ABCDEFGH');
     });
 
     test(

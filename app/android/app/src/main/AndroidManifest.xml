@@ -10,7 +10,7 @@
          asks after you've been in a room, never on launch. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
-        android:label="watch_party"
+        android:label="Watch Party"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

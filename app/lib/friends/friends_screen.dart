@@ -366,10 +366,16 @@ class _CodeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
+    final stacked =
+        MediaQuery.sizeOf(context).width <
+        24 * MediaQuery.textScalerOf(context).scale(14);
     return GlassCard(
-      child: Row(
+      child: Flex(
+        direction: stacked ? Axis.vertical : Axis.horizontal,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
+          Flexible(
+            fit: stacked ? FlexFit.loose : FlexFit.tight,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -469,12 +475,17 @@ class _PersonRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
+    final stacked =
+        MediaQuery.sizeOf(context).width <
+        24 * MediaQuery.textScalerOf(context).scale(14);
     return Padding(
       padding: const EdgeInsets.only(bottom: SyncRoom.gutterSm),
       child: GestureDetector(
         onLongPress: onLongPress,
         child: GlassCard(
-          child: Row(
+          child: Flex(
+            direction: stacked ? Axis.vertical : Axis.horizontal,
+            mainAxisSize: MainAxisSize.min,
             children: [
               InitialsAvatar(
                 name: name,
@@ -492,8 +503,12 @@ class _PersonRow extends StatelessWidget {
                       )
                     : null,
               ),
-              const SizedBox(width: SyncRoom.gutterMd),
-              Expanded(
+              const SizedBox(
+                width: SyncRoom.gutterMd,
+                height: SyncRoom.gutterMd,
+              ),
+              Flexible(
+                fit: stacked ? FlexFit.loose : FlexFit.tight,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -515,7 +530,10 @@ class _PersonRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: SyncRoom.gutterSm),
+              const SizedBox(
+                width: SyncRoom.gutterSm,
+                height: SyncRoom.gutterSm,
+              ),
               ...actions,
             ],
           ),
@@ -562,6 +580,7 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
   }
 
   Future<void> _go() async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -592,42 +611,44 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
         SyncRoom.gutterXl,
         SyncRoom.gutterXl + MediaQuery.viewInsetsOf(context).bottom,
       ),
-      child: SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Add a friend', style: theme.textTheme.titleLarge),
-            const SizedBox(height: SyncRoom.gutterSm),
-            Text(
-              mine == null
-                  ? 'Enter the friend code they shared with you.'
-                  : 'Enter the friend code they shared with you. '
-                        'Yours is $mine.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: s.onSurfaceVariant,
+      child: SingleChildScrollView(
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Add a friend', style: theme.textTheme.titleLarge),
+              const SizedBox(height: SyncRoom.gutterSm),
+              Text(
+                mine == null
+                    ? 'Enter the friend code they shared with you.'
+                    : 'Enter the friend code they shared with you. '
+                          'Yours is $mine.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: s.onSurfaceVariant,
+                ),
               ),
-            ),
-            const SizedBox(height: SyncRoom.gutterLg),
-            GlassField(
-              controller: _code,
-              hint: 'Friend code',
-              icon: Icons.person_add_alt,
-              textCapitalization: TextCapitalization.characters,
-              textInputAction: TextInputAction.go,
-              onSubmitted: (_) => _go(),
-              style: SyncRoom.monoSmall(s.onSurface)
-                  .copyWith(fontSize: 16, letterSpacing: 2),
-            ),
-            if (_error != null) HelperText(_error!, color: s.error),
-            const SizedBox(height: SyncRoom.gutterLg),
-            PrimaryPill(
-              label: 'Send request',
-              icon: Icons.send,
-              busy: _busy,
-              onPressed: _go,
-            ),
-          ],
+              const SizedBox(height: SyncRoom.gutterLg),
+              GlassField(
+                controller: _code,
+                hint: 'Friend code',
+                icon: Icons.person_add_alt,
+                textCapitalization: TextCapitalization.characters,
+                textInputAction: TextInputAction.go,
+                onSubmitted: (_) => _go(),
+                style: SyncRoom.monoSmall(s.onSurface)
+                    .copyWith(fontSize: 16, letterSpacing: 2),
+              ),
+              if (_error != null) HelperText(_error!, color: s.error),
+              const SizedBox(height: SyncRoom.gutterLg),
+              PrimaryPill(
+                label: 'Send request',
+                icon: Icons.send,
+                busy: _busy,
+                onPressed: _go,
+              ),
+            ],
+          ),
         ),
       ),
     );

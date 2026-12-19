@@ -27,6 +27,46 @@ import 'player_sync.dart';
 import 'sync_health.dart';
 import 'voice_availability.dart';
 
+/// Apply a manual catch-up to the current YouTube playback.
+Future<void> manualResyncPlayback(
+  PartySession session,
+  YoutubePlayerController player, {
+  required bool Function() isActive,
+}) async {
+  final state = session.state;
+  final host = session.hostId;
+  bool current() =>
+      isActive() &&
+      session.ready &&
+      session.clockReady &&
+      identical(state, session.state) &&
+      host == session.hostId;
+  if (state.mediaId == null || isCompanionId(state.mediaId) || !current()) {
+    return;
+  }
+  // A handoff or reconnect can complete while the native seek is pending.
+  // Once invalidated, this request stays invalid even if the role returns.
+  var invalidated = false;
+  void changed() {
+    if (!current()) invalidated = true;
+  }
+
+  session.addListener(changed);
+  try {
+    await player.seekTo(
+      seconds: state.expectedPosition(session.serverNow()),
+      allowSeekAhead: true,
+    );
+    if (!invalidated && current() && state.playing) await player.playVideo();
+  } on PlatformException {
+    // The player may be rebuilding. A later manual attempt can retry.
+  } on TimeoutException {
+    // Do not leave an unhandled future when the native view is unavailable.
+  } finally {
+    session.removeListener(changed);
+  }
+}
+
 bool _roomInputReady(BuildContext context, PartySession session) {
   if (session.ready) return true;
   ScaffoldMessenger.of(context).showSnackBar(
@@ -205,14 +245,8 @@ class _PartyScreenState extends State<PartyScreen> {
 
   /// "Resync now": jump straight to where the room is.
   Future<void> _resync() async {
-    final s = session.state;
-    if (s.mediaId == null) return;
     _tracker.reset();
-    await player.seekTo(
-      seconds: s.expectedPosition(session.serverNow()),
-      allowSeekAhead: true,
-    );
-    if (s.playing) await player.playVideo();
+    await manualResyncPlayback(session, player, isActive: () => mounted);
   }
 
   void _loadVideo() {
@@ -263,7 +297,22 @@ class _PartyScreenState extends State<PartyScreen> {
     title: widget.title,
     app: widget.app,
     session: session,
-    player: YoutubePlayer(controller: player),
+    player: YoutubePlayer(
+      controller: player,
+      controlsBuilder: (context, _) => ListenableBuilder(
+        listenable: session,
+        builder: (context, _) {
+          final companion =
+              CompanionApp.forMediaId(session.state.mediaId) != null;
+          final waiting =
+              session.state.mediaId == null &&
+              CompanionApp.forAppId(session.appId ?? widget.app.id) != null;
+          return companion || waiting
+              ? const SizedBox.shrink()
+              : _YoutubeDecorations(session: session);
+        },
+      ),
+    ),
     health: _health,
     voice: _voiceAvailability.available ? voice : null,
     events: _events,
@@ -344,6 +393,8 @@ class RoomView extends StatelessWidget {
       listenable: session,
       builder: (context, _) {
         if (session.roomFull) return RoomFullView(title: title);
+        // Scaffold removes the consumed keyboard inset from its body.
+        final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
         return Scaffold(
           backgroundColor: Colors.transparent,
           body: AmbientBackdrop(
@@ -352,7 +403,6 @@ class RoomView extends StatelessWidget {
                 final chatOn = session.me != null && session.chatOn;
                 // Keep room for chat: the player takes at most 30% of the
                 // height, and the controls step aside while typing.
-                final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
                 final playerHeight = math.min(
                   (box.maxWidth - 2 * SyncRoom.pageMargin) * 9 / 16,
                   box.maxHeight * 0.3,
@@ -374,7 +424,8 @@ class RoomView extends StatelessWidget {
                 final submit = pending == null
                     ? () => _submitVideo(context)
                     : () => _shareTitle(context, pending);
-                return Column(
+                final controls = Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     _RoomHeader(
                       title: title,
@@ -387,24 +438,20 @@ class RoomView extends StatelessWidget {
                     if (!session.ready)
                       const LinearProgressIndicator(minHeight: 2),
                     const SizedBox(height: SyncRoom.gutterLg),
-                    // The companion panel steps aside while typing.
-                    if (waiting && !session.isHost)
-                      Padding(
-                        padding: const EdgeInsets.all(SyncRoom.pageMargin),
-                        child: Text('Waiting for a title on ${roomApp.name}'),
-                      )
-                    else if (!waiting && !(companion && typing))
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: SyncRoom.pageMargin,
-                        ),
-                        child: companion
-                            ? CompanionPanel(session: session)
-                            : SizedBox(
-                                height: playerHeight,
-                                child: _Stage(session: session, player: player),
-                              ),
-                      ),
+                    // Preserve the native player when siblings change on welcome
+                    // or when a room switches temporarily to a companion title.
+                    _RoomMedia(
+                      key: const ValueKey('room-media'),
+                      session: session,
+                      player: player,
+                      showPlayer: !waiting && !companion,
+                      companion: companion,
+                      typing: typing,
+                      waitingText: waiting && !session.isHost
+                          ? 'Waiting for a title on ${roomApp.name}'
+                          : null,
+                      playerHeight: playerHeight,
+                    ),
                     if (!typing && !companion && !waiting)
                       _SyncCard(health: health, onResync: onResync),
                     if (!typing)
@@ -443,10 +490,41 @@ class RoomView extends StatelessWidget {
                           ),
                         ),
                       ),
+                  ],
+                );
+                // Keep the composer pinned. In short windows, scroll the
+                // controls rather than pushing chat behind the keyboard.
+                return Column(
+                  children: [
                     Expanded(
-                      child: chatOn
-                          ? _ChatList(session: session, events: events)
-                          : const SizedBox.shrink(),
+                      child: LayoutBuilder(
+                        builder: (context, available) {
+                          final height = available.maxHeight;
+                          final chatSpace = chatOn
+                              ? math.min(96.0, height * 0.35)
+                              : 0.0;
+                          return Column(
+                            children: [
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: height - chatSpace,
+                                ),
+                                child: SingleChildScrollView(
+                                  primary: false,
+                                  child: controls,
+                                ),
+                              ),
+                              if (chatOn)
+                                Expanded(
+                                  child: _ChatList(
+                                    session: session,
+                                    events: events,
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
                     ),
                     if (chatOn)
                       _ChatDock(
@@ -497,16 +575,16 @@ class _RoomHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Flexible(
-                      child: Text(
-                        title,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.titleMedium,
-                      ),
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.titleMedium,
                     ),
-                    const SizedBox(width: 4),
                     AppTag(app),
                   ],
                 ),
@@ -594,6 +672,85 @@ class _SyncStatus extends StatelessWidget {
   }
 }
 
+/// Lazily mounts YouTube once and keeps its native view for this room.
+/// Companion-only viewers never create a WebView. PlayerSync pauses an existing
+/// video when companion media is selected; hiding it must not reload its HTML.
+class _RoomMedia extends StatefulWidget {
+  const _RoomMedia({
+    super.key,
+    required this.session,
+    required this.player,
+    required this.showPlayer,
+    required this.companion,
+    required this.typing,
+    required this.waitingText,
+    required this.playerHeight,
+  });
+
+  final PartySession session;
+  final Widget player;
+  final bool showPlayer;
+  final bool companion;
+  final bool typing;
+  final String? waitingText;
+  final double playerHeight;
+
+  @override
+  State<_RoomMedia> createState() => _RoomMediaState();
+}
+
+class _RoomMediaState extends State<_RoomMedia> {
+  late bool _hasPlayer;
+
+  @override
+  void initState() {
+    super.initState();
+    _hasPlayer = widget.showPlayer;
+  }
+
+  @override
+  void didUpdateWidget(_RoomMedia oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _hasPlayer = _hasPlayer || widget.showPlayer;
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: SyncRoom.pageMargin),
+    child: Stack(
+      children: [
+        if (_hasPlayer)
+          Offstage(
+            key: const ValueKey('youtube-stage'),
+            offstage: !widget.showPlayer,
+            child: TickerMode(
+              enabled: widget.showPlayer,
+              child: SizedBox(
+                height: widget.playerHeight,
+                child: _Stage(session: widget.session, player: widget.player),
+              ),
+            ),
+          ),
+        if (widget.companion)
+          Offstage(
+            key: const ValueKey('companion-stage'),
+            offstage: widget.typing,
+            child: CompanionPanel(session: widget.session),
+          ),
+        if (!widget.showPlayer && !widget.companion)
+          const SizedBox(width: double.infinity, height: 64),
+        if (widget.waitingText case final String text) Text(text),
+        if (!widget.showPlayer)
+          Positioned.fill(
+            child: ReactionOverlay(reactions: widget.session.reactions),
+          )
+        else if (widget.player is! YoutubePlayer)
+          Positioned.fill(child: _YoutubeDecorations(session: widget.session)),
+      ],
+    ),
+  );
+}
+
 /// The rounded player with the crew's bubbles in the corner. Cameras are
 /// off by default, so the bubbles show initials; mint ring = in voice.
 class _Stage extends StatelessWidget {
@@ -604,8 +761,6 @@ class _Stage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
-    final inVoice = {for (final p in session.voicePeers) p.userId};
-    final crew = session.members.take(3).toList();
     return DecoratedBox(
       decoration: BoxDecoration(
         color: s.surfaceContainerLowest,
@@ -629,48 +784,65 @@ class _Stage extends StatelessWidget {
               Center(
                 child: Icon(Icons.smart_display, size: 40, color: s.outline),
               ),
-            Positioned.fill(
-              child: ReactionOverlay(reactions: session.reactions),
-            ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: Row(
-                children: [
-                  for (final m in crew)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 4),
-                      child: Tooltip(
-                        message: m.id == session.me?.id
-                            ? '${m.name} (you)'
-                            : m.name,
-                        child: InitialsAvatar(
-                          name: m.name,
-                          size: 36,
-                          ring: inVoice.contains(m.id) ? SyncRoom.mint : null,
-                          badge: inVoice.contains(m.id)
-                              ? Container(
-                                  width: 14,
-                                  height: 14,
-                                  decoration: const BoxDecoration(
-                                    color: SyncRoom.mint,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(
-                                    Icons.mic,
-                                    size: 10,
-                                    color: s.onSecondary,
-                                  ),
-                                )
-                              : null,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Native YouTube surfaces place decorations inside their overlay portal.
+class _YoutubeDecorations extends StatelessWidget {
+  const _YoutubeDecorations({required this.session});
+  final PartySession session;
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final inVoice = {for (final p in session.voicePeers) p.userId};
+    final crew = session.members.take(3).toList();
+    return IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(child: ReactionOverlay(reactions: session.reactions)),
+          Positioned(
+            top: 8,
+            right: 8,
+            child: Row(
+              children: [
+                for (final m in crew)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: Tooltip(
+                      message: m.id == session.me?.id
+                          ? '${m.name} (you)'
+                          : m.name,
+                      child: InitialsAvatar(
+                        name: m.name,
+                        size: 36,
+                        ring: inVoice.contains(m.id) ? SyncRoom.mint : null,
+                        badge: inVoice.contains(m.id)
+                            ? Container(
+                                width: 14,
+                                height: 14,
+                                decoration: const BoxDecoration(
+                                  color: SyncRoom.mint,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  Icons.mic,
+                                  size: 10,
+                                  color: s.onSecondary,
+                                ),
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -690,6 +862,9 @@ class _SyncCard extends StatelessWidget {
       builder: (context, h, _) {
         final theme = Theme.of(context);
         final s = theme.colorScheme;
+        final stackActions =
+            MediaQuery.sizeOf(context).width <
+            24 * MediaQuery.textScalerOf(context).scale(14);
         final (String title, String body, Widget trailing)? content =
             switch (h.phase) {
               SyncPhase.synced => null,
@@ -739,9 +914,17 @@ class _SyncCard extends StatelessWidget {
                         horizontal: 14,
                         vertical: 12,
                       ),
-                      child: Row(
+                      child: Flex(
+                        direction: stackActions
+                            ? Axis.vertical
+                            : Axis.horizontal,
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: stackActions
+                            ? CrossAxisAlignment.start
+                            : CrossAxisAlignment.center,
                         children: [
-                          Expanded(
+                          Flexible(
+                            fit: stackActions ? FlexFit.loose : FlexFit.tight,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -760,7 +943,10 @@ class _SyncCard extends StatelessWidget {
                               ],
                             ),
                           ),
-                          const SizedBox(width: SyncRoom.gutterMd),
+                          const SizedBox(
+                            width: SyncRoom.gutterMd,
+                            height: SyncRoom.gutterMd,
+                          ),
                           content.$3,
                         ],
                       ),
@@ -774,7 +960,7 @@ class _SyncCard extends StatelessWidget {
 }
 
 /// The voice capsule: `VOICE • 4`, mic, camera, "Pass remote".
-class _RoomControls extends StatelessWidget {
+class _RoomControls extends StatefulWidget {
   const _RoomControls({
     required this.session,
     required this.voice,
@@ -785,6 +971,45 @@ class _RoomControls extends StatelessWidget {
   /// Null when the server has no voice or the room turned it off.
   final CloudflareVoice? voice;
   final VoidCallback onPassRemote;
+
+  @override
+  State<_RoomControls> createState() => _RoomControlsState();
+}
+
+class _RoomControlsState extends State<_RoomControls> {
+  PartySession get session => widget.session;
+  CloudflareVoice? get voice => widget.voice;
+  VoidCallback get onPassRemote => widget.onPassRemote;
+  int _request = 0;
+  bool _joining = false;
+  bool _cancelling = false;
+
+  Future<void> _joinVoice(CloudflareVoice v) async {
+    if (_joining || _cancelling) return;
+    final request = ++_request;
+    setState(() => _joining = true);
+    try {
+      await _join(context, v, isCurrent: () => mounted && request == _request);
+    } finally {
+      if (mounted && request == _request) setState(() => _joining = false);
+    }
+  }
+
+  Future<void> _cancelJoin(CloudflareVoice v) async {
+    if (_cancelling) return;
+    _request++;
+    setState(() => _cancelling = true);
+    try {
+      await v.leave();
+    } finally {
+      if (mounted) {
+        setState(() {
+          _joining = false;
+          _cancelling = false;
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -809,6 +1034,7 @@ class _RoomControls extends StatelessWidget {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     final status = v?.status.value ?? VoiceStatus.off;
+    final pending = _joining || _cancelling || status == VoiceStatus.joining;
     final inCall = status == VoiceStatus.live;
     final muted = v?.muted.value ?? false;
     final String label;
@@ -820,7 +1046,8 @@ class _RoomControls extends StatelessWidget {
       // The server's list includes this phone once its mic is live.
       label = 'VOICE • ${session.voicePeers.length}';
     }
-    return DecoratedBox(
+    return Container(
+      constraints: BoxConstraints(minHeight: v == null ? 0 : 68),
       decoration: BoxDecoration(
         color: Glass.fill(s),
         borderRadius: Glass.pill,
@@ -837,19 +1064,50 @@ class _RoomControls extends StatelessWidget {
                   message: status == VoiceStatus.failed
                       ? 'Voice didn’t connect. Tap Join voice to retry.'
                       : '',
-                  child: StatusPill(
-                    label,
-                    tone: inCall || v == null
-                        ? PillTone.mint
-                        : PillTone.neutral,
-                    icon: v == null ? Icons.groups : Icons.graphic_eq,
-                  ),
+                  child: pending
+                      ? Semantics(
+                          liveRegion: true,
+                          label: _cancelling
+                              ? 'Cancelling voice connection'
+                              : 'Connecting to voice',
+                          child: ExcludeSemantics(
+                            child: Row(
+                              children: [
+                                const SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    _cancelling ? 'Cancelling…' : 'Connecting…',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : StatusPill(
+                          label,
+                          tone: inCall || v == null
+                              ? PillTone.mint
+                              : PillTone.neutral,
+                          icon: v == null ? Icons.groups : Icons.graphic_eq,
+                        ),
                 ),
               ),
             ),
             const SizedBox(width: SyncRoom.gutterSm),
             if (v != null) ...[
-              if (inCall) ...[
+              if (pending)
+                TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: _cancelling ? null : () => _cancelJoin(v),
+                  child: const Text('Cancel'),
+                )
+              else if (inCall) ...[
                 GlassIconButton(
                   icon: muted ? Icons.mic_off : Icons.mic,
                   tooltip: muted ? 'Unmute' : 'Mute',
@@ -867,9 +1125,7 @@ class _RoomControls extends StatelessWidget {
                   dense: true,
                   icon: Icons.mic,
                   label: 'Join voice',
-                  onPressed: status == VoiceStatus.joining
-                      ? null
-                      : () => _join(context, v),
+                  onPressed: () => _joinVoice(v),
                 ),
               const SizedBox(width: 4),
             ],
@@ -894,17 +1150,21 @@ class _RoomControls extends StatelessWidget {
   }
 }
 
-Future<void> _join(BuildContext context, CloudflareVoice v) async {
+Future<void> _join(
+  BuildContext context,
+  CloudflareVoice v, {
+  required bool Function() isCurrent,
+}) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     // join() reads muted when it creates the track, before publishing it.
     if (PrefsScope.of(context).joinMuted) {
       await v.setMuted(true);
-      if (!context.mounted) return;
+      if (!context.mounted || !isCurrent()) return;
     }
     await v.join();
   } catch (e) {
-    if (!context.mounted) return;
+    if (!context.mounted || !isCurrent()) return;
     final message = switch (e) {
       ApiException(status: 429) =>
         'You’ve reached the hourly voice limit. Try joining again later.',
@@ -936,7 +1196,11 @@ class _Reactions extends StatelessWidget {
         horizontal: SyncRoom.pageMargin,
         vertical: SyncRoom.gutterMd,
       ),
-      child: Row(
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: SyncRoom.gutterSm,
+        runSpacing: SyncRoom.gutterSm,
         children: [
           Text(
             'React',
@@ -944,18 +1208,14 @@ class _Reactions extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          const Spacer(),
           for (final (icon, color, emoji, name) in _items)
-            Padding(
-              padding: const EdgeInsets.only(left: SyncRoom.gutterSm),
-              child: GlassIconButton(
-                icon: icon,
-                size: 40,
-                iconColor: color,
-                color: Glass.fill(theme.colorScheme),
-                tooltip: '$name reaction',
-                onPressed: () => onReact(emoji),
-              ),
+            GlassIconButton(
+              icon: icon,
+              size: 40,
+              iconColor: color,
+              color: Glass.fill(theme.colorScheme),
+              tooltip: '$name reaction',
+              onPressed: () => onReact(emoji),
             ),
         ],
       ),
@@ -1268,6 +1528,7 @@ class _StatsSheetState extends State<SyncStatsSheet> {
     final peers = session.voicePeers;
     final unmuted = peers.where((peer) => !peer.muted).length;
     final joinMs = voice.lastJoinMs;
+    final stages = voice is CloudflareVoice ? voice.lastJoinTimings : null;
     final voiceState = voice.status.value;
     final voiceLine = [
       if (voice.recovering)
@@ -1280,6 +1541,10 @@ class _StatsSheetState extends State<SyncStatsSheet> {
       if (voice.lastRecoveryMs case final ms?) 'last recovery in $ms ms',
       if (connected && session.me != null)
         '${peers.length} on mic, $unmuted unmuted',
+      if (stages != null && stages.totalMs == joinMs)
+        "${stages.combined ? 'combined' : 'legacy'} · setup ${stages.setupMs} ms · "
+            'mic ${stages.captureMs} ms · offer ${stages.offerMs} ms · '
+            'publish ${stages.publishMs} ms · transport ${stages.transportMs} ms',
     ].join(' · ');
     return SyncReport.capture(
       stats: widget.stats,

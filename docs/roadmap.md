@@ -50,8 +50,12 @@ results identify a transport or audio limitation.
   fingerprints, iOS account requirements and the App Check rollout plan.
 - Verify Android and iOS link association, FCM and APNs delivery, microphone
   permission denial and recovery. Record results without storing credentials.
-- Exercise migrations against a disposable database. Require the documented
-  app, Worker, end-to-end and native build checks on the release revision.
+- Run `npm test` from `server/` on the release revision. The
+  [D1 upgrade test](../server/test/migration-upgrade.test.ts) populates a
+  disposable database through 0006 and applies 0007. It checks existing
+  data, compatibility with clients that omit creation keys, and key
+  uniqueness per host.
+- Require the documented app, Worker, end-to-end and native build checks.
   Confirm the app points to the intended Worker and repeat the phone checks.
 
 Keep camera bubbles and any voice-provider migration separate from this

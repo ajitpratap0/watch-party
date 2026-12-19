@@ -52,7 +52,7 @@ const MSG_PER_SEC = 10;
 const AT_BURST = 3;
 const AT_PER_SEC = 0.5;
 
-export type VoiceOp = "ice" | "session" | "tracks" | "renegotiate" | "close";
+export type VoiceOp = "ice" | "session" | "publish" | "tracks" | "renegotiate" | "close";
 export interface VoiceResult {
   status: number;
   body: Record<string, unknown>;
@@ -201,7 +201,35 @@ export class PartyRoom extends Server<Env> {
     const sfu = this.sfu();
     if (!sfu) return { status: 503, body: { error: "voice_unavailable" } };
     try {
-      if (op === "ice") return { status: 200, body: { iceServers: await sfu.iceServers() } };
+      if (op === "ice") return { status: 200, body: { iceServers: await sfu.iceServers(), supportsPublish: true } };
+      if (op === "publish") {
+        const offer = parseSessionDescription(body?.sessionDescription);
+        const tracks = parseTracks(body?.tracks);
+        if (!offer || offer.type !== "offer" || !tracks || tracks.length !== 1 ||
+            tracks[0].location !== "local" || tracks[0].trackName !== "mic" ||
+            Object.hasOwn(body, "sessionId")) {
+          return { status: 400, body: { error: "bad_publication" } };
+        }
+        let reserved: boolean;
+        try {
+          reserved = await reserveVoiceSession(this.env.DB, userId);
+        } catch {
+          return { status: 503, body: { error: "voice_unavailable" } };
+        }
+        if (!reserved) return { status: 429, body: { error: "rate_limited" } };
+        const created = await sfu.newSession();
+        const sessionId = created?.sessionId;
+        if (typeof sessionId !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(sessionId)) {
+          return { status: 502, body: { error: "sfu_error" } };
+        }
+        // Membership or room settings may change during allocation.
+        if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
+        if (!this.options.voiceOn) return { status: 403, body: { error: "voice_disabled" } };
+        await this.ctx.storage.put(SFU_KEY(sessionId), userId);
+        if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
+        const result = await sfu.newTracks(sessionId, { sessionDescription: offer, tracks });
+        return { status: 200, body: { ...result, sessionId } };
+      }
       if (op === "session") {
         let reserved: boolean;
         try {
@@ -249,7 +277,7 @@ export class PartyRoom extends Server<Env> {
         }
       }
     } catch (e) {
-      if (e instanceof SfuError) return { status: 502, body: { error: "sfu_error", detail: e.message } };
+      if (e instanceof SfuError) return { status: 502, body: op === "publish" ? { error: "sfu_error" } : { error: "sfu_error", detail: e.message } };
       throw e;
     }
     return { status: 404, body: { error: "unknown_op" } };

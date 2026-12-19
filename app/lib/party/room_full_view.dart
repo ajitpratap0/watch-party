@@ -22,37 +22,39 @@ class RoomFullView extends StatelessWidget {
       body: AmbientBackdrop(
         child: SafeArea(
           child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(SyncRoom.gutterXl),
-              child: GlassCard(
+            child: SingleChildScrollView(
+              child: Padding(
                 padding: const EdgeInsets.all(SyncRoom.gutterXl),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.group_off, size: 48, color: s.primary),
-                    const SizedBox(height: SyncRoom.gutterLg),
-                    Text(
-                      'This party is full ($maxMembers people max)',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: SyncRoom.gutterSm),
-                    Text(
-                      '“$title” already has everyone it can fit. Try again '
-                      'once someone leaves, or start your own party.',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: s.onSurfaceVariant,
+                child: GlassCard(
+                  padding: const EdgeInsets.all(SyncRoom.gutterXl),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.group_off, size: 48, color: s.primary),
+                      const SizedBox(height: SyncRoom.gutterLg),
+                      Text(
+                        'This party is full ($maxMembers people max)',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleLarge,
                       ),
-                    ),
-                    const SizedBox(height: SyncRoom.gutterLg),
-                    PrimaryPill(
-                      label: 'Back',
-                      icon: Icons.arrow_back,
-                      onPressed:
-                          onBack ?? () => Navigator.of(context).maybePop(),
-                    ),
-                  ],
+                      const SizedBox(height: SyncRoom.gutterSm),
+                      Text(
+                        '“$title” already has everyone it can fit. Try again '
+                        'once someone leaves, or start your own party.',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: s.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: SyncRoom.gutterLg),
+                      PrimaryPill(
+                        label: 'Back',
+                        icon: Icons.arrow_back,
+                        onPressed:
+                            onBack ?? () => Navigator.of(context).maybePop(),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

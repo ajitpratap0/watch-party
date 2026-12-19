@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
+import '../auth/account_feedback.dart';
 import '../auth/auth_service.dart';
 import '../sync/drift.dart';
 import '../prefs/app_prefs.dart';
@@ -29,10 +30,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
     try {
       await f();
-    } on FirebaseAuthException catch (e) {
-      _error = e.message ?? e.code;
     } catch (e) {
-      _error = '$e';
+      _error = accountFeedback(e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -209,8 +208,8 @@ class ProfileView extends StatelessWidget {
                   ),
                   const _ValueRow(
                     title: 'Room invites',
-                    subtitle: 'Push alerts when your crew starts watching',
-                    trailing: StatusPill('SOON'),
+                    subtitle: 'Direct invites use your phone’s notification permission',
+                    trailing: Icon(Icons.notifications_outlined),
                   ),
                   if (isGuest) ...[
                     const SizedBox(height: SyncRoom.section),
