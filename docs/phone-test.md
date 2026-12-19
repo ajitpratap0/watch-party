@@ -321,6 +321,44 @@ A separate mute check connected in 3.541 s with zero unmuted microphones.
 A later playback attempt hit the hourly limit. Both checks are excluded
 from the comparison. Keep two-way audio and guest playback checks open.
 
+## Voice joins across the #67 rollout
+
+On 19 December 2026 one POCO running Android 13 used the
+[same #63 APK](https://github.com/ajitpratap0/watch-party/actions/runs/50504127752)
+before and after the [#67 Worker release](https://github.com/ajitpratap0/watch-party/commit/ae1b3aeacb3b2a3c75b6684eb6bc10e3f49b5122).
+The host stayed in the same private room on Wi-Fi with playback paused.
+Microphone permission was already granted. The host left voice between
+attempts. All times are in milliseconds.
+
+| Worker | First join | Second | Third | Fourth | Fifth | Median |
+|---|---:|---:|---:|---:|---:|---:|
+| Before (#63) | 4530 | 3328 | 3649 | 3206 | 3416 | 3416 |
+| After (#67) | 3675 | 3136 | 3239 | 3821 | 3233 | 3239 |
+
+All ten joins connected. None met the two-second target. The median fell
+by 177 ms, but the ranges overlapped and each set had only five samples.
+These observations cannot establish that the release improved latency.
+
+| Median | Setup | Mic | Offer | Publish | Transport | Gathering wait | Answer application |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Before | 572 | 42 | 640 | 1411 | 779 | 502 | 28 |
+| After | 843 | 35 | 624 | 1347 | 660 | 501 | 28 |
+
+Each column has its own median. Gathering is part of offer, and applying
+the answer is part of publication. The gathering wait reached its 500 ms
+limit on every join. Each connection still completed.
+
+Publication was the longest stage in all ten attempts. After rollout the
+four Worker phases together took a median of 745 ms. Subtracting those phases
+and answer application from each publish reading left a median of 541 ms
+for transit and unmeasured work. During setup, the ICE request finished
+after audio routing on every join. Compare the request with its Worker
+timings when available to narrow down that delay.
+
+This run measures signalling and transport readiness. Speech delay, echo,
+guest playback and recovery after a network change still need separate
+checks.
+
 ## Repeat the voice test with detailed timings
 
 Use the [#63 Android build](https://github.com/ajitpratap0/watch-party/actions/runs/50504127752)
