@@ -225,6 +225,48 @@ describe("voice", () => {
     } finally { socket.ws.close(); }
   });
 
+  for (const op of ["session", "tracks", "renegotiate", "close"]) {
+    it(`hides upstream details for legacy ${op} and permits a manual retry`, async () => {
+      const code = await newParty(alice);
+      const socket = await join(code, alice);
+      await socket.next("welcome");
+      await env.DB.prepare("DELETE FROM voice_session_log WHERE user_id = ?").bind("alice").run();
+      const sfu = await withFakeSfu(code);
+      const { sessionId } = await (await voice(code, "session", alice)).json<{ sessionId: string }>();
+      const body = {
+        sessionId,
+        sessionDescription: { type: op === "renegotiate" ? "answer" : "offer", sdp: "v=0 fake" },
+        tracks: [{ location: "local", mid: "0", trackName: "mic" }],
+        mids: ["0"],
+      };
+      let failedCalls = 0;
+      const stub = env.PartyRoom.get(env.PartyRoom.idFromName(code));
+      await runInDurableObject(stub, (room: PartyRoom) => {
+        (room as unknown as { sfuFetch: typeof fetch }).sfuFetch = async () => {
+          failedCalls++;
+          return Response.json({ errorDescription: "private upstream diagnostics" }, { status: 503 });
+        };
+      });
+      try {
+        const response = await voice(code, op, alice, body);
+        expect(response.status).toBe(502);
+        expect(await response.json()).toEqual({ error: "sfu_error" });
+        expect(failedCalls).toBe(1);
+        const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM voice_session_log WHERE user_id = ?")
+          .bind("alice").first<{ n: number }>();
+        expect(count?.n).toBe(op === "session" ? 2 : 1);
+        await runInDurableObject(stub, (room: PartyRoom) => {
+          (room as unknown as { sfuFetch: typeof fetch }).sfuFetch = sfu.fetcher;
+        });
+        const retry = await voice(code, op, alice, body);
+        expect(retry.status).toBe(op === "session" ? 201 : 200);
+        expect(failedCalls).toBe(1);
+      } finally {
+        socket.ws.close();
+      }
+    });
+  }
+
   it("publishes, announces and pulls a mic track through the party server", async () => {
     const code = await newParty(alice);
     const a = await join(code, alice);

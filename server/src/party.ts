@@ -277,7 +277,7 @@ export class PartyRoom extends Server<Env> {
         }
       }
     } catch (e) {
-      if (e instanceof SfuError) return { status: 502, body: op === "publish" ? { error: "sfu_error" } : { error: "sfu_error", detail: e.message } };
+      if (e instanceof SfuError) return { status: 502, body: { error: "sfu_error" } };
       throw e;
     }
     return { status: 404, body: { error: "unknown_op" } };
