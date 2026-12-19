@@ -157,6 +157,9 @@ void main() {
         publishMs: 400,
         transportMs: 500,
         audioRoutingMs: 20,
+        iceGatheringWaitMs: 250,
+        iceGatheringTimedOut: combined,
+        answerApplicationMs: 17,
         iceRequestMs: 190,
         workerPublish: combined
             ? const VoicePublishTimings(
@@ -198,6 +201,14 @@ void main() {
       expect(
         copies.single,
         combined ? contains(workerDetail) : isNot(contains(workerDetail)),
+      );
+      final gatheringDetail =
+          'offer includes ICE gathering wait 250 ms (${combined ? 'timed out' : 'complete'})';
+      expect(find.textContaining(gatheringDetail), findsOneWidget);
+      expect(copies.single, contains(gatheringDetail));
+      expect(
+        copies.single,
+        contains('publish includes answer application 17 ms'),
       );
       expect(copies.single, isNot(contains(session.code)));
       expect(copies.single, isNot(contains('Private name')));
