@@ -23,6 +23,7 @@ void main() {
   var publishStatus = 200;
   var omitPublishedSession = false;
   String? publishedSession;
+  Object? publishTimingMs;
   final requests = <String>[];
   Completer<void>? iceResponse;
   Completer<void>? requestingIce;
@@ -79,6 +80,7 @@ void main() {
     publishStatus = 200;
     omitPublishedSession = false;
     publishedSession = null;
+    publishTimingMs = null;
     requests.clear();
     sessionResponse = null;
     requestingSession = null;
@@ -233,6 +235,7 @@ void main() {
                   'sessionId': publishedSession ?? 'session-$peers',
                 'sessionDescription': {'type': 'answer', 'sdp': 'test-answer'},
                 if (localTrackError) 'errorCode': 'track_failed',
+                'publishTimingMs': ?publishTimingMs,
               }),
               publishStatus,
             );
@@ -376,6 +379,73 @@ void main() {
     await voice.join();
     expect(requests, ['ice', 'session', 'tracks']);
   });
+
+  test(
+    'parallel setup and included Worker phases preserve connection total',
+    () async {
+      supportsPublish = true;
+      publishTimingMs = {'quota': 2, 'session': 4, 'ownership': 1, 'tracks': 5};
+      iceResponse = Completer<void>();
+      requestingIce = Completer<void>();
+      final joining = voice.join();
+      await requestingIce!.future;
+      final waiting = Stopwatch()..start();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final heldMs = waiting.elapsedMilliseconds;
+      iceResponse!.complete();
+      await joining;
+      await event('connected');
+      final timings = voice.lastJoinTimings!;
+      expect(timings.audioRoutingMs, inInclusiveRange(0, timings.setupMs));
+      expect(timings.iceRequestMs, inInclusiveRange(0, timings.setupMs));
+      expect(timings.iceRequestMs, greaterThanOrEqualTo(heldMs));
+      expect(timings.audioRoutingMs, lessThan(timings.iceRequestMs!));
+      expect(timings.workerPublish?.quotaMs, 2);
+      expect(timings.workerPublish?.sessionMs, 4);
+      expect(timings.workerPublish?.ownershipMs, 1);
+      expect(timings.workerPublish?.tracksMs, 5);
+      expect(timings.totalMs, voice.lastJoinMs);
+    },
+  );
+
+  test(
+    'Worker timing accepts integer bounds and ignores unrecognized fields',
+    () {
+      final parsed = VoicePublishTimings.fromJson({
+        'quota': 0,
+        'session': 60000,
+        'ownership': 0,
+        'tracks': 1,
+        'private': 'not part of diagnostics',
+      });
+      expect(parsed?.quotaMs, 0);
+      expect(parsed?.sessionMs, 60000);
+      expect(parsed?.ownershipMs, 0);
+      expect(parsed?.tracksMs, 1);
+    },
+  );
+
+  for (final invalid in [
+    null,
+    'private-data',
+    [],
+    {},
+    {'quota': -1, 'session': 4, 'ownership': 1, 'tracks': 5},
+    {'quota': 1.0, 'session': 4, 'ownership': 1, 'tracks': 5},
+    {'quota': true, 'session': 4, 'ownership': 1, 'tracks': 5},
+    {'quota': 60001, 'session': 4, 'ownership': 1, 'tracks': 5},
+    {'quota': 1, 'session': 4, 'ownership': 1},
+  ]) {
+    test('invalid optional Worker timing is ignored: $invalid', () async {
+      supportsPublish = true;
+      publishTimingMs = invalid;
+      await voice.join();
+      await event('connected');
+      expect(voice.status.value, VoiceStatus.live);
+      expect(voice.lastJoinTimings!.workerPublish, isNull);
+      expect(voice.lastJoinTimings!.totalMs, voice.lastJoinMs);
+    });
+  }
 
   test('capability permission denial allocates no session', () async {
     supportsPublish = true;

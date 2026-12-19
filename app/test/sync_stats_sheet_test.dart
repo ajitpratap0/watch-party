@@ -144,40 +144,71 @@ void main() {
   }
 
   for (final combined in [true, false]) {
-    testWidgets(
-      'voice stages are visible and safe to copy, combined=$combined',
-      (tester) async {
-        voice.status.value = VoiceStatus.live;
-        voice.lastJoinMs = 1500;
-        voice.lastJoinTimings = VoiceJoinTimings(
-          combined: combined,
-          setupMs: 200,
-          captureMs: 100,
-          offerMs: 300,
-          publishMs: 400,
-          transportMs: 500,
-        );
-        await mount(tester, scale: 1.5);
-        final path = combined ? 'combined' : 'legacy';
-        final detail =
-            '$path · setup 200 ms · mic 100 ms · offer 300 ms · '
-            'publish 400 ms · transport 500 ms';
-        await tester.scrollUntilVisible(
-          find.textContaining(detail),
-          150,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await copy(tester);
-        expect(copies.single, contains(detail));
-        expect(copies.single, isNot(contains(session.code)));
-        expect(copies.single, isNot(contains('Private name')));
-        expect(tester.takeException(), isNull);
-        voice.lastJoinMs = null;
-        await tester.pump(const Duration(seconds: 1));
-        await copy(tester);
-        expect(copies.last, isNot(contains(detail)));
-      },
-    );
+    testWidgets('voice stages are visible and safe to copy, combined=$combined', (
+      tester,
+    ) async {
+      voice.status.value = VoiceStatus.live;
+      voice.lastJoinMs = 1500;
+      voice.lastJoinTimings = VoiceJoinTimings(
+        combined: combined,
+        setupMs: 200,
+        captureMs: 100,
+        offerMs: 300,
+        publishMs: 400,
+        transportMs: 500,
+        audioRoutingMs: 20,
+        iceRequestMs: 190,
+        workerPublish: combined
+            ? const VoicePublishTimings(
+                quotaMs: 2,
+                sessionMs: 40,
+                ownershipMs: 3,
+                tracksMs: 50,
+              )
+            : null,
+      );
+      await mount(tester, scale: 1.5);
+      final path = combined ? 'combined' : 'legacy';
+      final detail =
+          '$path · setup 200 ms · mic 100 ms · offer 300 ms · '
+          'publish 400 ms · transport 500 ms';
+      await tester.scrollUntilVisible(
+        find.textContaining(detail),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await copy(tester);
+      expect(copies.single, contains(detail));
+      expect(
+        copies.single,
+        contains(
+          'setup includes audio routing 20 ms and ICE request 190 ms (parallel)',
+        ),
+      );
+      final workerDetail =
+          'publish includes Worker quota 2 ms · session 40 ms · ownership 3 ms · tracks 50 ms';
+      expect(
+        find.textContaining('setup includes audio routing 20 ms'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(workerDetail),
+        combined ? findsOneWidget : findsNothing,
+      );
+      expect(
+        copies.single,
+        combined ? contains(workerDetail) : isNot(contains(workerDetail)),
+      );
+      expect(copies.single, isNot(contains(session.code)));
+      expect(copies.single, isNot(contains('Private name')));
+      expect(tester.takeException(), isNull);
+      voice.lastJoinMs = null;
+      await tester.pump(const Duration(seconds: 1));
+      await copy(tester);
+      expect(copies.last, isNot(contains(detail)));
+      expect(copies.last, isNot(contains('setup includes')));
+      expect(copies.last, isNot(contains('publish includes Worker')));
+    });
   }
 
   testWidgets('voice report separates an outage from the last join', (
