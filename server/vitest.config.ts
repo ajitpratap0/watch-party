@@ -10,6 +10,8 @@ export default defineConfig(async () => {
         remoteBindings: false,
         wrangler: { configPath: "./wrangler.jsonc" },
         miniflare: {
+          // A disposable legacy-schema database, deliberately excluded from setup migrations.
+          d1Databases: { UPGRADE_DB: "migration-upgrade-test" },
           bindings: {
             TEST_MIGRATIONS: migrations,
             FIREBASE_PROJECT_ID: "demo-watch-party",
