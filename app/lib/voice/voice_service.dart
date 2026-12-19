@@ -10,6 +10,31 @@ import 'voice_plan.dart';
 
 enum VoiceStatus { off, joining, live, failed }
 
+/// Worker durations inside the ICE request, measured on a separate clock.
+class VoiceIceTimings {
+  const VoiceIceTimings({
+    required this.authMs,
+    required this.lookupMs,
+    required this.roomMs,
+  });
+  final int authMs;
+  final int lookupMs;
+  final int roomMs;
+
+  static VoiceIceTimings? fromJson(Object? value) {
+    if (value is! Map<Object?, Object?>) return null;
+    final values = [
+      for (final key in ['authMs', 'lookupMs', 'roomMs']) value[key],
+    ];
+    if (values.any((v) => v is! int || v < 0 || v > 60000)) return null;
+    return VoiceIceTimings(
+      authMs: values[0] as int,
+      lookupMs: values[1] as int,
+      roomMs: values[2] as int,
+    );
+  }
+}
+
 /// Worker durations included in publication, measured on a separate clock.
 class VoicePublishTimings {
   const VoicePublishTimings({
@@ -50,6 +75,7 @@ class VoiceJoinTimings {
     this.audioRoutingMs,
     this.iceRequestMs,
     this.workerPublish,
+    this.workerIce,
     this.iceGatheringWaitMs,
     this.iceGatheringTimedOut,
     this.answerApplicationMs,
@@ -65,6 +91,7 @@ class VoiceJoinTimings {
   final int? audioRoutingMs;
   final int? iceRequestMs;
   final VoicePublishTimings? workerPublish;
+  final VoiceIceTimings? workerIce;
 
   /// Initial candidate wait inside offer, excluding local description work.
   final int? iceGatheringWaitMs;
@@ -243,6 +270,7 @@ class CloudflareVoice implements VoiceService {
       setupStarted.stop();
       if (!_active(intent)) return;
       final setupDone = started.elapsedMilliseconds;
+      final workerIce = VoiceIceTimings.fromJson(ice['iceTimingMs']);
       var captureDone = setupDone;
       var offerDone = setupDone;
       var publishDone = setupDone;
@@ -282,6 +310,7 @@ class CloudflareVoice implements VoiceService {
             audioRoutingMs: audioRoutingMs,
             iceRequestMs: iceRequestMs,
             workerPublish: workerPublish,
+            workerIce: workerIce,
             iceGatheringWaitMs: gatheringWaitMs,
             iceGatheringTimedOut: gatheringTimedOut,
             answerApplicationMs: answerApplicationMs,

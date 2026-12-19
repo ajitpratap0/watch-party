@@ -201,6 +201,7 @@ void main() {
         iceGatheringTimedOut: combined,
         answerApplicationMs: 17,
         iceRequestMs: 190,
+        workerIce: const VoiceIceTimings(authMs: 2, lookupMs: 3, roomMs: 90),
         workerPublish: combined
             ? const VoicePublishTimings(
                 quotaMs: 2,
@@ -228,6 +229,10 @@ void main() {
           'setup includes audio routing 20 ms and ICE request 190 ms (parallel)',
         ),
       );
+      const iceDetail =
+          'ICE request includes Worker auth 2 ms · lookup 3 ms · room 90 ms';
+      expect(find.textContaining(iceDetail), findsOneWidget);
+      expect(copies.single, contains(iceDetail));
       final workerDetail =
           'publish includes Worker quota 2 ms · session 40 ms · ownership 3 ms · tracks 50 ms';
       expect(
@@ -253,6 +258,10 @@ void main() {
       expect(copies.single, isNot(contains(session.code)));
       expect(copies.single, isNot(contains('Private name')));
       expect(tester.takeException(), isNull);
+      voice.lastJoinMs = 1501;
+      await tester.pump(const Duration(seconds: 1));
+      await copy(tester);
+      expect(copies.last, isNot(contains(iceDetail)));
       voice.lastJoinMs = null;
       await tester.pump(const Duration(seconds: 1));
       await copy(tester);
