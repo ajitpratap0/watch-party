@@ -74,6 +74,12 @@ India and abroad. Companion playback cannot establish YouTube drift.
 Tap **Join voice** under the video. Use the mic button to mute and the
 red button to leave.
 
+Plan repeated joins around the limit of 30 voice session allocations per
+account in a rolling hour, shared across rooms. Once an attempt is reserved,
+an upstream failure still counts. If the hourly limit appears, stop and
+wait for older attempts to expire. Record it separately from connection
+times. Repeatedly tapping **Join voice** cannot free a slot.
+
 | Check | Pass |
 |---|---|
 | Join time on the Voice line in Sync stats | under 2 s |
@@ -267,6 +273,45 @@ In a separate muted join during playback, the connection took 4.066 s.
 The video advanced from 3:05 to 3:11 and the app showed zero unmuted
 microphones. This short host run cannot establish guest drift or verify
 what another listener heard.
+
+## Voice setup and publication
+
+On 19 December 2026 the same Android 13 host ran the [#57 debug build](https://github.com/ajitpratap0/watch-party/pull/57)
+on Wi-Fi before and after the [#58 Worker rollout](https://github.com/ajitpratap0/watch-party/commit/111f3bd86f08ba8a6f4bc98af2d9b1d9c732e586).
+The host stayed in one room with playback paused, microphone permission
+granted and voice disconnected between joins. Times are in ms.
+
+| Worker | First join | Second | Third | Fourth | Fifth | Median |
+|---|---:|---:|---:|---:|---:|---:|
+| Before (#54) | 3492 | 3177 | 3459 | 3790 | 3589 | 3492 |
+| After (#58) | 4049 | 3957 | 2835 | 3330 | 3191 | 3330 |
+
+All ten joins connected and missed the two-second target. The median
+fell by 162 ms. The first join took 557 ms longer after the rollout.
+These small samples do not establish a speed improvement.
+
+The ICE request finished last in all ten setups. After rollout its
+median was 571 ms, compared with 25 ms for parallel audio routing.
+Publication took 1,342 ms at the median. The Worker reported these
+durations inside each publication.
+
+| Join | Quota | Session | Ownership | Tracks | Worker sum | Phone publish | Remaining |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 239 | 205 | 0 | 344 | 788 | 1342 | 554 |
+| 2 | 230 | 201 | 0 | 503 | 934 | 1424 | 490 |
+| 3 | 234 | 108 | 0 | 220 | 562 | 1067 | 505 |
+| 4 | 229 | 179 | 0 | 453 | 861 | 1402 | 541 |
+| 5 | 232 | 137 | 0 | 390 | 759 | 1302 | 543 |
+
+The Worker sum had a median of 788 ms. Subtracting the four durations
+from the phone reading for each join left a median of 541 ms. That
+remainder includes work outside the measured phases, such as request
+handling, transit and applying the answer. Zero means zero reported
+whole milliseconds. A storage operation can still have occurred.
+
+A separate mute check connected in 3.541 s with zero unmuted microphones.
+A later playback attempt hit the hourly limit. Both checks are excluded
+from the comparison. Keep two-way audio and guest playback checks open.
 
 ## Report back
 
