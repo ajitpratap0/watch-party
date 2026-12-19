@@ -1454,6 +1454,7 @@ class _StatsSheetState extends State<SyncStatsSheet> {
     final peers = session.voicePeers;
     final unmuted = peers.where((peer) => !peer.muted).length;
     final joinMs = voice.lastJoinMs;
+    final stages = voice is CloudflareVoice ? voice.lastJoinTimings : null;
     final voiceState = voice.status.value;
     final voiceLine = [
       if (voice.recovering)
@@ -1466,6 +1467,10 @@ class _StatsSheetState extends State<SyncStatsSheet> {
       if (voice.lastRecoveryMs case final ms?) 'last recovery in $ms ms',
       if (connected && session.me != null)
         '${peers.length} on mic, $unmuted unmuted',
+      if (stages != null && stages.totalMs == joinMs)
+        "${stages.combined ? 'combined' : 'legacy'} · setup ${stages.setupMs} ms · "
+            'mic ${stages.captureMs} ms · offer ${stages.offerMs} ms · '
+            'publish ${stages.publishMs} ms · transport ${stages.transportMs} ms',
     ].join(' · ');
     return SyncReport.capture(
       stats: widget.stats,

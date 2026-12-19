@@ -319,6 +319,38 @@ void main() {
     },
   );
 
+  for (final combined in [false, true]) {
+    test(
+      'join timings sum to measured connection combined=$combined',
+      () async {
+        supportsPublish = combined;
+        await voice.join();
+        expect(voice.lastJoinTimings, isNull);
+        await event('connected');
+        final timings = voice.lastJoinTimings!;
+        expect(timings.combined, combined);
+        expect(timings.totalMs, voice.lastJoinMs);
+        expect(
+          [
+            timings.setupMs,
+            timings.captureMs,
+            timings.offerMs,
+            timings.publishMs,
+            timings.transportMs,
+          ].every((n) => n >= 0),
+          isTrue,
+        );
+        await event('connected');
+        expect(voice.lastJoinTimings, same(timings));
+        await voice.leave();
+        failIce = true;
+        await expectLater(voice.join(), throwsA(isA<ApiException>()));
+        expect(voice.lastJoinTimings, isNull);
+        expect(voice.lastJoinMs, isNull);
+      },
+    );
+  }
+
   test('old Worker keeps session and tracks requests', () async {
     await voice.join();
     expect(requests, ['ice', 'session', 'tracks']);

@@ -9,6 +9,25 @@ import 'voice_plan.dart';
 
 enum VoiceStatus { off, joining, live, failed }
 
+/// Elapsed stages for the latest confirmed connection, without identifiers.
+class VoiceJoinTimings {
+  const VoiceJoinTimings({
+    required this.setupMs,
+    required this.captureMs,
+    required this.offerMs,
+    required this.publishMs,
+    required this.transportMs,
+    required this.combined,
+  });
+  final int setupMs;
+  final int captureMs;
+  final int offerMs;
+  final int publishMs;
+  final int transportMs;
+  final bool combined;
+  int get totalMs => setupMs + captureMs + offerMs + publishMs + transportMs;
+}
+
 /// Voice in a party, independent of the provider behind it. Cloudflare
 /// Realtime is the day-one implementation; LiveKit would be another.
 abstract class VoiceService {
@@ -61,6 +80,8 @@ class CloudflareVoice implements VoiceService {
   final ValueNotifier<bool> muted = ValueNotifier(false);
   @override
   int? lastJoinMs;
+  VoiceJoinTimings? _lastJoinTimings;
+  VoiceJoinTimings? get lastJoinTimings => _lastJoinTimings;
   Stopwatch? _recovery;
   @override
   bool get recovering => _recovery != null;
@@ -110,6 +131,7 @@ class CloudflareVoice implements VoiceService {
       lastRecoveryMs = null;
     }
     lastJoinMs = null;
+    _lastJoinTimings = null;
     status.value = VoiceStatus.joining;
     try {
       // Routing and ICE configuration are independent. Await both before
@@ -122,6 +144,11 @@ class CloudflareVoice implements VoiceService {
         }),
       ]);
       if (!_active(intent)) return;
+      final setupDone = started.elapsedMilliseconds;
+      var captureDone = setupDone;
+      var offerDone = setupDone;
+      var publishDone = setupDone;
+      final publishTogether = ice['supportsPublish'] == true;
       final pc = await createPeerConnection({
         'iceServers': ice['iceServers'],
         'bundlePolicy': 'max-bundle',
@@ -135,7 +162,18 @@ class CloudflareVoice implements VoiceService {
         if (!connected || !signallingDone || failed || !identical(_pc, pc)) {
           return;
         }
-        lastJoinMs ??= started.elapsedMilliseconds;
+        if (lastJoinMs == null) {
+          final total = started.elapsedMilliseconds;
+          lastJoinMs = total;
+          _lastJoinTimings = VoiceJoinTimings(
+            setupMs: setupDone,
+            captureMs: captureDone - setupDone,
+            offerMs: offerDone - captureDone,
+            publishMs: publishDone - offerDone,
+            transportMs: total - publishDone,
+            combined: publishTogether,
+          );
+        }
         started.stop();
         if (_recovery case final timer?) {
           lastRecoveryMs = timer.elapsedMilliseconds;
@@ -200,7 +238,7 @@ class CloudflareVoice implements VoiceService {
       }
       // Older Workers allocate while gathering. A capable Worker allocates
       // and publishes in one request after permission and offer creation.
-      final publishTogether = ice['supportsPublish'] == true;
+      captureDone = started.elapsedMilliseconds;
       late RTCSessionDescription offer;
       if (publishTogether) {
         offer = await _microphoneOffer(pc);
@@ -230,6 +268,7 @@ class CloudflareVoice implements VoiceService {
         await _teardown();
         return;
       }
+      offerDone = started.elapsedMilliseconds;
       final res = await api.voice(
         code,
         publishTogether ? 'publish' : 'tracks',
@@ -264,6 +303,7 @@ class CloudflareVoice implements VoiceService {
         return;
       }
 
+      publishDone = started.elapsedMilliseconds;
       signallingDone = true;
       measureConnection();
       status.value = VoiceStatus.live;
@@ -275,6 +315,7 @@ class CloudflareVoice implements VoiceService {
         announce(Outgoing.voiceLeave());
       }
       lastJoinMs = null;
+      _lastJoinTimings = null;
       _recovery = null;
       status.value = VoiceStatus.failed;
       await _teardown();
@@ -351,6 +392,7 @@ class CloudflareVoice implements VoiceService {
           if (!_active(intent)) return;
           announce(Outgoing.voiceLeave());
           lastJoinMs = null;
+          _lastJoinTimings = null;
           lastRecoveryMs = null;
           _recovery = null;
           await _teardown();
