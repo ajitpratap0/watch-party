@@ -141,7 +141,7 @@ class _FriendsScreenState extends State<FriendsScreen>
         SyncRoom.pageMargin,
         SyncRoom.gutterLg,
         SyncRoom.pageMargin,
-        120,
+        SyncRoom.gutterXl,
       ),
       children: [
         const SectionHeader('Your crew', large: true),
@@ -486,6 +486,7 @@ class _PersonRow extends StatelessWidget {
       child: GestureDetector(
         onLongPress: onLongPress,
         child: GlassCard(
+          padding: const EdgeInsets.all(16),
           child: Flex(
             direction: stacked ? Axis.vertical : Axis.horizontal,
             mainAxisSize: MainAxisSize.min,
@@ -520,9 +521,10 @@ class _PersonRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium,
                     ),
+                    const SizedBox(height: 4),
                     Text(
                       subtitle,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: mono
                           ? SyncRoom.monoSmall(s.onSurfaceVariant)

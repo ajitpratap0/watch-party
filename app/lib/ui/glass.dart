@@ -1,5 +1,3 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:material_ui/material_ui.dart';
 
 import '../apps/streaming_apps.dart';
@@ -23,8 +21,7 @@ abstract final class Glass {
   static const pill = BorderRadius.all(Radius.circular(999));
 }
 
-/// The design's "animated gradient light" backdrop: three soft blobs of
-/// cobalt, mint and ember behind every screen.
+/// A single pool of light keeps the focus on the room content.
 class AmbientBackdrop extends StatelessWidget {
   const AmbientBackdrop({super.key, required this.child});
   final Widget child;
@@ -32,54 +29,18 @@ class AmbientBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
-    Widget blob(Color c, double size) => Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(color: c, shape: BoxShape.circle),
-    );
-    return ColoredBox(
-      color: s.surface,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: IgnorePointer(
-              child: ImageFiltered(
-                imageFilter: ImageFilter.blur(sigmaX: 64, sigmaY: 64),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned(
-                      left: -64,
-                      top: -96,
-                      child: blob(
-                        s.primaryContainer.withValues(alpha: 0.3),
-                        320,
-                      ),
-                    ),
-                    Positioned(
-                      right: -96,
-                      top: 288,
-                      child: blob(
-                        s.secondaryContainer.withValues(alpha: 0.2),
-                        288,
-                      ),
-                    ),
-                    Positioned(
-                      left: -80,
-                      bottom: 64,
-                      child: blob(
-                        s.tertiaryContainer.withValues(alpha: 0.15),
-                        288,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Positioned.fill(child: child),
-        ],
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: Alignment.topLeft,
+          radius: 1.35,
+          colors: [
+            Color.alphaBlend(s.primary.withValues(alpha: 0.10), s.surface),
+            s.surface,
+          ],
+        ),
       ),
+      child: SizedBox.expand(child: child),
     );
   }
 }
@@ -257,13 +218,15 @@ class GlassPillButton extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onPressed,
-        child: Padding(
+        child: Container(
+          constraints: BoxConstraints(minHeight: dense ? 36 : 48),
           padding: EdgeInsets.symmetric(
             horizontal: dense ? 12 : 16,
             vertical: dense ? 6 : 10,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (icon != null) ...[
                 Icon(icon, size: 16, color: fg),
@@ -306,15 +269,14 @@ class GlassDock extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 520),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: s.surfaceContainerHigh.withValues(alpha: 0.85),
+              color: s.surfaceContainer,
               borderRadius: Glass.pill,
               border: Border.all(color: s.onSurface.withValues(alpha: 0.1)),
               boxShadow: const [
                 BoxShadow(
-                  color: Color(0x40000000),
-                  blurRadius: 50,
-                  offset: Offset(0, 25),
-                  spreadRadius: -12,
+                  color: Color(0x1A000000),
+                  blurRadius: 16,
+                  offset: Offset(0, 5),
                 ),
               ],
             ),
@@ -333,7 +295,7 @@ class GlassHeader extends StatelessWidget implements PreferredSizeWidget {
   final Widget? trailing;
 
   @override
-  Size get preferredSize => const Size.fromHeight(61);
+  Size get preferredSize => const Size.fromHeight(64);
 
   @override
   Widget build(BuildContext context) {
@@ -348,9 +310,9 @@ class GlassHeader extends StatelessWidget implements PreferredSizeWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
             SyncRoom.pageMargin,
-            12,
+            8,
             SyncRoom.pageMargin,
-            12,
+            8,
           ),
           child: Row(
             children: [
@@ -375,6 +337,7 @@ class BackTitle extends StatelessWidget {
     children: [
       GlassIconButton(
         icon: icon,
+        size: 48,
         tooltip: 'Back',
         onPressed: () => Navigator.of(context).maybePop(),
       ),
@@ -554,7 +517,7 @@ class PrimaryPill extends StatelessWidget {
       style: FilledButton.styleFrom(
         backgroundColor: s.primary,
         foregroundColor: s.onPrimary,
-        minimumSize: const Size(0, 44),
+        minimumSize: const Size(0, 48),
         padding: const EdgeInsets.symmetric(horizontal: 16),
       ),
       onPressed: busy ? null : onPressed,
@@ -572,7 +535,14 @@ class PrimaryPill extends StatelessWidget {
           else if (icon != null)
             Icon(icon, size: 18),
           if (busy || icon != null) const SizedBox(width: 8),
-          Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+          Flexible(
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ],
       ),
     );

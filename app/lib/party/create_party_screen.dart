@@ -495,7 +495,7 @@ class _AppGrid extends StatelessWidget {
       crossAxisCount: 3,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: SyncRoom.gutterSm,
+      mainAxisSpacing: SyncRoom.gutterMd,
       crossAxisSpacing: SyncRoom.gutterSm,
       // The badge and single-line name need the same height on narrow phones.
       mainAxisExtent:
@@ -506,10 +506,11 @@ class _AppGrid extends StatelessWidget {
       children: [
         for (final app in StreamingApp.all)
           GlassCard(
+            radius: SyncRoom.radiusXl,
             onTap: onPick == null ? null : () => onPick!(app),
-            color: app == selected ? s.primary.withValues(alpha: 0.15) : null,
+            color: app == selected ? s.primary.withValues(alpha: 0.10) : null,
             borderColor: app == selected
-                ? s.primary.withValues(alpha: 0.7)
+                ? s.primary.withValues(alpha: 0.65)
                 : null,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -619,8 +620,9 @@ class _ModeTile extends StatelessWidget {
       toggled: on,
       enabled: onTap != null,
       child: GlassCard(
+        radius: SyncRoom.radiusXl,
         onTap: onTap,
-        color: on ? s.primary.withValues(alpha: 0.15) : null,
+        color: on ? s.primary.withValues(alpha: 0.10) : null,
         borderColor: on ? s.primary.withValues(alpha: 0.7) : null,
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
         child: Column(

@@ -878,7 +878,7 @@ class _SyncCard extends StatelessWidget {
                 'Try again to catch up.',
                 FilledButton(
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 40),
+                    minimumSize: const Size(48, 48),
                     padding: const EdgeInsets.symmetric(horizontal: 18),
                   ),
                   onPressed: onResync,
@@ -892,7 +892,9 @@ class _SyncCard extends StatelessWidget {
               ),
             };
         return AnimatedSize(
-          duration: const Duration(milliseconds: 200),
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
           child: content == null
               ? const SizedBox(width: double.infinity)
               : Padding(
@@ -905,8 +907,8 @@ class _SyncCard extends StatelessWidget {
                   child: Semantics(
                     liveRegion: true,
                     child: GlassCard(
-                      radius: 18,
-                      color: const Color(0xF5161924),
+                      radius: SyncRoom.radiusXl,
+                      color: s.surfaceContainerLow,
                       borderColor: h.phase == SyncPhase.recovered
                           ? s.secondary.withValues(alpha: 0.35)
                           : s.primary.withValues(alpha: 0.34),
@@ -1050,8 +1052,8 @@ class _RoomControlsState extends State<_RoomControls> {
       constraints: BoxConstraints(minHeight: v == null ? 0 : 68),
       decoration: BoxDecoration(
         color: Glass.fill(s),
-        borderRadius: Glass.pill,
-        border: Border.all(color: Glass.ringBright),
+        borderRadius: BorderRadius.circular(SyncRoom.radius2xl),
+        border: Border.all(color: Glass.ring),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1301,15 +1303,20 @@ class _Bubble extends StatelessWidget {
           const SizedBox(width: SyncRoom.gutterSm),
           Expanded(
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: Glass.fill(s),
+                color: mine
+                    ? Color.alphaBlend(
+                        s.primary.withValues(alpha: 0.09),
+                        s.surfaceContainerLow,
+                      )
+                    : s.surfaceContainerLow,
                 border: Border.all(color: Glass.ring),
                 borderRadius: const BorderRadius.only(
                   topLeft: Radius.circular(4),
-                  topRight: Radius.circular(24),
-                  bottomLeft: Radius.circular(24),
-                  bottomRight: Radius.circular(24),
+                  topRight: Radius.circular(16),
+                  bottomLeft: Radius.circular(16),
+                  bottomRight: Radius.circular(16),
                 ),
               ),
               child: Column(
@@ -1332,8 +1339,11 @@ class _Bubble extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 2),
-                  Text(m.text, style: theme.textTheme.bodyMedium),
+                  const SizedBox(height: 5),
+                  Text(
+                    m.text,
+                    style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+                  ),
                 ],
               ),
             ),
@@ -1409,7 +1419,7 @@ class _ChatDock extends StatelessWidget {
             style: IconButton.styleFrom(
               backgroundColor: s.primary,
               foregroundColor: s.onPrimary,
-              fixedSize: const Size.square(40),
+              minimumSize: const Size.square(48),
             ),
             onPressed: onSend,
             icon: const Icon(Icons.send, size: 18),
