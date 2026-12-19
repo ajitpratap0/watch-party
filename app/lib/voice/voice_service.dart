@@ -74,6 +74,19 @@ class CloudflareVoice implements VoiceService {
 
   static const trackName = 'mic';
 
+  // The WebView owns playback focus. A second GAIN request on first mic
+  // capture pauses the host video and propagates the pause to the room.
+  // Retain WebRTC's communication routing and speaker/Bluetooth policy.
+  static final androidAudioConfiguration = AndroidAudioConfiguration(
+    manageAudioFocus: false,
+    androidAudioMode: AndroidAudioMode.inCommunication,
+    androidAudioFocusMode: AndroidAudioFocusMode.gain,
+    androidAudioStreamType: AndroidAudioStreamType.voiceCall,
+    androidAudioAttributesUsageType:
+        AndroidAudioAttributesUsageType.voiceCommunication,
+    androidAudioAttributesContentType: AndroidAudioAttributesContentType.speech,
+  );
+
   @override
   final ValueNotifier<VoiceStatus> status = ValueNotifier(VoiceStatus.off);
   @override
@@ -543,9 +556,7 @@ class CloudflareVoice implements VoiceService {
         preferSpeakerOutput: true,
       );
     } else if (WebRTC.platformIsAndroid) {
-      await Helper.setAndroidAudioConfiguration(
-        AndroidAudioConfiguration.communication,
-      );
+      await Helper.setAndroidAudioConfiguration(androidAudioConfiguration);
       await Helper.setSpeakerphoneOnButPreferBluetooth();
     }
   }
