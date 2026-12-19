@@ -135,6 +135,9 @@ push-to-talk when video plays out loud.
 - Try the invite link and notification with the app open, backgrounded
   and closed. Each tap should open one preview for the intended room.
   Verify that sharing the link and entering the code work without push.
+- With the app closed, tap a notification for one room and immediately
+  open a link to a second room. Check that the later room stays visible.
+  Return home, then tap the first invite again. It should still work.
 - On a shared phone, sign out and switch accounts while registration is
   pending. Check which account receives a new invite. Repeat offline and
   after reconnecting. Record any notification for the previous account
