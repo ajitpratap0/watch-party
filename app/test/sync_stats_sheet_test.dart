@@ -143,6 +143,43 @@ void main() {
     await tester.pump();
   }
 
+  for (final host in [false, true]) {
+    for (final measured in [false, true]) {
+      testWidgets('playback guidance reflects host=$host, measured=$measured', (
+        tester,
+      ) async {
+        if (host) show(host: guest.id);
+        if (measured) {
+          stats.add(const DriftSample(at: 1, drift: 0.1, corrected: false));
+        }
+        await mount(tester, scale: 1.5);
+        if (host) {
+          expect(find.textContaining('Host readings'), findsOneWidget);
+          expect(find.textContaining('this phone'), findsOneWidget);
+          expect(find.textContaining('their device'), findsOneWidget);
+          expect(find.textContaining('Guest target'), findsNothing);
+        } else if (measured) {
+          expect(find.textContaining('Guest target'), findsOneWidget);
+          expect(
+            find.textContaining('95th percentile below 0.25 s'),
+            findsOneWidget,
+          );
+        } else {
+          expect(find.textContaining('this phone plays'), findsOneWidget);
+          expect(find.textContaining('room’s YouTube video'), findsOneWidget);
+        }
+        expect(find.textContaining('both players'), findsNothing);
+        await copy(tester);
+        expect(copies.single, contains('# role ${host ? 'host' : 'guest'}'));
+        expect(copies.single, contains('# samples ${measured ? 1 : 0},'));
+        expect(copies.single, isNot(contains('readings start')));
+        expect(copies.single, isNot(contains('Check guests')));
+        expect(copies.single, isNot(contains('Guest target')));
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
   for (final combined in [true, false]) {
     testWidgets('voice stages are visible and safe to copy, combined=$combined', (
       tester,
