@@ -16,6 +16,7 @@ void main() {
   late CloudflareVoice voice;
   var peers = 0;
   Completer<void>? remoteDescription;
+  Completer<void>? releaseTrackDisposal;
   Completer<void>? localTrackResponse;
   Completer<void>? requestingLocalTracks;
   var tokenDelay = Duration.zero;
@@ -101,6 +102,7 @@ void main() {
     sessionRequests = 0;
     peers = 0;
     remoteDescription = null;
+    releaseTrackDisposal = null;
     localTrackResponse = null;
     requestingLocalTracks = null;
     failIce = false;
@@ -134,6 +136,9 @@ void main() {
             (_) async => null,
           );
           return {'peerConnectionId': 'timing-$peers'};
+        case 'trackDispose':
+          await releaseTrackDisposal?.future;
+          return null;
         case 'getUserMedia':
           requestingMicrophone?.complete();
           await releaseMicrophone?.future;
@@ -1480,6 +1485,105 @@ void main() {
     await event('failed');
     expect(peers, 1);
   });
+
+  test(
+    'unexpected live closure releases capture and allows explicit retry',
+    () async {
+      await voice.join();
+      await event('connected');
+      await event('closed');
+      expect(voice.status.value, VoiceStatus.failed);
+      expect(
+        nativeCalls
+            .where((c) => c.method == 'trackDispose')
+            .map((c) => c.arguments['trackId']),
+        contains('mic-1'),
+      );
+      expect(announcements.where((a) => a['leave'] == true), hasLength(1));
+      expect(peers, 1);
+      expect(voice.lastJoinMs, isNull);
+      expect(voice.lastJoinTimings, isNull);
+      await voice.join();
+      await event('connected');
+      expect(voice.status.value, VoiceStatus.live);
+      await event('closed', peer: 1);
+      expect(voice.status.value, VoiceStatus.live);
+      expect(announcements.where((a) => a['leave'] == true), hasLength(1));
+      expect(peers, 2);
+    },
+  );
+
+  test(
+    'a synchronous failure listener retries only after native cleanup',
+    () async {
+      await voice.join();
+      await event('connected');
+      final disposal = Completer<void>();
+      releaseTrackDisposal = disposal;
+      Future<void>? retry;
+      void onStatus() {
+        if (voice.status.value == VoiceStatus.failed && retry == null) {
+          retry = voice.join();
+        }
+      }
+
+      voice.status.addListener(onStatus);
+      try {
+        await event('closed');
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        expect(retry, isNotNull);
+        expect(
+          peers,
+          1,
+          reason: 'Native disposal must finish before creating the retry peer',
+        );
+        expect(
+          announcements.where((a) => a.containsKey('sessionId')),
+          hasLength(1),
+        );
+      } finally {
+        voice.status.removeListener(onStatus);
+        disposal.complete();
+        await retry;
+      }
+      expect(peers, 2);
+      expect(voice.status.value, VoiceStatus.live);
+      expect(announcements.where((a) => a['leave'] == true), hasLength(1));
+    },
+  );
+
+  test(
+    'closure during publication never announces a live microphone',
+    () async {
+      supportsPublish = true;
+      sessionResponse = Completer<void>();
+      requestingSession = Completer<void>();
+      final pending = voice.join();
+      await requestingSession!.future;
+      await event('closed');
+      final closedStatus = voice.status.value;
+      expect(
+        nativeCalls
+            .where((c) => c.method == 'trackDispose')
+            .map((c) => c.arguments['trackId']),
+        contains('mic-1'),
+        reason: 'Capture must stop before the pending publication completes',
+      );
+      sessionResponse!.complete();
+      await pending;
+      expect(closedStatus, VoiceStatus.failed);
+      expect(voice.status.value, VoiceStatus.failed);
+      expect(announcements, isEmpty);
+      expect(
+        nativeCalls
+            .where((c) => c.method == 'trackDispose')
+            .map((c) => c.arguments['trackId']),
+        contains('mic-1'),
+      );
+      expect(voice.lastJoinMs, isNull);
+      expect(peers, 1);
+    },
+  );
 
   test('a closed transport cannot later confirm the same join', () async {
     await voice.join();

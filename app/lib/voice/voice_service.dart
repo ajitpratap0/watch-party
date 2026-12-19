@@ -353,7 +353,23 @@ class CloudflareVoice implements VoiceService {
           started.stop();
         }
         if (s == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+          final announced = status.value == VoiceStatus.live;
+          _wantsVoice = false;
+          _intent++;
+          _mic?.getAudioTracks().forEach((track) => track.enabled = false);
+          lastJoinMs = null;
+          _lastJoinTimings = null;
+          lastRecoveryMs = null;
           _recovery = null;
+          // Begin releasing capture even while a signalling request is pending.
+          final cleanup = _teardown().catchError((Object e) {
+            debugPrint('voice: cleanup failed (${e.runtimeType})');
+          });
+          // A manual retry must wait for native cleanup to finish.
+          unawaited(_serial(() => cleanup));
+          // Register the barrier before callbacks can request another join.
+          status.value = VoiceStatus.failed;
+          if (announced) announce(Outgoing.voiceLeave());
         }
         measureConnection();
         if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
