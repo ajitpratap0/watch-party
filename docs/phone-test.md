@@ -168,6 +168,36 @@ push-to-talk when video plays out loud.
   without the previous offset or reports. Repeat with a viewer leaving and
   returning, then check both a valid streaming link and a title search.
 
+## Android voice baseline
+
+On 19 December 2026, one Android 13 phone running the [#46 debug
+build](https://github.com/ajitpratap0/watch-party/pull/46) joined the same
+private room over Wi-Fi before and after the
+[Worker update](https://github.com/ajitpratap0/watch-party/commit/29c6f835b3c55f6962bbf96472ad2ad431f5bf63).
+The host kept playback paused and microphone permission was already granted.
+Each row records one join in milliseconds, in test order.
+
+| Path | Setup | Mic | Offer | Publish | Transport | Connected |
+|---|---:|---:|---:|---:|---:|---:|
+| Legacy 1 | 1213 | 28 | 1102 | 1020 | 597 | 3960 |
+| Legacy 2 | 1095 | 23 | 1239 | 1023 | 679 | 4059 |
+| Legacy 3 | 1193 | 39 | 1099 | 1040 | 612 | 3983 |
+| Combined 1 | 1249 | 24 | 643 | 1732 | 865 | 4513 |
+| Combined 2 | 1180 | 29 | 630 | 1522 | 682 | 4043 |
+| Combined 3 | 1141 | 37 | 634 | 1431 | 684 | 3927 |
+
+Both medians missed the two-second target. Legacy took 3.983 s and combined
+took 4.043 s. Six attempts on one phone cannot establish a regression or
+a speedup. Session allocation moves from **Offer** to **Publish**. The median
+of their sum per join was 2.139 s on legacy and 2.152 s on combined.
+
+In a separate muted join, playback advanced from 2:18 to 2:25 while the
+phone connected in 4.153 s. Sync stats showed one microphone and zero
+unmuted. Android reported no active capture after leaving or cancelling.
+These observations cover local state and WebRTC connectivity. Repeat with
+a listener to check audible speech, mute and echo, and time recovery on
+a network change.
+
 ## Report back
 
 Use one row per phone and attach its copied report. Reports include sample
