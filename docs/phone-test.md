@@ -198,6 +198,36 @@ These observations cover local state and WebRTC connectivity. Repeat with
 a listener to check audible speech, mute and echo, and time recovery on
 a network change.
 
+## Android voice retest
+
+Later on 19 December 2026, the [next Worker release](https://github.com/ajitpratap0/watch-party/commit/02b7eb805d273d89f9015fe0dc388561ac2d91ed)
+removed profile writes from voice requests. The same Android phone, #46
+build and room were used for five more combined joins on Wi-Fi. Playback
+was paused and microphone permission was already granted. Times are in ms.
+
+| Join | Setup | Mic | Offer | Publish | Transport | Connected |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 941 | 28 | 653 | 1338 | 666 | 3626 |
+| 2 | 1052 | 29 | 620 | 1405 | 978 | 4084 |
+| 3 | 934 | 31 | 632 | 1143 | 819 | 3559 |
+| 4 | 798 | 42 | 617 | 1321 | 678 | 3456 |
+| 5 | 1073 | 92 | 641 | 1144 | 588 | 3538 |
+
+The median was **3.559 s**, 484 ms below the [previous combined
+median](#android-voice-baseline). Every join still exceeded two seconds.
+The room clock's best ping also fell from 170–176 ms to 145–147 ms.
+That reading measures the room connection. It cannot isolate the time
+saved by removing database writes.
+
+A separate muted join took 3.606 s while playback advanced from 2:51 to
+2:57. The app showed zero unmuted microphones. Android reported no active
+capture after leaving or cancelling. Keep the listening checks open.
+
+For the next run, compare setup and publication on the same network and
+record the first join separately from later attempts. The medians for
+these stages were 941 ms and 1,321 ms respectively. Compute connection
+time from each complete attempt before taking the median.
+
 ## Report back
 
 Use one row per phone and attach its copied report. Reports include sample
