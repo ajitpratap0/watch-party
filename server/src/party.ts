@@ -210,6 +210,7 @@ export class PartyRoom extends Server<Env> {
             Object.hasOwn(body, "sessionId")) {
           return { status: 400, body: { error: "bad_publication" } };
         }
+        const started = performance.now();
         let reserved: boolean;
         try {
           reserved = await reserveVoiceSession(this.env.DB, userId);
@@ -217,7 +218,9 @@ export class PartyRoom extends Server<Env> {
           return { status: 503, body: { error: "voice_unavailable" } };
         }
         if (!reserved) return { status: 429, body: { error: "rate_limited" } };
+        const reservedAt = performance.now();
         const created = await sfu.newSession();
+        const allocatedAt = performance.now();
         const sessionId = created?.sessionId;
         if (typeof sessionId !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(sessionId)) {
           return { status: 502, body: { error: "sfu_error" } };
@@ -227,8 +230,18 @@ export class PartyRoom extends Server<Env> {
         if (!this.options.voiceOn) return { status: 403, body: { error: "voice_disabled" } };
         await this.ctx.storage.put(SFU_KEY(sessionId), userId);
         if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
+        const ownedAt = performance.now();
         const result = await sfu.newTracks(sessionId, { sessionDescription: offer, tracks });
-        return { status: 200, body: { ...result, sessionId } };
+        const publishedAt = performance.now();
+        // Elapsed phases only. Reserve this field after spreading upstream data
+        // so the media service cannot substitute its own measurements.
+        const publishTimingMs = {
+          quota: Math.floor(reservedAt - started),
+          session: Math.floor(allocatedAt - reservedAt),
+          ownership: Math.floor(ownedAt - allocatedAt),
+          tracks: Math.floor(publishedAt - ownedAt),
+        };
+        return { status: 200, body: { ...result, sessionId, publishTimingMs } };
       }
       if (op === "session") {
         let reserved: boolean;
