@@ -131,6 +131,11 @@ class CloudflareVoice implements VoiceService {
   int? lastJoinMs;
   VoiceJoinTimings? _lastJoinTimings;
   VoiceJoinTimings? get lastJoinTimings => _lastJoinTimings;
+  bool _hourlyLimitReached = false;
+
+  /// The latest failed attempt was rejected by the hourly voice quota.
+  bool get hourlyLimitReached =>
+      status.value == VoiceStatus.failed && _hourlyLimitReached;
   Stopwatch? _recovery;
   @override
   bool get recovering => _recovery != null;
@@ -181,6 +186,7 @@ class CloudflareVoice implements VoiceService {
     }
     lastJoinMs = null;
     _lastJoinTimings = null;
+    _hourlyLimitReached = false;
     status.value = VoiceStatus.joining;
     try {
       // Routing and ICE configuration are independent. Await both before
@@ -372,6 +378,8 @@ class CloudflareVoice implements VoiceService {
       await _syncPulls();
     } catch (e) {
       started.stop();
+      _hourlyLimitReached =
+          _active(intent) && e is ApiException && e.status == 429;
       if (_active(intent) && status.value == VoiceStatus.live) {
         announce(Outgoing.voiceLeave());
       }
@@ -416,6 +424,7 @@ class CloudflareVoice implements VoiceService {
   @override
   Future<void> leave() {
     _wantsVoice = false;
+    _hourlyLimitReached = false;
     _recovery = null;
     _intent++;
     _mic?.getAudioTracks().forEach((t) => t.enabled = false);
@@ -452,6 +461,7 @@ class CloudflareVoice implements VoiceService {
           debugPrint('voice: peer update failed (${e.runtimeType})');
           if (!_active(intent)) return;
           announce(Outgoing.voiceLeave());
+          _hourlyLimitReached = e is ApiException && e.status == 429;
           lastJoinMs = null;
           _lastJoinTimings = null;
           lastRecoveryMs = null;

@@ -52,6 +52,9 @@ class _Voice extends CloudflareVoice {
   bool recovering = false;
 
   @override
+  bool hourlyLimitReached = false;
+
+  @override
   VoiceJoinTimings? lastJoinTimings;
 }
 
@@ -210,6 +213,23 @@ void main() {
       expect(copies.last, isNot(contains('publish includes Worker')));
     });
   }
+
+  testWidgets('retains hourly limit in displayed and copied report', (
+    tester,
+  ) async {
+    voice.status.value = VoiceStatus.failed;
+    voice.hourlyLimitReached = true;
+    await mount(tester, scale: 1.5);
+    await tester.scrollUntilVisible(
+      find.textContaining('hourly voice limit reached'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.textContaining('hourly voice limit reached'), findsOneWidget);
+    await copy(tester);
+    expect(copies.single, contains('hourly voice limit reached'));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('voice report separates an outage from the last join', (
     tester,

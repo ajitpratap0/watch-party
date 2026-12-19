@@ -76,6 +76,9 @@ class _Voice extends CloudflareVoice {
   int joins = 0;
 
   @override
+  bool hourlyLimitReached = false;
+
+  @override
   void reannounce() => reannouncements++;
   @override
   Future<void> leave() async {
@@ -93,6 +96,8 @@ class _Voice extends CloudflareVoice {
       await joinResult!.future;
       return;
     }
+    hourlyLimitReached = true;
+    status.value = VoiceStatus.failed;
     throw ApiException(429, 'private server detail');
   }
 }
@@ -253,6 +258,32 @@ void main() {
       expect(find.text('Join voice'), findsNothing);
     },
   );
+
+  testWidgets('hourly limit remains visible after the toast expires', (
+    tester,
+  ) async {
+    client.welcome();
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await mount(tester);
+    tester.view.physicalSize = const Size(360, 800) * 3;
+    await tester.pump();
+    await tester.tap(find.text('Join voice'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.text('HOURLY LIMIT'), findsOneWidget);
+    expect(
+      find.byTooltip(
+        'You’ve reached the hourly voice limit. Try joining again later.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Join voice'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('join muted applies before the microphone can be published', (
     tester,
