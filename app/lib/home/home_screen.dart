@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
+import '../auth/account_feedback.dart';
 import '../prefs/app_prefs.dart';
 import '../party/room_flow.dart';
 import '../theme/syncroom.dart';
@@ -180,11 +181,14 @@ class HomeScreen extends StatelessWidget {
                       try {
                         await onLinkGoogle!();
                       } catch (e) {
-                        messenger.showSnackBar(
-                          const SnackBar(
-                            content: Text('Google sign-in didn’t finish'),
-                          ),
-                        );
+                        final message = accountFeedback(e);
+                        if (context.mounted &&
+                            messenger.mounted &&
+                            message != null) {
+                          messenger.showSnackBar(
+                            SnackBar(content: Text(message)),
+                          );
+                        }
                       }
                     },
                   ),

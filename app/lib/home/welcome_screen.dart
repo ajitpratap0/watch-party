@@ -1,7 +1,7 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
+import '../auth/account_feedback.dart';
 import '../auth/auth_service.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
@@ -21,6 +21,22 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   bool _busy = false;
   String? _error;
 
+  Future<void> _continueAsGuest() async {
+    final name = _name.text.trim();
+    if (name.isEmpty || name.length > 40) {
+      setState(() {
+        _error = name.isEmpty
+            ? 'Enter a name first'
+            : 'Use a name with 40 characters or fewer';
+      });
+      return;
+    }
+    await _run(() async {
+      await widget.auth.signInAsGuest(name);
+      await widget.api.setName(name);
+    });
+  }
+
   @override
   void dispose() {
     _name.dispose();
@@ -34,10 +50,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     });
     try {
       await f();
-    } on FirebaseAuthException catch (e) {
-      _error = e.message ?? e.code;
     } catch (e) {
-      _error = '$e';
+      _error = accountFeedback(e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -115,14 +129,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               const SizedBox(height: SyncRoom.gutterMd),
               GlassPillButton(
                 label: 'Continue as guest',
-                onPressed: _busy
-                    ? null
-                    : () => _run(() async {
-                        final n = _name.text.trim();
-                        if (n.isEmpty) throw 'Enter a name first';
-                        await widget.auth.signInAsGuest(n);
-                        await widget.api.setName(n);
-                      }),
+                onPressed: _busy ? null : _continueAsGuest,
               ),
               if (_error != null) HelperText(_error!, color: s.error),
             ],
