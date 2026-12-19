@@ -442,23 +442,35 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                     ),
                   ],
                   if (_error != null) HelperText(_error!, color: s.error),
-                  Row(
-                    children: [
-                      GlassPillButton(
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final invite = GlassPillButton(
                         label: 'Invite',
                         icon: Icons.share,
                         onPressed: _busy || !_modesSaved ? null : _invite,
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: PrimaryPill(
-                          label: 'Launch watch room',
-                          icon: Icons.play_arrow,
-                          busy: _busy,
-                          onPressed: _busy || !_modesSaved ? null : _launch,
-                        ),
-                      ),
-                    ],
+                      );
+                      final launch = PrimaryPill(
+                        label: 'Launch watch room',
+                        icon: Icons.play_arrow,
+                        busy: _busy,
+                        onPressed: _busy || !_modesSaved ? null : _launch,
+                      );
+                      final labelSize = MediaQuery.textScalerOf(context)
+                          .scale(14);
+                      if (constraints.maxWidth < 18 * labelSize) {
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [invite, const SizedBox(height: 4), launch],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          invite,
+                          const SizedBox(width: 4),
+                          Expanded(child: launch),
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),

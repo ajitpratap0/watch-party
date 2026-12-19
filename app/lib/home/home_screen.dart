@@ -48,7 +48,7 @@ class HomeScreen extends StatelessWidget {
       children: [
         // Crew row: start a party, or hop back into a recent room.
         SizedBox(
-          height: 92,
+          height: 76 + MediaQuery.textScalerOf(context).scale(16),
           child: ListView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(
@@ -274,8 +274,11 @@ class _HeroStage extends StatelessWidget {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     final first = userName.trim().split(' ').first;
+    final stacked =
+        MediaQuery.sizeOf(context).width <
+        24 * MediaQuery.textScalerOf(context).scale(14);
     return Container(
-      height: 300,
+      constraints: const BoxConstraints(minHeight: 300),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(SyncRoom.radius3xl),
         border: Border.all(color: Glass.ringBright),
@@ -303,43 +306,61 @@ class _HeroStage extends StatelessWidget {
       padding: const EdgeInsets.all(SyncRoom.gutterLg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          const Row(
+          const Wrap(
+            spacing: SyncRoom.gutterSm,
+            runSpacing: SyncRoom.gutterSm,
             children: [
               StatusPill('YOUTUBE'),
-              SizedBox(width: SyncRoom.gutterSm),
               StatusPill('VOICE', tone: PillTone.mint, icon: Icons.mic),
             ],
           ),
-          const Spacer(),
-          Text(
-            first.isEmpty ? 'Your crew, in sync' : 'Hi $first, ready to watch?',
-            style: theme.textTheme.headlineMedium,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Start a room, share the code, and everyone plays in sync.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: s.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: SyncRoom.gutterLg),
-          Row(
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: PrimaryPill(
-                  label: 'Jump in',
-                  icon: Icons.play_arrow,
-                  onPressed: onJumpIn,
+              const SizedBox(height: SyncRoom.gutterLg),
+              Text(
+                first.isEmpty
+                    ? 'Your crew, in sync'
+                    : 'Hi $first, ready to watch?',
+                style: theme.textTheme.headlineMedium,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Start a room, share the code, and everyone plays in sync.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: s.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(width: SyncRoom.gutterSm),
-              Expanded(
-                child: GlassPillButton(
-                  label: 'Start party',
-                  icon: Icons.add_circle_outline,
-                  onPressed: onStart,
-                ),
+              const SizedBox(height: SyncRoom.gutterLg),
+              Flex(
+                direction: stacked ? Axis.vertical : Axis.horizontal,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    fit: stacked ? FlexFit.loose : FlexFit.tight,
+                    child: PrimaryPill(
+                      label: 'Jump in',
+                      icon: Icons.play_arrow,
+                      onPressed: onJumpIn,
+                    ),
+                  ),
+                  const SizedBox(
+                    width: SyncRoom.gutterSm,
+                    height: SyncRoom.gutterSm,
+                  ),
+                  Flexible(
+                    fit: stacked ? FlexFit.loose : FlexFit.tight,
+                    child: GlassPillButton(
+                      label: 'Start party',
+                      icon: Icons.add_circle_outline,
+                      onPressed: onStart,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

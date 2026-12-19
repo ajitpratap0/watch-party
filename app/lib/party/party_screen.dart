@@ -541,16 +541,16 @@ class _RoomHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Flexible(
-                      child: Text(
-                        title,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.titleMedium,
-                      ),
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.titleMedium,
                     ),
-                    const SizedBox(width: 4),
                     AppTag(app),
                   ],
                 ),
@@ -828,6 +828,9 @@ class _SyncCard extends StatelessWidget {
       builder: (context, h, _) {
         final theme = Theme.of(context);
         final s = theme.colorScheme;
+        final stackActions =
+            MediaQuery.sizeOf(context).width <
+            24 * MediaQuery.textScalerOf(context).scale(14);
         final (String title, String body, Widget trailing)? content =
             switch (h.phase) {
               SyncPhase.synced => null,
@@ -877,9 +880,17 @@ class _SyncCard extends StatelessWidget {
                         horizontal: 14,
                         vertical: 12,
                       ),
-                      child: Row(
+                      child: Flex(
+                        direction: stackActions
+                            ? Axis.vertical
+                            : Axis.horizontal,
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: stackActions
+                            ? CrossAxisAlignment.start
+                            : CrossAxisAlignment.center,
                         children: [
-                          Expanded(
+                          Flexible(
+                            fit: stackActions ? FlexFit.loose : FlexFit.tight,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -898,7 +909,10 @@ class _SyncCard extends StatelessWidget {
                               ],
                             ),
                           ),
-                          const SizedBox(width: SyncRoom.gutterMd),
+                          const SizedBox(
+                            width: SyncRoom.gutterMd,
+                            height: SyncRoom.gutterMd,
+                          ),
                           content.$3,
                         ],
                       ),
@@ -1074,7 +1088,11 @@ class _Reactions extends StatelessWidget {
         horizontal: SyncRoom.pageMargin,
         vertical: SyncRoom.gutterMd,
       ),
-      child: Row(
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: SyncRoom.gutterSm,
+        runSpacing: SyncRoom.gutterSm,
         children: [
           Text(
             'React',
@@ -1082,18 +1100,14 @@ class _Reactions extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          const Spacer(),
           for (final (icon, color, emoji, name) in _items)
-            Padding(
-              padding: const EdgeInsets.only(left: SyncRoom.gutterSm),
-              child: GlassIconButton(
-                icon: icon,
-                size: 40,
-                iconColor: color,
-                color: Glass.fill(theme.colorScheme),
-                tooltip: '$name reaction',
-                onPressed: () => onReact(emoji),
-              ),
+            GlassIconButton(
+              icon: icon,
+              size: 40,
+              iconColor: color,
+              color: Glass.fill(theme.colorScheme),
+              tooltip: '$name reaction',
+              onPressed: () => onReact(emoji),
             ),
         ],
       ),
