@@ -239,8 +239,8 @@ class _CompanionPanelState extends State<CompanionPanel> {
           const SizedBox(height: SyncRoom.gutterSm),
           Semantics(
             liveRegion: big != null,
-            child: SizedBox(
-              height: 64,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 64),
               child: Center(
                 child: big != null
                     ? Text(
