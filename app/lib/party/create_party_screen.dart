@@ -1,5 +1,4 @@
-import 'dart:convert';
-import 'dart:math';
+import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +9,7 @@ import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
 import '../links/invite_links.dart';
 import '../prefs/app_prefs.dart';
+import '../prefs/pending_creation.dart';
 import '../sync/protocol.dart' show maxTitleLength;
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
@@ -49,8 +49,10 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   PartyInfo? _party;
   bool _busy = false;
   String? _error;
-  (String, String, bool, bool)? _creationSettings;
+  CreationSettings? _creationSettings;
   String? _creationKey;
+  int? _accountGeneration;
+  bool _restored = false;
 
   bool get _settingsLocked => _busy || _party != null;
 
@@ -65,10 +67,47 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     _name = TextEditingController(
       text: first.isEmpty ? 'Watch party' : '$first’s watch party',
     );
+    _name.addListener(_titleEdited);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_accountGeneration != null) return;
+    final pending = PrefsScope.of(context).pendingCreation;
+    _accountGeneration = pending.generation;
+    final restored = pending.restore(widget.api.base);
+    if (restored == null) return;
+    final settings = restored.settings;
+    _name.text = settings.$1;
+    _app = StreamingApp.byId(settings.$2)!;
+    _chat = settings.$3;
+    _voice = settings.$4;
+    _creationSettings = settings;
+    _creationKey = restored.key;
+    _restored = true;
+  }
+
+  void _edited() {
+    if (!mounted || _settingsLocked || _creationKey == null) return;
+    final key = _creationKey;
+    _creationSettings = null;
+    _creationKey = null;
+    _restored = false;
+    unawaited(
+      PrefsScope.of(context).pendingCreation
+          .clear(key: key)
+          .catchError((Object _) {}),
+    );
+  }
+
+  void _titleEdited() {
+    if (_creationSettings != null && _creationSettings!.$1 != _title) _edited();
   }
 
   @override
   void dispose() {
+    _name.removeListener(_titleEdited);
     _link.dispose();
     _showTitle.dispose();
     _name.dispose();
@@ -81,30 +120,47 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   /// The room is created on first need (Invite or Launch), once.
   Future<PartyInfo?> _ensureParty() async {
     if (_busy) return null;
+    final pending = PrefsScope.of(context).pendingCreation;
+    if (_accountGeneration != pending.generation) {
+      setState(() => _error = 'Your account changed. Go back and start again.');
+      return null;
+    }
     if (_party != null) return _modesSaved ? _party : null;
     setState(() {
       _busy = true;
       _error = null;
     });
+    final generation = pending.generation;
+    final api = widget.api;
+    bool current() =>
+        mounted &&
+        pending.generation == generation &&
+        identical(widget.api, api);
     try {
       // Retain an intent across an uncertain response. An edited room is a
       // separate intent, even if an earlier request reached the Worker.
       final settings = (_title, _app.id, _chat, _voice);
-      if (_creationSettings != settings) {
-        final random = Random.secure();
-        _creationKey = base64Url.encode(
-          List<int>.generate(24, (_) => random.nextInt(256)),
-        );
-        _creationSettings = settings;
+      if (pending.account != null) {
+        _creationKey = await pending.begin(api.base, settings);
+      } else if (_creationSettings != settings) {
+        _creationKey = PendingCreation.newKey();
       }
-      final p = await widget.api.createParty(
+      _creationSettings = settings;
+      if (!current()) return null;
+      final key = _creationKey!;
+      final p = await api.createParty(
         title: _title,
-        idempotencyKey: _creationKey,
+        idempotencyKey: key,
         appId: _app.id,
         chatOn: _chat,
         voiceOn: _voice,
       );
-      if (!mounted) return null;
+      if (!current()) return null;
+      if (pending.account != null && !pending.isCurrent(generation, key)) {
+        return null;
+      }
+      await pending.clear(key: key);
+      if (!current()) return null;
       setState(() {
         _party = p;
         if (!_modesSaved) {
@@ -116,7 +172,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       });
       return _modesSaved ? p : null;
     } catch (e) {
-      if (mounted) {
+      if (current()) {
         setState(() {
           _error = e is ApiTimeoutException
               ? 'Couldn’t confirm the room. Retry here with the same settings. '
@@ -132,7 +188,12 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
 
   Future<void> _invite() async {
     final p = await _ensureParty();
-    if (p == null || !mounted) return;
+    if (p == null ||
+        !mounted ||
+        _accountGeneration !=
+            PrefsScope.of(context).pendingCreation.generation) {
+      return;
+    }
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -154,9 +215,18 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       return;
     }
     final p = await _ensureParty();
-    if (p == null || !mounted) return;
+    if (p == null ||
+        !mounted ||
+        _accountGeneration !=
+            PrefsScope.of(context).pendingCreation.generation) {
+      return;
+    }
     await PrefsScope.of(context).rememberRoom(p.id, p.title);
-    if (!mounted) return;
+    if (!mounted ||
+        _accountGeneration !=
+            PrefsScope.of(context).pendingCreation.generation) {
+      return;
+    }
     await Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => PartyScreen(
@@ -193,6 +263,8 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       );
       return;
     }
+    if (_app == app) return;
+    _edited();
     setState(() => _app = app);
   }
 
@@ -305,7 +377,10 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                           on: _voice,
                           onTap: _settingsLocked
                               ? null
-                              : () => setState(() => _voice = !_voice),
+                              : () {
+                                  _edited();
+                                  setState(() => _voice = !_voice);
+                                },
                         ),
                       ),
                       const SizedBox(width: SyncRoom.gutterSm),
@@ -325,7 +400,10 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                           on: _chat,
                           onTap: _settingsLocked
                               ? null
-                              : () => setState(() => _chat = !_chat),
+                              : () {
+                                  _edited();
+                                  setState(() => _chat = !_chat);
+                                },
                         ),
                       ),
                     ],
@@ -353,6 +431,16 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (_restored && _party == null) ...[
+                    const HelperText(
+                      'Unconfirmed room settings restored. Retry to confirm.',
+                    ),
+                    GlassPillButton(
+                      label: 'Start fresh',
+                      icon: Icons.add,
+                      onPressed: _busy ? null : () => setState(_edited),
+                    ),
+                  ],
                   if (_error != null) HelperText(_error!, color: s.error),
                   Row(
                     children: [

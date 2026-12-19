@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../apps/streaming_apps.dart';
+import 'pending_creation.dart';
 
 /// A room this phone created or joined, for the home screen's crew row.
 class RecentRoom {
@@ -15,7 +16,7 @@ class RecentRoom {
 /// The legacy "linked" preference stores saved apps. It conveys no
 /// information about account or subscription status.
 class AppPrefs extends ChangeNotifier {
-  AppPrefs(this._store) {
+  AppPrefs(this._store) : pendingCreation = PendingCreation(_store) {
     _linked = {...?_store.getStringList(_kLinked)}
         .where((id) => StreamingApp.byId(id) != null)
         .toSet();
@@ -38,6 +39,7 @@ class AppPrefs extends ChangeNotifier {
   static const maxRecent = 8;
 
   final SharedPreferences _store;
+  final PendingCreation pendingCreation;
   late Set<String> _linked;
   late bool _joinMuted;
   late List<RecentRoom> _recent;

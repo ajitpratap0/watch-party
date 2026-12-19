@@ -127,9 +127,11 @@ push-to-talk when video plays out loud.
 
 ## 5. Private beta checks
 
-- Switch networks while creating a room. If creation times out, keep the
-  same screen and settings. Tap **Invite** again. Compare the code with
-  the original if another phone received the first invite.
+- Switch networks while creating a room with voice off. If creation times
+  out, restart the app with the same account within 15 minutes. Check that
+  the room name, service and modes return without a new request. Tap
+  **Invite** and compare the code with the original if another phone
+  received the first invite. Repeat with **Start fresh** for a new room.
 - Try the invite link and notification with the app open, backgrounded
   and closed. Each tap should open one preview for the intended room.
   Verify that sharing the link and entering the code work without push.

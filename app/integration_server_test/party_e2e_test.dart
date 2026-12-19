@@ -13,10 +13,14 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:watch_party/api/api_client.dart';
 import 'package:watch_party/party/party_session.dart';
+import 'package:watch_party/prefs/pending_creation.dart';
 import 'package:watch_party/sync/party_client.dart';
 import 'package:watch_party/sync/protocol.dart';
+
+import '../test/support/harness.dart' show testPrefs;
 
 Future<void> until(
   bool Function() cond, {
@@ -75,7 +79,7 @@ void main() {
   final emulator = Platform.environment['WP_AUTH_EMULATOR'] ?? '127.0.0.1:9099';
 
   test(
-    'manual retry recovers the committed room after a lost creation response',
+    'manual retry after a preferences reload recovers the committed room',
     () async {
       final transport = _LoseFirstCreate();
       addTearDown(transport.close);
@@ -84,14 +88,31 @@ void main() {
         token: await emulatorGuest(emulator),
         httpClient: transport,
       );
-      Future<PartyInfo> create() => api.createParty(
-        title: 'Retry night',
-        appId: 'prime',
-        voiceOn: false,
-        idempotencyKey: 'same-request-after-lost-response',
+      Future<PartyInfo> create(PendingCreation pending) async {
+        await pending.bindAccount('same-emulator-guest');
+        const settings = ('Retry night', 'prime', true, false);
+        return api.createParty(
+          title: settings.$1,
+          appId: settings.$2,
+          chatOn: settings.$3,
+          voiceOn: settings.$4,
+          idempotencyKey: await pending.begin(api.base, settings),
+        );
+      }
+
+      final first = await testPrefs();
+      await expectLater(
+        create(first.pendingCreation),
+        throwsA(isA<http.ClientException>()),
       );
-      await expectLater(create(), throwsA(isA<http.ClientException>()));
-      final recovered = await create();
+      // Rebuild the store using only the serialized value from the first run.
+      final prefs = await SharedPreferences.getInstance();
+      final reopened = await testPrefs({
+        PendingCreation.storageKey: prefs.getString(
+          PendingCreation.storageKey,
+        )!,
+      });
+      final recovered = await create(reopened.pendingCreation);
       expect(recovered.id, transport.originalId);
       final preview = (await api.getParty(recovered.id))!;
       expect(

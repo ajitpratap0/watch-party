@@ -64,11 +64,17 @@ the service and there's no media yet, the preview shows a waiting message.
 
 ### Retrying room creation
 
-If the connection drops while creating a room, retry from the same screen
-with the same name, service, chat and voice settings. The app sends the same
-random `Idempotency-Key` on that manual retry. Changing the submitted settings
-or opening a new creation screen starts a separate request. The app never
-resends a timed-out creation automatically.
+If the connection drops while creating a room, retry manually within 15
+minutes using the same account and Worker. Reopening the creation screen
+restores the unconfirmed room name, service, chat and voice settings.
+Check those settings and tap **Invite** or **Launch watch room** to try
+again. Use **Start fresh** to create a separate room.
+
+The app keeps one pending request in local preferences, including the room
+settings, account identifier, Worker origin, timestamp and random
+`Idempotency-Key`. It sends nothing on reopen. Confirmation, sign-out or
+editing the room settings ends the retry. If the phone cannot save preferences,
+reopening the app may create a second room.
 
 Apply `0007_party_creation_key.sql` before deploying the updated Worker.
 Older Workers can create another room on retry. The updated endpoint accepts
