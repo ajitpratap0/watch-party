@@ -39,6 +39,65 @@ export class SfuError extends Error {
 }
 
 export class Sfu {
+  // One instance serves one voice operation, including combined session + tracks.
+  private deadline: number | undefined;
+
+  private async exchange(url: string, init: RequestInit): Promise<{ res: Response; text: string }> {
+    this.deadline ??= performance.now() + 6000;
+    const remaining = this.deadline - performance.now();
+    if (remaining <= 0) throw new SfuError(502, "SFU unavailable");
+    const controller = new AbortController();
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cancel = () => {
+      controller.abort();
+      // A provider stream can ignore cancellation. Do not await its acknowledgement.
+      void reader?.cancel().catch(() => {});
+    };
+    const expired = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        cancel();
+        reject(new SfuError(502, "SFU unavailable"));
+      }, remaining);
+    });
+    const request = (async () => {
+      const res = await this.fetcher(url, { ...init, signal: controller.signal });
+      if (controller.signal.aborted) {
+        void res.body?.cancel().catch(() => {});
+        throw new SfuError(502, "SFU unavailable");
+      }
+      if (!res.ok) {
+        void res.body?.cancel().catch(() => {});
+        return { res, text: "" };
+      }
+      let text = "";
+      if (res.body) {
+        reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        for (;;) {
+          let chunk: ReadableStreamReadResult<Uint8Array>;
+          try {
+            chunk = await reader.read();
+          } catch {
+            throw new SfuError(502, "Invalid SFU response");
+          }
+          if (controller.signal.aborted) throw new SfuError(502, "SFU unavailable");
+          if (chunk.done) break;
+          text += decoder.decode(chunk.value, { stream: true });
+        }
+        text += decoder.decode();
+        reader.releaseLock();
+        reader = undefined;
+      }
+      return { res, text };
+    })();
+    try {
+      return await Promise.race([request, expired]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      if (reader) cancel();
+    }
+  }
   constructor(
     private readonly cfg: SfuConfig,
     private readonly fetcher: typeof fetch = fetch,
@@ -47,25 +106,21 @@ export class Sfu {
   private async call<T>(method: string, path: string, body?: unknown, emptyAcknowledgement = false): Promise<T> {
     const base = this.cfg.base ?? DEFAULT_SFU_BASE;
     let res: Response;
+    let text: string;
     try {
-      res = await this.fetcher(`${base}/apps/${this.cfg.appId}${path}`, {
+      ({ res, text } = await this.exchange(`${base}/apps/${this.cfg.appId}${path}`, {
         method,
         headers: { authorization: `Bearer ${this.cfg.token}`, "content-type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
-      });
-    } catch {
+      }));
+    } catch (error) {
+      if (error instanceof SfuError) throw error;
       throw new SfuError(502, "SFU unavailable");
     }
     if (!res.ok) {
-      try {
-        await res.body?.cancel();
-      } catch {
-        // Preserve the upstream status if its body has already failed.
-      }
       throw new SfuError(res.status, "SFU request failed");
     }
     try {
-      const text = await res.text();
       // Renegotiation and closure can acknowledge without a JSON body.
       if (emptyAcknowledgement && text.trim() === "") return {} as T;
       const json: unknown = JSON.parse(text);
@@ -104,16 +159,15 @@ export class Sfu {
     if (!this.cfg.turnKeyId || !this.cfg.turnToken) return stun;
     const base = this.cfg.base ?? DEFAULT_SFU_BASE;
     try {
-      const res = await this.fetcher(`${base}/turn/keys/${this.cfg.turnKeyId}/credentials/generate-ice-servers`, {
+      const { res, text } = await this.exchange(`${base}/turn/keys/${this.cfg.turnKeyId}/credentials/generate-ice-servers`, {
         method: "POST",
         headers: { authorization: `Bearer ${this.cfg.turnToken}`, "content-type": "application/json" },
         body: JSON.stringify({ ttl: 6 * 3600 }),
       });
       if (!res.ok) {
-        await res.body?.cancel();
         return stun;
       }
-      const json: unknown = await res.json();
+      const json: unknown = JSON.parse(text);
       if (!json || typeof json !== "object" || Array.isArray(json) || !("iceServers" in json)) return stun;
       const servers = Array.isArray(json.iceServers) ? json.iceServers : [json.iceServers];
       const valid: Record<string, unknown>[] = [];
