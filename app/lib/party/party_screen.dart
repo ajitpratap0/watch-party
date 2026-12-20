@@ -1546,53 +1546,78 @@ class _StatsSheetState extends State<SyncStatsSheet> {
   String _seconds(double? v) => v == null ? '–' : '${v.toStringAsFixed(3)} s';
   String _ms(int? v) => v == null ? '–' : '$v ms';
 
+  ({
+    String status,
+    String? primary,
+    List<String> details,
+    VoiceJoinTimings? stages,
+  })
+  _voicePresentation({bool forDisplay = false}) {
+    final session = widget.session;
+    final connected = session.status == ConnectionStatus.connected;
+    final voice = widget.voice;
+    final peers = session.voicePeers;
+    final unmuted = peers.where((peer) => !peer.muted).length;
+    final joinMs = voice.lastJoinMs;
+    final timings = voice is CloudflareVoice ? voice.lastJoinTimings : null;
+    final stages = timings?.totalMs == joinMs ? timings : null;
+    final voiceState = voice.status.value;
+    return (
+      status: [
+        if (voice.recovering)
+          'transport reconnecting'
+        else if (voiceState == VoiceStatus.live && joinMs == null)
+          'transport pending'
+        else
+          voiceState.name,
+        if (voice is CloudflareVoice && voice.hourlyLimitReached)
+          'hourly voice limit reached. Try joining again later.',
+        if (joinMs != null && (!forDisplay || stages == null))
+          'last connection in $joinMs ms',
+        if (voice.lastRecoveryMs case final ms?) 'last recovery in $ms ms',
+        if (connected && session.me != null)
+          '${peers.length} on mic, $unmuted unmuted',
+      ].join(' · '),
+      primary: stages == null
+          ? null
+          : "${stages.combined ? 'combined' : 'legacy'} · setup ${stages.setupMs} ms · "
+                'mic ${stages.captureMs} ms · offer ${stages.offerMs} ms · '
+                'publish ${stages.publishMs} ms · transport ${stages.transportMs} ms',
+      details: [
+        if (stages != null) ...[
+          if (stages.audioRoutingMs != null && stages.iceRequestMs != null)
+            'setup includes audio routing ${stages.audioRoutingMs} ms and ICE request ${stages.iceRequestMs} ms (parallel)',
+          if (stages.iceTokenMs case final elapsed?)
+            'ICE request includes token lookup $elapsed ms',
+          if (stages.publishTokenMs case final elapsed?)
+            'publish includes token lookup $elapsed ms',
+          if (stages.workerIce case final worker?)
+            'ICE request includes Worker auth ${worker.authMs} ms · lookup ${worker.lookupMs} ms · room ${worker.roomMs} ms',
+          if (stages.iceGatheringWaitMs != null &&
+              stages.iceGatheringTimedOut != null)
+            'offer includes ICE gathering wait ${stages.iceGatheringWaitMs} ms (${stages.iceGatheringTimedOut! ? 'timed out' : 'complete'})',
+          if (stages.answerApplicationMs case final elapsed?)
+            'publish includes answer application $elapsed ms',
+          if (stages.workerPublishRoute case final worker?)
+            'publish request includes Worker auth ${worker.authMs} ms · lookup ${worker.lookupMs} ms · room ${worker.roomMs} ms (room includes Worker publication phases)',
+          if (stages.workerPublish case final worker?)
+            'publish includes Worker quota ${worker.quotaMs} ms · session ${worker.sessionMs} ms · ownership ${worker.ownershipMs} ms · tracks ${worker.tracksMs} ms',
+        ],
+      ],
+      stages: stages,
+    );
+  }
+
   SyncReport _snapshot() {
     final session = widget.session;
     final clock = session.client.clock;
     final connected = session.status == ConnectionStatus.connected;
     final timed = connected && clock.hasEstimate;
-    final voice = widget.voice;
-    final peers = session.voicePeers;
-    final unmuted = peers.where((peer) => !peer.muted).length;
-    final joinMs = voice.lastJoinMs;
-    final stages = voice is CloudflareVoice ? voice.lastJoinTimings : null;
-    final voiceState = voice.status.value;
+    final voice = _voicePresentation();
     final voiceLine = [
-      if (voice.recovering)
-        'transport reconnecting'
-      else if (voiceState == VoiceStatus.live && joinMs == null)
-        'transport pending'
-      else
-        voiceState.name,
-      if (voice is CloudflareVoice && voice.hourlyLimitReached)
-        'hourly voice limit reached. Try joining again later.',
-      if (joinMs != null) 'last connection in $joinMs ms',
-      if (voice.lastRecoveryMs case final ms?) 'last recovery in $ms ms',
-      if (connected && session.me != null)
-        '${peers.length} on mic, $unmuted unmuted',
-      if (stages != null && stages.totalMs == joinMs)
-        "${stages.combined ? 'combined' : 'legacy'} · setup ${stages.setupMs} ms · "
-            'mic ${stages.captureMs} ms · offer ${stages.offerMs} ms · '
-            'publish ${stages.publishMs} ms · transport ${stages.transportMs} ms',
-      if (stages != null && stages.totalMs == joinMs) ...[
-        if (stages.audioRoutingMs != null && stages.iceRequestMs != null)
-          'setup includes audio routing ${stages.audioRoutingMs} ms and ICE request ${stages.iceRequestMs} ms (parallel)',
-        if (stages.iceTokenMs case final elapsed?)
-          'ICE request includes token lookup $elapsed ms',
-        if (stages.publishTokenMs case final elapsed?)
-          'publish includes token lookup $elapsed ms',
-        if (stages.workerIce case final worker?)
-          'ICE request includes Worker auth ${worker.authMs} ms · lookup ${worker.lookupMs} ms · room ${worker.roomMs} ms',
-        if (stages.iceGatheringWaitMs != null &&
-            stages.iceGatheringTimedOut != null)
-          'offer includes ICE gathering wait ${stages.iceGatheringWaitMs} ms (${stages.iceGatheringTimedOut! ? 'timed out' : 'complete'})',
-        if (stages.answerApplicationMs case final elapsed?)
-          'publish includes answer application $elapsed ms',
-        if (stages.workerPublishRoute case final worker?)
-          'publish request includes Worker auth ${worker.authMs} ms · lookup ${worker.lookupMs} ms · room ${worker.roomMs} ms (room includes Worker publication phases)',
-        if (stages.workerPublish case final worker?)
-          'publish includes Worker quota ${worker.quotaMs} ms · session ${worker.sessionMs} ms · ownership ${worker.ownershipMs} ms · tracks ${worker.tracksMs} ms',
-      ],
+      voice.status,
+      ?voice.primary,
+      ...voice.details,
     ].join(' · ');
     return SyncReport.capture(
       stats: widget.stats,
@@ -1634,6 +1659,70 @@ class _StatsSheetState extends State<SyncStatsSheet> {
       _copying = false;
       _notice = notice;
     });
+  }
+
+  Widget _voiceBreakdown(ThemeData theme) {
+    final voice = _voicePresentation(forDisplay: true);
+    final stages = voice.stages;
+    final style = SyncRoom.monoSmall(theme.colorScheme.onSurfaceVariant);
+    if (stages == null) return Text(voice.status, style: style);
+    final path = stages.combined ? 'combined' : 'legacy';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(voice.status, style: style),
+        const SizedBox(height: SyncRoom.gutterSm),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: SyncRoom.gutterSm,
+          children: [
+            Text('Last join · $path', style: theme.textTheme.titleSmall),
+            Text(
+              'Total · ${stages.totalMs} ms',
+              style: theme.textTheme.titleSmall,
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        for (final (label, elapsed) in [
+          ('Setup', stages.setupMs),
+          ('Microphone', stages.captureMs),
+          ('Offer', stages.offerMs),
+          ('Publish', stages.publishMs),
+          ('Transport', stages.transportMs),
+        ])
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(child: Text(label, style: theme.textTheme.bodyMedium)),
+                const SizedBox(width: SyncRoom.gutterSm),
+                Flexible(
+                  child: Text(
+                    '$elapsed ms',
+                    textAlign: TextAlign.end,
+                    style: style,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (voice.details.isNotEmpty)
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text('Technical details'),
+            expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final detail in voice.details)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: SyncRoom.gutterSm),
+                  child: Text(detail, style: style),
+                ),
+            ],
+          ),
+      ],
+    );
   }
 
   @override
@@ -1736,10 +1825,7 @@ class _StatsSheetState extends State<SyncStatsSheet> {
                   const Divider(),
                   Text('Voice', style: theme.textTheme.titleSmall),
                   const SizedBox(height: 4),
-                  Text(
-                    report.voice,
-                    style: SyncRoom.monoSmall(scheme.onSurfaceVariant),
-                  ),
+                  _voiceBreakdown(theme),
                 ],
               ),
             ),

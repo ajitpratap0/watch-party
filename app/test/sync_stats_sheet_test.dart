@@ -222,12 +222,40 @@ void main() {
           '$path · setup 200 ms · mic 100 ms · offer 300 ms · '
           'publish 400 ms · transport 500 ms';
       await tester.scrollUntilVisible(
-        find.textContaining(detail),
+        find.text('Last join · $path'),
         150,
         scrollable: find.byType(Scrollable).first,
       );
+      expect(find.text('Total · 1500 ms'), findsOneWidget);
+      expect(find.textContaining('last connection in'), findsNothing);
+      for (final (label, elapsed) in [
+        ('Setup', 200),
+        ('Microphone', 100),
+        ('Offer', 300),
+        ('Publish', 400),
+        ('Transport', 500),
+      ]) {
+        final stageRow = find.ancestor(
+          of: find.text(label),
+          matching: find.byType(Row),
+        );
+        expect(stageRow, findsOneWidget);
+        expect(
+          find.descendant(of: stageRow, matching: find.text('$elapsed ms')),
+          findsOneWidget,
+        );
+      }
+      expect(find.textContaining('ICE request includes token'), findsNothing);
       await copy(tester);
       expect(copies.single, contains(detail));
+      expect(copies.single, contains('last connection in 1500 ms'));
+      await tester.scrollUntilVisible(
+        find.text('Technical details'),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Technical details'));
+      await tester.pumpAndSettle();
       expect(
         copies.single,
         contains(
@@ -235,7 +263,7 @@ void main() {
         ),
       );
       const tokenDetail = 'ICE request includes token lookup 12 ms';
-      expect(find.textContaining(tokenDetail), findsOneWidget);
+      expect(find.text(tokenDetail), findsOneWidget);
       expect(copies.single, contains(tokenDetail));
       expect(copies.single, isNot(contains('test-token')));
       expect(
@@ -281,6 +309,9 @@ void main() {
       voice.lastJoinMs = 1501;
       await tester.pump(const Duration(seconds: 1));
       await copy(tester);
+      expect(find.text('Last join · $path'), findsNothing);
+      expect(find.textContaining('last connection in 1501 ms'), findsOneWidget);
+      expect(find.text('Technical details'), findsNothing);
       expect(copies.last, isNot(contains(iceDetail)));
       expect(copies.last, isNot(contains(tokenDetail)));
       voice.lastJoinMs = null;
@@ -290,6 +321,48 @@ void main() {
       expect(copies.last, isNot(contains('setup includes')));
       expect(copies.last, isNot(contains('publish includes Worker')));
     });
+  }
+
+  for (final recovering in [false, true]) {
+    testWidgets(
+      'last join stays historical during failed/recovering=$recovering',
+      (tester) async {
+        show(media: 'nf:private');
+        voice.status.value = VoiceStatus.failed;
+        voice.recovering = recovering;
+        voice.lastRecoveryMs = 90;
+        voice.lastJoinMs = 15;
+        voice.lastJoinTimings = const VoiceJoinTimings(
+          combined: false,
+          setupMs: 1,
+          captureMs: 2,
+          offerMs: 3,
+          publishMs: 4,
+          transportMs: 5,
+        );
+        await mount(tester, scale: 2);
+        await tester.scrollUntilVisible(
+          find.text('Last join · legacy'),
+          100,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Total · 15 ms'), findsOneWidget);
+        expect(
+          find.textContaining(recovering ? 'transport reconnecting' : 'failed'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('last recovery in 90 ms'), findsOneWidget);
+        await copy(tester);
+        expect(
+          copies.single,
+          contains(
+            '# voice ${recovering ? 'transport reconnecting' : 'failed'}',
+          ),
+        );
+        expect(copies.single, contains('last recovery in 90 ms'));
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets('retains hourly limit in displayed and copied report', (
