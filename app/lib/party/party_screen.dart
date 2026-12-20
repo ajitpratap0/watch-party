@@ -1552,7 +1552,7 @@ class _StatsSheetState extends State<SyncStatsSheet> {
     List<String> details,
     VoiceJoinTimings? stages,
   })
-  _voicePresentation() {
+  _voicePresentation({bool forDisplay = false}) {
     final session = widget.session;
     final connected = session.status == ConnectionStatus.connected;
     final voice = widget.voice;
@@ -1572,7 +1572,8 @@ class _StatsSheetState extends State<SyncStatsSheet> {
           voiceState.name,
         if (voice is CloudflareVoice && voice.hourlyLimitReached)
           'hourly voice limit reached. Try joining again later.',
-        if (joinMs != null) 'last connection in $joinMs ms',
+        if (joinMs != null && (!forDisplay || stages == null))
+          'last connection in $joinMs ms',
         if (voice.lastRecoveryMs case final ms?) 'last recovery in $ms ms',
         if (connected && session.me != null)
           '${peers.length} on mic, $unmuted unmuted',
@@ -1661,19 +1662,27 @@ class _StatsSheetState extends State<SyncStatsSheet> {
   }
 
   Widget _voiceBreakdown(ThemeData theme) {
-    final voice = _voicePresentation();
+    final voice = _voicePresentation(forDisplay: true);
     final stages = voice.stages;
     final style = SyncRoom.monoSmall(theme.colorScheme.onSurfaceVariant);
     if (stages == null) return Text(voice.status, style: style);
     final path = stages.combined ? 'combined' : 'legacy';
-    final details = voice.details.join(' · ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(voice.status, style: style),
         const SizedBox(height: SyncRoom.gutterSm),
-        Text('Last join · $path', style: theme.textTheme.titleSmall),
-        Text('Total · ${stages.totalMs} ms', style: theme.textTheme.bodyMedium),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: SyncRoom.gutterSm,
+          children: [
+            Text('Last join · $path', style: theme.textTheme.titleSmall),
+            Text(
+              'Total · ${stages.totalMs} ms',
+              style: theme.textTheme.titleSmall,
+            ),
+          ],
+        ),
         const SizedBox(height: 4),
         for (final (label, elapsed) in [
           ('Setup', stages.setupMs),
@@ -1699,15 +1708,17 @@ class _StatsSheetState extends State<SyncStatsSheet> {
               ],
             ),
           ),
-        if (details.isNotEmpty)
+        if (voice.details.isNotEmpty)
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
             title: const Text('Technical details'),
+            expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: SyncRoom.gutterSm),
-                child: Text(details, style: style),
-              ),
+              for (final detail in voice.details)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: SyncRoom.gutterSm),
+                  child: Text(detail, style: style),
+                ),
             ],
           ),
       ],

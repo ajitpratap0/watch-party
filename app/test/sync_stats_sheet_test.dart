@@ -227,6 +227,7 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('Total · 1500 ms'), findsOneWidget);
+      expect(find.textContaining('last connection in'), findsNothing);
       for (final (label, elapsed) in [
         ('Setup', 200),
         ('Microphone', 100),
@@ -247,6 +248,7 @@ void main() {
       expect(find.textContaining('ICE request includes token'), findsNothing);
       await copy(tester);
       expect(copies.single, contains(detail));
+      expect(copies.single, contains('last connection in 1500 ms'));
       await tester.scrollUntilVisible(
         find.text('Technical details'),
         100,
@@ -261,7 +263,7 @@ void main() {
         ),
       );
       const tokenDetail = 'ICE request includes token lookup 12 ms';
-      expect(find.textContaining(tokenDetail), findsOneWidget);
+      expect(find.text(tokenDetail), findsOneWidget);
       expect(copies.single, contains(tokenDetail));
       expect(copies.single, isNot(contains('test-token')));
       expect(
@@ -308,6 +310,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await copy(tester);
       expect(find.text('Last join · $path'), findsNothing);
+      expect(find.textContaining('last connection in 1501 ms'), findsOneWidget);
       expect(find.text('Technical details'), findsNothing);
       expect(copies.last, isNot(contains(iceDetail)));
       expect(copies.last, isNot(contains(tokenDetail)));
