@@ -330,7 +330,6 @@ class PlayerSync {
         case NoCorrection():
           return;
         case LoadMedia(:final mediaId, :final position, :final playing):
-          _suppress(const Duration(seconds: 3));
           if (playing) {
             await player.loadVideoById(
               videoId: mediaId,
@@ -339,9 +338,11 @@ class PlayerSync {
           } else {
             await player.cueVideoById(videoId: mediaId, startSeconds: position);
           }
+          // Give the iframe time to settle after the command completes.
+          // A slow load must not consume the host input suppression window.
+          _suppress(const Duration(seconds: 3));
           _localMediaId = mediaId;
         case SetPlaying(:final playing, :final position):
-          _suppress();
           if (position != null) {
             await player.seekTo(seconds: position, allowSeekAhead: true);
           }
@@ -350,9 +351,10 @@ class PlayerSync {
             return;
           }
           playing ? await player.playVideo() : await player.pauseVideo();
-        case SeekTo(:final position):
           _suppress();
+        case SeekTo(:final position):
           await player.seekTo(seconds: position, allowSeekAhead: true);
+          _suppress();
       }
     } on PlatformException {
       // A WebView can briefly reject calls while initializing. Keep the

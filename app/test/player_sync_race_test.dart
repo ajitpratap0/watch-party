@@ -44,8 +44,10 @@ class _Player implements YoutubePlayerController {
   final calls = <String>[];
   Completer<double>? reading;
   int reads = 0;
+  double position = 0;
   Completer<void>? seeking;
   Completer<void>? loading;
+  Completer<void>? playback;
   @override
   YoutubePlayerValue value = YoutubePlayerValue(
     playerState: PlayerState.paused,
@@ -55,7 +57,7 @@ class _Player implements YoutubePlayerController {
   @override
   Future<double> get currentTime {
     reads++;
-    return reading?.future ?? Future.value(0);
+    return reading?.future ?? Future.value(position);
   }
 
   @override
@@ -75,9 +77,19 @@ class _Player implements YoutubePlayerController {
   }
 
   @override
-  Future<void> pauseVideo() async => calls.add('pause');
+  Future<void> pauseVideo() async {
+    calls.add('pause');
+    final pending = playback;
+    if (pending != null) await pending.future;
+  }
+
   @override
-  Future<void> playVideo() async => calls.add('play');
+  Future<void> playVideo() async {
+    calls.add('play');
+    final pending = playback;
+    if (pending != null) await pending.future;
+  }
+
   @override
   Future<void> seekTo({
     required double seconds,
@@ -312,6 +324,147 @@ void main() {
     }
   });
 
+  testWidgets('a slow host load settles before it can report a seek', (
+    tester,
+  ) async {
+    final loading = Completer<void>();
+    try {
+      await readyHost(tester, playing: true);
+      player.loading = loading;
+      update(
+        const PlaybackState(
+          mediaId: 'aqz-KE-bpKQ',
+          playing: true,
+          position: 100,
+          refTime: 0,
+          rate: 1,
+          version: 2,
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(session.state.mediaId, 'aqz-KE-bpKQ');
+      expect(player.calls.last, 'load:aqz-KE-bpKQ');
+      await tester.pump(const Duration(seconds: 6));
+      expect(client.sent, isEmpty);
+
+      // The command completes before the iframe exposes its new position.
+      loading.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(client.sent, isEmpty);
+
+      player.position = 100;
+      await tester.pump(const Duration(seconds: 3));
+      expect(client.sent.where((message) => message['op'] == 'seek'), isEmpty);
+      client.sent.clear();
+      player.changes.add(YoutubePlayerValue(playerState: PlayerState.paused));
+      await tester.pump();
+      expect(client.sent.single['op'], 'pause');
+    } finally {
+      sync.dispose();
+      if (!loading.isCompleted) loading.complete();
+    }
+  });
+
+  testWidgets('a host handover during a load cannot send late controls', (
+    tester,
+  ) async {
+    final loading = Completer<void>();
+    try {
+      await readyHost(tester, playing: true);
+      player.loading = loading;
+      update(
+        const PlaybackState(
+          mediaId: 'aqz-KE-bpKQ',
+          playing: true,
+          position: 100,
+          refTime: 0,
+          rate: 1,
+          version: 2,
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(player.calls.last, 'load:aqz-KE-bpKQ');
+      await tester.pump(const Duration(seconds: 6));
+      client.incoming.add(const MembersUpdate([], host: 'other'));
+      expect(session.isHost, isFalse);
+
+      loading.complete();
+      player.position = 100;
+      await tester.pump();
+      player.changes.add(YoutubePlayerValue(playerState: PlayerState.paused));
+      await tester.pump(const Duration(seconds: 4));
+      expect(client.sent, isEmpty);
+      expect(player.calls.where((call) => call == 'seek'), isEmpty);
+    } finally {
+      sync.dispose();
+      if (!loading.isCompleted) loading.complete();
+    }
+  });
+
+  for (final (operation, delaySeek) in [
+    ('play', true),
+    ('pause', true),
+    ('seek', true),
+    ('play', false),
+    ('pause', false),
+  ]) {
+    testWidgets(
+      'a host $operation settles after a slow ${delaySeek ? 'seek' : 'command'}',
+      (tester) async {
+        final command = Completer<void>();
+        try {
+          final playing = operation != 'pause';
+          await readyHost(tester, playing: operation != 'play');
+          player.seeking = delaySeek ? command : null;
+          player.playback = delaySeek ? null : command;
+          update(
+            PlaybackState(
+              mediaId: 'dQw4w9WgXcQ',
+              playing: playing,
+              position: 100,
+              refTime: 0,
+              rate: 1,
+              version: 2,
+            ),
+          );
+          // setUp creates the session stream outside the widget test clock.
+          await tester.runAsync(() => pumpEventQueue());
+          await tester.pump();
+          expect(player.calls.last, delaySeek ? 'seek' : operation);
+          await tester.pump(const Duration(seconds: 6));
+          expect(client.sent, isEmpty);
+
+          command.complete();
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          expect(client.sent, isEmpty);
+
+          player.position = 100;
+          player.value = YoutubePlayerValue(
+            playerState: playing ? PlayerState.playing : PlayerState.paused,
+          );
+          await tester.pump(const Duration(seconds: 2));
+          expect(
+            client.sent.where((message) => message['op'] == 'seek'),
+            isEmpty,
+          );
+          client.sent.clear();
+          player.changes.add(
+            YoutubePlayerValue(
+              playerState: playing ? PlayerState.paused : PlayerState.playing,
+            ),
+          );
+          await tester.pump();
+          expect(client.sent.single['op'], playing ? 'pause' : 'play');
+        } finally {
+          sync.dispose();
+          if (!command.isCompleted) command.complete();
+        }
+      },
+    );
+  }
+
   testWidgets('a slow load stays ordered before a newer title correction', (
     tester,
   ) async {
@@ -339,19 +492,25 @@ void main() {
     }
   });
 
-  test('disconnect during a correction seek prevents late playback', () async {
-    update(state('dQw4w9WgXcQ', 1));
-    await pumpEventQueue();
-    player.calls.clear();
-    player.seeking = Completer<void>();
-    update(state('dQw4w9WgXcQ', 2, playing: true));
-    await pumpEventQueue();
-    expect(player.calls, ['seek']);
-    client.connectAs(ConnectionStatus.reconnecting);
-    player.seeking!.complete();
-    await pumpEventQueue();
-    expect(player.calls, ['seek']);
-  });
+  for (final change in ['disconnect', 'handover']) {
+    test('$change during a correction seek prevents late playback', () async {
+      update(state('dQw4w9WgXcQ', 1));
+      await pumpEventQueue();
+      player.calls.clear();
+      player.seeking = Completer<void>();
+      update(state('dQw4w9WgXcQ', 2, playing: true));
+      await pumpEventQueue();
+      expect(player.calls, ['seek']);
+      if (change == 'disconnect') {
+        client.connectAs(ConnectionStatus.reconnecting);
+      } else {
+        client.incoming.add(const MembersUpdate([], host: 'guest'));
+      }
+      player.seeking!.complete();
+      await pumpEventQueue();
+      expect(player.calls, ['seek']);
+    });
+  }
 
   for (final change in ['disconnect', 'clock reset', 'handover and back']) {
     testWidgets('a pending host tick is discarded after $change', (
