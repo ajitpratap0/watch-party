@@ -142,6 +142,11 @@ abstract class VoiceService {
 /// Sends a voice presence message over the party socket.
 typedef Announce = void Function(Map<String, Object?> message);
 
+typedef _MicrophoneOffer = ({
+  RTCSessionDescription description,
+  List<RTCRtpTransceiver>? transceivers,
+});
+
 /// Audio-only voice over Cloudflare Realtime's SFU, with one peer connection:
 /// our mic is pushed as track "mic", everyone else's mics are pulled into the
 /// same connection. The party server proxies every SFU call.
@@ -417,17 +422,23 @@ class CloudflareVoice implements VoiceService {
       // Older Workers allocate while gathering. A capable Worker allocates
       // and publishes in one request after permission and offer creation.
       captureDone = started.elapsedMilliseconds;
-      late RTCSessionDescription offer;
+      late _MicrophoneOffer offer;
       if (publishTogether) {
-        offer = await _microphoneOffer(pc, gathered);
+        offer = await _microphoneOffer(
+          pc,
+          gathered,
+          readTransceivers: tx.mid.isEmpty,
+        );
       } else {
         await Future.wait<void>([
           api.voice(code, 'session').then((res) {
             _sessionId = res['sessionId'] as String;
           }),
-          _microphoneOffer(pc, gathered).then((local) {
-            offer = local;
-          }),
+          _microphoneOffer(pc, gathered, readTransceivers: tx.mid.isEmpty).then(
+            (local) {
+              offer = local;
+            },
+          ),
         ]);
       }
       if (!_active(intent)) {
@@ -438,8 +449,9 @@ class CloudflareVoice implements VoiceService {
       // empty even after setLocalDescription assigned one to the sender.
       var mid = tx.mid;
       if (mid.isEmpty) {
-        final senders = await pc.getTransceivers();
-        mid = senders.singleWhere((t) => t.sender.track?.id == track.id).mid;
+        mid = offer.transceivers!
+            .singleWhere((t) => t.sender.track?.id == track.id)
+            .mid;
       }
       if (mid.isEmpty) throw StateError('Microphone has no assigned media ID');
       if (!_active(intent)) {
@@ -452,7 +464,7 @@ class CloudflareVoice implements VoiceService {
         publishTogether ? 'publish' : 'tracks',
         {
           if (!publishTogether) 'sessionId': _sessionId,
-          'sessionDescription': {'type': 'offer', 'sdp': offer.sdp},
+          'sessionDescription': {'type': 'offer', 'sdp': offer.description.sdp},
           'tracks': [
             {'location': 'local', 'mid': mid, 'trackName': trackName},
           ],
@@ -514,10 +526,11 @@ class CloudflareVoice implements VoiceService {
     }
   });
 
-  Future<RTCSessionDescription> _microphoneOffer(
+  Future<_MicrophoneOffer> _microphoneOffer(
     RTCPeerConnection pc,
-    void Function(int, bool) recordGathering,
-  ) async {
+    void Function(int, bool) recordGathering, {
+    required bool readTransceivers,
+  }) async {
     final gathered = Completer<void>();
     pc.onIceGatheringState = (state) {
       if (state == RTCIceGatheringState.RTCIceGatheringStateComplete &&
@@ -527,26 +540,39 @@ class CloudflareVoice implements VoiceService {
     };
     try {
       await pc.setLocalDescription(await pc.createOffer());
-      // Send the current SDP including gathered candidates. A blocked
-      // STUN address must not hold up the join indefinitely.
-      var timedOut = false;
-      final waiting = Stopwatch()..start();
-      if (pc.iceGatheringState !=
-          RTCIceGatheringState.RTCIceGatheringStateComplete) {
-        await gathered.future.timeout(
-          const Duration(milliseconds: 500),
-          onTimeout: () {
-            timedOut = true;
-          },
-        );
+      Future<void> waitForGathering() async {
+        // Send the current SDP including gathered candidates. A blocked
+        // STUN address must not hold up the join indefinitely.
+        var timedOut = false;
+        final waiting = Stopwatch()..start();
+        if (pc.iceGatheringState !=
+            RTCIceGatheringState.RTCIceGatheringStateComplete) {
+          await gathered.future.timeout(
+            const Duration(milliseconds: 500),
+            onTimeout: () {
+              timedOut = true;
+            },
+          );
+        }
+        waiting.stop();
+        recordGathering(waiting.elapsedMilliseconds, timedOut);
       }
-      waiting.stop();
-      recordGathering(waiting.elapsedMilliseconds, timedOut);
+
+      // setLocalDescription assigns the sender's MID. Read the native
+      // snapshot during gathering, joining both futures even on failure.
+      List<RTCRtpTransceiver>? transceivers;
+      await Future.wait<void>([
+        waitForGathering(),
+        if (readTransceivers)
+          pc.getTransceivers().then((value) {
+            transceivers = value;
+          }),
+      ]);
       final local = await pc.getLocalDescription();
       if (local == null || local.type != 'offer' || (local.sdp ?? '').isEmpty) {
         throw StateError('Missing local microphone offer');
       }
-      return local;
+      return (description: local, transceivers: transceivers);
     } finally {
       pc.onIceGatheringState = null;
     }

@@ -42,6 +42,9 @@ void main() {
   Completer<void>? pullResponse;
   Completer<void>? requestingPull;
   var assignedMid = '7';
+  Completer<void>? transceiverResponse;
+  var failTransceivers = false;
+  var missingMicrophoneSender = false;
   Completer<void>? sessionResponse;
   Completer<void>? requestingSession;
   var failOffer = false;
@@ -121,6 +124,9 @@ void main() {
     pullResponse = null;
     requestingPull = null;
     assignedMid = '7';
+    transceiverResponse = null;
+    failTransceivers = false;
+    missingMicrophoneSender = false;
     publishes.clear();
     denyMicrophone = false;
     failTrackDisposal = false;
@@ -206,6 +212,10 @@ void main() {
           // Android returns a snapshot with an unassigned MID until the
           // local description is set. The sender is stable across reads.
           if (call.method == 'addTransceiver') return transceiver('sender', '');
+          await transceiverResponse?.future;
+          if (failTransceivers) {
+            throw PlatformException(code: 'transceivers_failed');
+          }
           return {
             'transceivers': [
               for (final mid
@@ -216,7 +226,10 @@ void main() {
                   'transceiverId': 'remote-$mid',
                   'direction': 'recvonly',
                 },
-              transceiver('sender', assignedMid),
+              transceiver(
+                missingMicrophoneSender ? 'other' : 'sender',
+                assignedMid,
+              ),
             ],
           };
         case 'createOffer':
@@ -1277,6 +1290,116 @@ void main() {
       nativeCalls.where((c) => c.method == 'peerConnectionClose').length,
       1,
     );
+  });
+
+  Future<void> finishGathering() async {
+    await messenger.handlePlatformMessage(
+      'FlutterWebRTC/peerConnectionEventtiming-$peers',
+      const StandardMethodCodec().encodeSuccessEnvelope({
+        'event': 'iceGatheringState',
+        'state': 'complete',
+      }),
+      (_) {},
+    );
+    await pumpEventQueue();
+  }
+
+  for (final combined in [false, true]) {
+    for (final midFirst in [false, true]) {
+      test(
+        'MID read overlaps gathering combined=$combined midFirst=$midFirst',
+        () async {
+          supportsPublish = combined;
+          completeGathering = false;
+          final response = transceiverResponse = Completer<void>();
+          final joining = voice.join();
+          await pumpEventQueue();
+          try {
+            expect(
+              nativeCalls.where((c) => c.method == 'getTransceivers'),
+              hasLength(1),
+            );
+            expect(
+              nativeCalls.where((c) => c.method == 'getLocalDescription'),
+              isEmpty,
+            );
+            if (midFirst) {
+              response.complete();
+              await pumpEventQueue();
+            } else {
+              await finishGathering();
+            }
+            expect(publishes, isEmpty);
+            if (midFirst) {
+              await finishGathering();
+            } else {
+              response.complete();
+            }
+            await joining;
+            expect((publishes.single['tracks'] as List).single['mid'], '7');
+            expect(publishes.single['sessionDescription'], {
+              'type': 'offer',
+              'sdp': 'gathered-offer',
+            });
+          } finally {
+            if (!response.isCompleted) response.complete();
+            await finishGathering();
+            await joining;
+          }
+        },
+      );
+    }
+  }
+
+  test(
+    'failed overlapping MID read is handled while gathering waits',
+    () async {
+      supportsPublish = true;
+      completeGathering = false;
+      failTransceivers = true;
+      final joining = expectLater(voice.join(), throwsA(isA<String>()));
+      await pumpEventQueue();
+      expect(
+        nativeCalls.where((c) => c.method == 'getTransceivers'),
+        hasLength(1),
+      );
+      expect(publishes, isEmpty);
+      await finishGathering();
+      await joining;
+      expect(voice.status.value, VoiceStatus.failed);
+      expect(
+        nativeCalls.where((c) => c.method == 'peerConnectionClose'),
+        hasLength(1),
+      );
+    },
+  );
+
+  test('leave during overlapping MID read prevents publication', () async {
+    supportsPublish = true;
+    completeGathering = false;
+    final response = transceiverResponse = Completer<void>();
+    final joining = voice.join();
+    await pumpEventQueue();
+    final leaving = voice.leave();
+    // Even an unusable snapshot must not bypass the active-intent guard.
+    missingMicrophoneSender = true;
+    await finishGathering();
+    response.complete();
+    await joining;
+    await leaving;
+    expect(publishes, isEmpty);
+    expect(voice.status.value, VoiceStatus.off);
+    expect(
+      nativeCalls.where((c) => c.method == 'peerConnectionClose'),
+      hasLength(1),
+    );
+  });
+
+  test('a snapshot without the microphone sender cannot publish', () async {
+    missingMicrophoneSender = true;
+    await expectLater(voice.join(), throwsStateError);
+    expect(publishes, isEmpty);
+    expect(voice.status.value, VoiceStatus.failed);
   });
 
   test('publishes the assigned microphone MID and local description', () async {
