@@ -10,6 +10,40 @@ import 'package:watch_party/push/push_service.dart';
 import 'support/harness.dart';
 
 void main() {
+  testWidgets('screen reader users keep Join available after eight seconds', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(accessibleNavigation: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final messages = StreamController<PushPayload>.broadcast();
+    final links = InviteLinks(const Stream<Uri>.empty());
+    addTearDown(() async {
+      await messages.close();
+      links.dispose();
+    });
+    await tester.pumpWidget(
+      app(
+        await testPrefs(),
+        PushBanner(
+          messages: messages.stream,
+          links: links,
+          child: const Scaffold(body: Text('Home')),
+        ),
+      ),
+    );
+    messages.add(
+      const PushPayload(partyId: 'ABCDEFGH', title: 'Accessible invite'),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 9));
+    await tester.pumpAndSettle();
+    expect(find.text('Accessible invite'), findsOneWidget);
+    await tester.tap(find.text('Join'));
+    expect(links.take(), 'ABCDEFGH');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('long invitations keep Join accessible with large text', (
     tester,
   ) async {

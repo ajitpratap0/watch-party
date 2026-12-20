@@ -499,7 +499,7 @@ class _PushBannerState extends State<PushBanner> {
           },
         ),
         duration: const Duration(seconds: 8),
-        persist: false,
+        persist: MediaQuery.accessibleNavigationOf(context),
         behavior: SnackBarBehavior.floating,
       ),
     );
