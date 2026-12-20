@@ -1173,6 +1173,69 @@ void main() {
     },
   );
 
+  test(
+    'late successful pull cannot renegotiate after leave and queued rejoin',
+    () async {
+      await voice.join();
+      final response = pullResponse = Completer<void>();
+      final requested = requestingPull = Completer<void>();
+      remoteReplies.add({
+        'tracks': [remoteTrack('friend')],
+        'requiresImmediateRenegotiation': true,
+        'sessionDescription': {'type': 'offer', 'sdp': 'late-remote-offer'},
+      });
+      voice.updatePeers([remote('friend')]);
+      await requested.future;
+      final originalNegotiations = nativeCalls
+          .where(
+            (c) =>
+                c.arguments['peerConnectionId'] == 'timing-1' &&
+                [
+                  'setRemoteDescription',
+                  'createAnswer',
+                  'setLocalDescription',
+                ].contains(c.method),
+          )
+          .length;
+      final leaving = voice.leave();
+      voice.updatePeers(const []);
+      final rejoining = voice.join();
+      try {
+        await pumpEventQueue();
+        expect(
+          nativeCalls.where((c) => c.method == 'trackDispose'),
+          hasLength(1),
+          reason: 'Capture must stop before the pending pull responds',
+        );
+      } finally {
+        response.complete();
+        await Future.wait([leaving, rejoining]);
+      }
+      expect(
+        nativeCalls.where(
+          (c) =>
+              c.arguments['peerConnectionId'] == 'timing-1' &&
+              [
+                'setRemoteDescription',
+                'createAnswer',
+                'setLocalDescription',
+              ].contains(c.method),
+        ),
+        hasLength(originalNegotiations),
+        reason: 'A cancelled pull must not negotiate the original peer',
+      );
+      expect(requests, isNot(contains('renegotiate')));
+      expect(pulls, hasLength(1));
+      expect(peers, 2);
+      expect(voice.status.value, VoiceStatus.live);
+      expect(announcements.last, containsPair('sessionId', 'session-2'));
+      await event('connected', peer: 1);
+      expect(voice.lastJoinMs, isNull);
+      await event('connected', peer: 2);
+      expect(voice.lastJoinMs, isNotNull);
+    },
+  );
+
   test('initial remote pull failure withdraws published microphone', () async {
     failPull = true;
     voice.updatePeers(const [

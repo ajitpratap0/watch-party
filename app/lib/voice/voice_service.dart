@@ -711,6 +711,8 @@ class CloudflareVoice implements VoiceService {
             },
         ],
       });
+      // A late pull must not start another negotiation after cancellation.
+      if (!_active(intent)) return;
       if (res['errorCode'] != null) throw StateError('Voice pull failed');
       final received = <String, String>{};
       for (final t in (res['tracks'] as List? ?? const [])) {
