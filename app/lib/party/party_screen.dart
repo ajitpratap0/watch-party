@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
@@ -101,7 +102,29 @@ class PartyScreen extends StatefulWidget {
     this.initialTitle,
     this.voiceOn = true,
     this.chatOn = true,
+  }) : clientFactory = null,
+       playerFactory = null,
+       playerBuilder = null;
+
+  @visibleForTesting
+  const PartyScreen.testing({
+    super.key,
+    required this.api,
+    required this.code,
+    required this.title,
+    required this.clientFactory,
+    required this.playerFactory,
+    required this.playerBuilder,
+    this.app = StreamingApp.youtube,
+    this.initialVideoId,
+    this.initialTitle,
+    this.voiceOn = true,
+    this.chatOn = true,
   });
+
+  final PartyClient Function()? clientFactory;
+  final YoutubePlayerController Function()? playerFactory;
+  final Widget Function(YoutubePlayer)? playerBuilder;
   final ApiClient api;
   final String code;
   final String title;
@@ -153,7 +176,8 @@ class _PartyScreenState extends State<PartyScreen> {
     _pendingVideo = widget.initialVideoId;
     session = PartySession(
       widget.code,
-      PartyClient(uri: () => widget.api.partySocketUri(widget.code)),
+      widget.clientFactory?.call() ??
+          PartyClient(uri: () => widget.api.partySocketUri(widget.code)),
       chatOn: widget.chatOn,
       voiceOn: widget.voiceOn,
     );
@@ -175,14 +199,16 @@ class _PartyScreenState extends State<PartyScreen> {
     });
   }
 
-  YoutubePlayerController _newPlayer() => YoutubePlayerController(
-    params: const YoutubePlayerParams(
-      showFullscreenButton: true,
-      strictRelatedVideos: true,
-      // YouTube asks embedded players to identify the app; see the plan's YouTube section.
-      origin: 'https://watchparty.app',
-    ),
-  );
+  YoutubePlayerController _newPlayer() =>
+      widget.playerFactory?.call() ??
+      YoutubePlayerController(
+        params: const YoutubePlayerParams(
+          showFullscreenButton: true,
+          strictRelatedVideos: true,
+          // YouTube asks embedded players to identify the app; see the plan's YouTube section.
+          origin: 'https://watchparty.app',
+        ),
+      );
 
   Future<void> _closePlayer(YoutubePlayerController retired) async {
     try {
@@ -333,27 +359,28 @@ class _PartyScreenState extends State<PartyScreen> {
   @override
   Widget build(BuildContext context) {
     final current = player;
+    final surface = YoutubePlayer(
+      key: ObjectKey(current),
+      controller: current,
+      controlsBuilder: (context, _) => ListenableBuilder(
+        listenable: session,
+        builder: (context, _) {
+          final companion =
+              CompanionApp.forMediaId(session.state.mediaId) != null;
+          final waiting =
+              session.state.mediaId == null &&
+              CompanionApp.forAppId(session.appId ?? widget.app.id) != null;
+          return companion || waiting
+              ? const SizedBox.shrink()
+              : _YoutubeDecorations(session: session);
+        },
+      ),
+    );
     return RoomView(
       title: widget.title,
       app: widget.app,
       session: session,
-      player: YoutubePlayer(
-        key: ObjectKey(current),
-        controller: current,
-        controlsBuilder: (context, _) => ListenableBuilder(
-          listenable: session,
-          builder: (context, _) {
-            final companion =
-                CompanionApp.forMediaId(session.state.mediaId) != null;
-            final waiting =
-                session.state.mediaId == null &&
-                CompanionApp.forAppId(session.appId ?? widget.app.id) != null;
-            return companion || waiting
-                ? const SizedBox.shrink()
-                : _YoutubeDecorations(session: session);
-          },
-        ),
-      ),
+      player: widget.playerBuilder?.call(surface) ?? surface,
       playerController: current,
       playerRecovery: PlayerRecovery(
         session: session,
