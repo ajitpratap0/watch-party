@@ -69,6 +69,12 @@ class InviteLinks {
   /// Listens to App Links (the stream also carries the launch link).
   factory InviteLinks.fromPlatform() => InviteLinks(AppLinks().uriLinkStream);
 
+  // Observe the navigator hosting the join flow, including routes above home.
+  final _navigation = _InviteNavigationObserver();
+
+  /// Register with the app navigator to cancel lookups on manual navigation.
+  NavigatorObserver get navigatorObserver => _navigation;
+
   late final StreamSubscription<Uri> _sub;
   bool _receivedInvite = false;
 
@@ -97,6 +103,14 @@ class InviteLinks {
   void dispose() {
     _sub.cancel();
     pending.dispose();
+    _navigation.dispose();
+  }
+}
+
+class _InviteNavigationObserver extends NavigatorObserver with ChangeNotifier {
+  @override
+  void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
+    notifyListeners();
   }
 }
 
@@ -128,6 +142,7 @@ class _InviteLinkJoinerState extends State<InviteLinkJoiner> {
   void initState() {
     super.initState();
     widget.links.pending.addListener(_check);
+    widget.links._navigation.addListener(_cancelLookup);
     WidgetsBinding.instance.addPostFrameCallback((_) => _check());
   }
 
@@ -137,14 +152,16 @@ class _InviteLinkJoinerState extends State<InviteLinkJoiner> {
     _observeRoute();
   }
 
+  void _cancelLookup() {
+    // The preview we open clears _lookingUp before pushing its own route.
+    if (_lookingUp == null) return;
+    _request++;
+    _lookingUp = null;
+  }
+
   void _observeRoute() {
     final current = ModalRoute.of(context)?.isCurrent ?? true;
-    if (_routeWasCurrent && !current && _lookingUp != null) {
-      // Manual navigation supersedes a lookup, even if the user returns
-      // before it finishes. Opening our own preview clears _lookingUp first.
-      _request++;
-      _lookingUp = null;
-    }
+    if (_routeWasCurrent && !current) _cancelLookup();
     _routeWasCurrent = current;
   }
 
@@ -155,7 +172,9 @@ class _InviteLinkJoinerState extends State<InviteLinkJoiner> {
       _request++;
       _lookingUp = null;
       old.links.pending.removeListener(_check);
+      old.links._navigation.removeListener(_cancelLookup);
       widget.links.pending.addListener(_check);
+      widget.links._navigation.addListener(_cancelLookup);
       WidgetsBinding.instance.addPostFrameCallback((_) => _check());
     }
   }
@@ -163,6 +182,7 @@ class _InviteLinkJoinerState extends State<InviteLinkJoiner> {
   @override
   void dispose() {
     widget.links.pending.removeListener(_check);
+    widget.links._navigation.removeListener(_cancelLookup);
     super.dispose();
   }
 
