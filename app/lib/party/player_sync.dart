@@ -66,6 +66,11 @@ class PlayerSync {
   DateTime _lastHeartbeat = DateTime.fromMillisecondsSinceEpoch(0);
   String? _localMediaId;
   bool _busy = false;
+  bool _hostTickReading = false;
+  // Local playback can reverse before the server echoes a control. Only
+  // playback transitions advance this generation; periodic reads cannot.
+  PlayerState? _hostIntentState;
+  int _hostIntent = 0;
   bool _pendingCorrect = false;
   bool _disposed = false;
   PlaybackState? _ending;
@@ -138,26 +143,37 @@ class PlayerSync {
       !_needsCorrect &&
       !_suppressed;
 
+  // Reads have no player-side effects, so an abandoned answer can safely
+  // expire. Keep commands ordered separately in _correct.
+  Future<double?> _readHostPosition() async {
+    try {
+      return await player.currentTime.timeout(const Duration(seconds: 5));
+    } on PlatformException {
+      // A later host event or tick can retry when the WebView is available.
+    } on TimeoutException {
+      // Ignore late answers from an unavailable embedded player.
+    }
+    return null;
+  }
+
   /// Stop the room clock at the host's final frame. Treating this as a
   /// scrub keeps the room playing and can seek past the end on replay.
   Future<void> _finishPlayback() async {
     final state = session.state;
     final host = session.hostId;
     final epoch = _epoch;
+    final intent = _hostIntent;
     bool current() =>
         _canControl(state, host, epoch) &&
+        intent == _hostIntent &&
         state.playing &&
         state.mediaId == _localMediaId &&
         player.value.playerState == PlayerState.ended;
     if (identical(state, _ending) || !current()) return;
     _ending = state;
     try {
-      final end = await player.currentTime;
-      if (current()) session.pause(end);
-    } on PlatformException {
-      // The next tick can read the final position again.
-    } on TimeoutException {
-      // The embedded player can be temporarily unavailable.
+      final end = await _readHostPosition();
+      if (end != null && current()) session.pause(end);
     } finally {
       if (identical(state, _ending)) _ending = null;
     }
@@ -165,6 +181,14 @@ class PlayerSync {
 
   /// Host pressed play/pause on the YouTube controls.
   void _onPlayerValue(YoutubePlayerValue v) async {
+    final s = v.playerState;
+    if ((s == PlayerState.playing ||
+            s == PlayerState.paused ||
+            s == PlayerState.ended) &&
+        s != _hostIntentState) {
+      _hostIntentState = s;
+      _hostIntent++;
+    }
     if (_disposed ||
         _busy ||
         _needsCorrect ||
@@ -179,7 +203,7 @@ class PlayerSync {
     final state = session.state;
     final host = session.hostId;
     final epoch = _epoch;
-    final s = v.playerState;
+    final intent = _hostIntent;
     if (s == PlayerState.ended) {
       await _finishPlayback();
       return;
@@ -187,8 +211,10 @@ class PlayerSync {
     final play = s == PlayerState.playing && !state.playing;
     final pause = s == PlayerState.paused && state.playing;
     if (!play && !pause) return;
-    final local = await player.currentTime;
-    if (_canControl(state, host, epoch)) {
+    final local = await _readHostPosition();
+    if (local != null &&
+        intent == _hostIntent &&
+        _canControl(state, host, epoch)) {
       play ? session.play(local) : session.pause(local);
     }
   }
@@ -236,27 +262,38 @@ class PlayerSync {
         !_suppressed &&
         !_localBuffering &&
         _localMediaId == session.state.mediaId) {
-      final reading = _sampleContext;
-      final state = session.state;
-      final host = session.hostId;
-      final epoch = _epoch;
-      final local = await player.currentTime;
-      if (!_canControl(state, host, epoch)) return;
-      final room = _roomPosition;
-      // A bigger gap is the host scrubbing, not drift; it's reported below.
-      if (reading != null &&
-          reading == _sampleContext &&
-          (local - room).abs() <= hostSeekThreshold) {
-        _record(local, room, corrected: false);
-      }
-      // Host scrubbed the timeline: tell the room.
-      if ((local - _roomPosition).abs() > hostSeekThreshold) {
-        session.seek(local);
-        return;
-      }
-      if (now().difference(_lastHeartbeat) > heartbeatEvery) {
-        _lastHeartbeat = now();
-        session.heartbeat(local, _localPlaying);
+      if (_hostTickReading) return;
+      _hostTickReading = true;
+      try {
+        final reading = _sampleContext;
+        final state = session.state;
+        final host = session.hostId;
+        final epoch = _epoch;
+        final intent = _hostIntent;
+        final local = await _readHostPosition();
+        if (local == null ||
+            intent != _hostIntent ||
+            !_canControl(state, host, epoch)) {
+          return;
+        }
+        final room = _roomPosition;
+        // A bigger gap is the host scrubbing, not drift; it's reported below.
+        if (reading != null &&
+            reading == _sampleContext &&
+            (local - room).abs() <= hostSeekThreshold) {
+          _record(local, room, corrected: false);
+        }
+        // Host scrubbed the timeline: tell the room.
+        if ((local - _roomPosition).abs() > hostSeekThreshold) {
+          session.seek(local);
+          return;
+        }
+        if (now().difference(_lastHeartbeat) > heartbeatEvery) {
+          _lastHeartbeat = now();
+          session.heartbeat(local, _localPlaying);
+        }
+      } finally {
+        _hostTickReading = false;
       }
       return;
     }
