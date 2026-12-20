@@ -184,10 +184,9 @@ class PlayerSync {
   /// Host pressed play/pause on the YouTube controls.
   void _onPlayerValue(YoutubePlayerValue v) async {
     final s = v.playerState;
-    if ((s == PlayerState.playing ||
-            s == PlayerState.paused ||
-            s == PlayerState.ended) &&
-        s != _hostIntentState) {
+    // A reset or buffering interval can invalidate an in-flight position
+    // read even when the player returns to the same play/pause state.
+    if (s != _hostIntentState) {
       _hostIntentState = s;
       _hostIntent++;
     }

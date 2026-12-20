@@ -76,6 +76,91 @@ void main() {
     expect(socket.sent, [Outgoing.chat('hello'), Outgoing.chat('back')]);
   });
 
+  test(
+    'guest reconnect adopts playback and host changes before resuming input',
+    () {
+      const guest = Member(id: 'me', name: 'Ash');
+      const oldHost = Member(id: 'old-host', name: 'Old host');
+      const newHost = Member(id: 'new-host', name: 'New host');
+      const previous = PlaybackState(
+        mediaId: 'previous-video',
+        playing: true,
+        position: 12,
+        refTime: 1000,
+        rate: 1,
+        version: 8,
+      );
+      const current = PlaybackState(
+        mediaId: 'current-video',
+        playing: false,
+        position: 90,
+        refTime: 9000,
+        rate: 1,
+        version: 11,
+      );
+      socket.report(ConnectionStatus.connected);
+      socket.frames.add(
+        const Welcome(
+          you: guest,
+          host: 'old-host',
+          members: [guest, oldHost, newHost],
+          state: previous,
+          serverNow: 1000,
+        ),
+      );
+      socket.frames.add(
+        const PositionReport(from: 'old-host', pos: 15, at: 1000),
+      );
+      session.sendChat('before');
+
+      socket.report(ConnectionStatus.reconnecting);
+      expect(session.ready, isFalse);
+      expect(session.state, same(previous));
+      session.sendChat('offline');
+      socket.report(ConnectionStatus.connected);
+      expect(session.ready, isFalse);
+      session.sendChat('awaiting snapshot');
+      socket.frames.add(
+        const Welcome(
+          you: guest,
+          host: 'new-host',
+          members: [guest, newHost],
+          state: current,
+          serverNow: 9000,
+        ),
+      );
+
+      expect(session.ready, isTrue);
+      expect(session.isHost, isFalse);
+      expect(session.hostId, 'new-host');
+      expect(session.members.map((member) => member.id), ['me', 'new-host']);
+      expect(session.state, same(current));
+      expect(session.lastChangeBy, isNull);
+      expect(session.positionReports, isEmpty);
+      session.sendChat('after');
+      expect(socket.sent, [Outgoing.chat('before'), Outgoing.chat('after')]);
+
+      socket.frames.add(const StateUpdate(previous, by: 'old-host'));
+      expect(session.state, same(current));
+      socket.frames.add(
+        const StateUpdate(
+          PlaybackState(
+            mediaId: 'current-video',
+            playing: true,
+            position: 90,
+            refTime: 10000,
+            rate: 1,
+            version: 12,
+          ),
+          by: 'new-host',
+        ),
+      );
+      expect(session.state.version, 12);
+      expect(session.state.playing, isTrue);
+      expect(session.lastChangeBy, 'new-host');
+    },
+  );
+
   test('a socket failure stops input before its status event arrives', () {
     socket.report(ConnectionStatus.connected);
     socket.welcome();
