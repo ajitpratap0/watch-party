@@ -300,7 +300,12 @@ class PlayerSync {
       if (_handleExpiredResume(s)) return;
       final reading = sample ? _sampleContext : null;
       // Read the player first, then the room, so both describe one moment.
-      final local = await player.currentTime;
+      // An abandoned WebView read must release the correction lock. Bound
+      // only this read: timing out commands could let stale loads or seeks
+      // finish after a newer correction has already run.
+      final local = await player.currentTime.timeout(
+        const Duration(seconds: 5),
+      );
       if (_disposed) return;
       if (!_current(s, epoch)) {
         _needsCorrect = true;
