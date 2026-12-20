@@ -1479,6 +1479,97 @@ void main() {
     );
   });
 
+  test(
+    'retry after cancelled MID lookup waits for failed capture cleanup',
+    () async {
+      supportsPublish = true;
+      completeGathering = false;
+      final midResponse = transceiverResponse = Completer<void>();
+      final streamDisposal = releaseStreamDisposal = Completer<void>();
+      final joining = voice.join();
+      await pumpEventQueue();
+      failTrackDisposal = true;
+      failStreamDisposal = true;
+      final leaving = voice.leave();
+      final retry = voice.join();
+      try {
+        expect(
+          nativeCalls.where((c) => c.method == 'getTransceivers'),
+          hasLength(1),
+        );
+        await pumpEventQueue();
+        final disabled = nativeCalls.indexWhere(
+          (c) =>
+              c.method == 'mediaStreamTrackSetEnable' &&
+              c.arguments['trackId'] == 'mic-1' &&
+              c.arguments['enabled'] == false,
+        );
+        final stopped = nativeCalls.indexWhere(
+          (c) => c.method == 'trackDispose',
+        );
+        expect(disabled, isNonNegative);
+        expect(disabled, lessThan(stopped));
+        expect(
+          nativeCalls.where((c) => c.method == 'streamDispose'),
+          hasLength(1),
+          reason: 'A failed track stop must still attempt stream disposal',
+        );
+        expect(publishes, isEmpty);
+        expect(announcements, isEmpty);
+        expect(peers, 1);
+
+        // Releasing capture can invalidate the cancelled sender snapshot.
+        missingMicrophoneSender = true;
+        await finishGathering();
+        midResponse.complete();
+        await pumpEventQueue();
+        expect(
+          nativeCalls.where((c) => c.method == 'getUserMedia'),
+          hasLength(1),
+          reason: 'Retry must wait for stream disposal even after MID resolves',
+        );
+        expect(peers, 1);
+        expect(publishes, isEmpty);
+        expect(announcements, isEmpty);
+        expect(
+          nativeCalls.where((c) => c.method == 'peerConnectionClose'),
+          isEmpty,
+        );
+
+        missingMicrophoneSender = false;
+        transceiverResponse = null;
+        completeGathering = true;
+        streamDisposal.complete();
+        await Future.wait([joining, leaving, retry]);
+        expect(voice.status.value, VoiceStatus.live);
+        expect(peers, 2);
+        expect(publishes, hasLength(1));
+        expect(announcements.last, containsPair('sessionId', 'session-2'));
+        for (final method in [
+          'trackDispose',
+          'streamDispose',
+          'peerConnectionClose',
+        ]) {
+          expect(
+            nativeCalls.where((c) => c.method == method),
+            hasLength(1),
+            reason: 'Cancelled capture must be cleaned up exactly once',
+          );
+        }
+      } finally {
+        failTrackDisposal = false;
+        failStreamDisposal = false;
+        missingMicrophoneSender = false;
+        completeGathering = true;
+        transceiverResponse = null;
+        await finishGathering();
+        if (!midResponse.isCompleted) midResponse.complete();
+        if (!streamDisposal.isCompleted) streamDisposal.complete();
+        await Future.wait([joining, leaving, retry]);
+      }
+    },
+  );
+
   test('a snapshot without the microphone sender cannot publish', () async {
     missingMicrophoneSender = true;
     await expectLater(voice.join(), throwsStateError);
