@@ -121,6 +121,7 @@ class InviteLinkJoiner extends StatefulWidget {
 class _InviteLinkJoinerState extends State<InviteLinkJoiner> {
   int _request = 0;
   String? _lookingUp;
+  bool _routeWasCurrent = true;
   final _openCodes = <String>{};
 
   @override
@@ -128,6 +129,23 @@ class _InviteLinkJoinerState extends State<InviteLinkJoiner> {
     super.initState();
     widget.links.pending.addListener(_check);
     WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _observeRoute();
+  }
+
+  void _observeRoute() {
+    final current = ModalRoute.of(context)?.isCurrent ?? true;
+    if (_routeWasCurrent && !current && _lookingUp != null) {
+      // Manual navigation supersedes a lookup, even if the user returns
+      // before it finishes. Opening our own preview clears _lookingUp first.
+      _request++;
+      _lookingUp = null;
+    }
+    _routeWasCurrent = current;
   }
 
   @override
@@ -150,12 +168,16 @@ class _InviteLinkJoinerState extends State<InviteLinkJoiner> {
 
   Future<void> _check() async {
     if (!mounted || widget.links.pending.value == null) return;
+    // A new tap can arrive before the route coverage rebuild.
+    _observeRoute();
     final code = widget.links.take()!;
     if (code == _lookingUp) return;
     final request = ++_request;
     _lookingUp = null;
     if (_openCodes.contains(code)) return;
     _lookingUp = code;
+    final route = ModalRoute.of(context);
+    final startedCurrent = route?.isCurrent ?? true;
     final messenger = ScaffoldMessenger.maybeOf(context);
     var opened = false;
     try {
@@ -163,7 +185,10 @@ class _InviteLinkJoinerState extends State<InviteLinkJoiner> {
         context,
         widget.api,
         code,
-        isCurrent: () => mounted && request == _request,
+        isCurrent: () =>
+            mounted &&
+            request == _request &&
+            (!startedCurrent || route?.isCurrent != false),
         onOpened: () {
           opened = true;
           _lookingUp = null;
