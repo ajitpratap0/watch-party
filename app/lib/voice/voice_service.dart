@@ -674,19 +674,25 @@ class CloudflareVoice implements VoiceService {
 
     if (plan.close.isNotEmpty) {
       final mids = [for (final k in plan.close) _pulling.remove(k)!];
-      for (final t in await pc.getTransceivers()) {
+      final transceivers = await pc.getTransceivers();
+      if (!_active(intent)) return;
+      for (final t in transceivers) {
         if (mids.contains(t.mid)) {
           await t.setDirection(TransceiverDirection.Inactive);
+          if (!_active(intent)) return;
         }
       }
       final offer = await pc.createOffer();
+      if (!_active(intent)) return;
       await pc.setLocalDescription(offer);
+      if (!_active(intent)) return;
       final res = await api.voice(code, 'close', {
         'sessionId': _sessionId,
         'mids': mids,
         'force': false,
         'sessionDescription': {'type': 'offer', 'sdp': offer.sdp},
       });
+      if (!_active(intent)) return;
       final answer = res['sessionDescription'] as Map<String, dynamic>?;
       if (answer != null) {
         await pc.setRemoteDescription(
@@ -727,8 +733,11 @@ class CloudflareVoice implements VoiceService {
         await pc.setRemoteDescription(
           RTCSessionDescription(offer['sdp'] as String, 'offer'),
         );
+        if (!_active(intent)) return;
         final answer = await pc.createAnswer();
+        if (!_active(intent)) return;
         await pc.setLocalDescription(answer);
+        if (!_active(intent)) return;
         final result = await api.voice(code, 'renegotiate', {
           'sessionId': _sessionId,
           'sessionDescription': {'type': 'answer', 'sdp': answer.sdp},
