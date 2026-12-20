@@ -1888,6 +1888,16 @@ class _StatsSheetState extends State<SyncStatsSheet> {
             'ICE request includes token lookup $elapsed ms',
           if (stages.publishTokenMs case final elapsed?)
             'publish includes token lookup $elapsed ms',
+          if (stages.iceHeadersMs case final elapsed?)
+            'ICE request to headers $elapsed ms',
+          if (stages.iceBodyMs case final elapsed?)
+            'ICE response body $elapsed ms',
+          if (stages.combined) ...[
+            if (stages.publishHeadersMs case final elapsed?)
+              'publish request to headers $elapsed ms',
+            if (stages.publishBodyMs case final elapsed?)
+              'publish response body $elapsed ms',
+          ],
           if (stages.workerIce case final worker?)
             'ICE request includes Worker auth ${worker.authMs} ms · lookup ${worker.lookupMs} ms · room ${worker.roomMs} ms',
           if (stages.iceGatheringWaitMs != null &&

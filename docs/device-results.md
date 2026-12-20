@@ -6,6 +6,111 @@ Completed device runs live here. The newest run appears first. Use the
 [phone checklist](phone-test.md) for repeatable steps and keep missing
 measurements open until a device supplies them.
 
+## POCO retest after #110
+
+**All nine comparison calls connected. The updated APK took 3.597 s at the median.**
+Publication took the longest at 1299 ms. Starting the microphone took 34 ms.
+
+On 20 December 2026 (UTC) we used a POCO running Android 13 over Wi-Fi.
+The host was alone in a YouTube room initially paused at 07:13. We kept the [#106 APK](https://github.com/ajitpratap0/watch-party/actions/runs/50649125149)
+while redeploying the unchanged Worker, then installed the [#110 APK](https://github.com/ajitpratap0/watch-party/actions/runs/50668769665).
+Both installed hashes matched CI. Each row gives the attempts in order
+and independent stage medians in milliseconds.
+
+| Worker / APK | Joins | Median | Setup | Mic | Offer | Publish | Transport |
+|---|---|---:|---:|---:|---:|---:|---:|
+| #106 / #106 | 4677, 3349, 3166 | 3349 | 809 | 55 | 611 | 1202 | 699 |
+| #110 / #106 | 3871, 3709, 3767 | 3767 | 827 | 67 | 612 | 1513 | 760 |
+| #110 / #110 | 3597, 3609, 3593 | 3597 | 933 | 34 | 627 | 1299 | 684 |
+
+All nine joins reached the 500 ms ICE gathering limit. Even removing the
+entire measured wait leaves a best time of 3.092 s on #110. Three joins per
+group cannot establish a rollout effect.
+
+On the updated app, the ICE configuration request finished after audio
+routing on every attempt. Subtracting token lookup and the measured Worker
+steps leaves **636, 576 and 699 ms** unexplained. The phone recorded a
+single request duration. The [next measurement](phone-test.md#locate-a-slow-join)
+separates waiting for response headers from reading the body.
+
+**Cancelling during connection.** Android reported active capture and the
+phone showed **Cancel** each time. The first inactive reading came 220 ms
+after sending the tap on #106 and 177 and 376 ms on #110, including Wi-Fi
+and polling. Each check returned to **Join voice** with zero microphones
+and capture stayed off. A separate rejoin took 3.105 s. Android showed the
+microphone stop after every leave.
+
+**Playback recovery had one failure.**
+
+| Action | Observation |
+|---|---|
+| First native Play after voice tests | The room showed 07:13 on rejoin. After the voice checks and a Play tap, the room and native player both showed 00:01 and stayed paused. |
+| Manual recovery | Seeking to 07:12 restored the position. Video frames changed during playback and both clocks paused at 07:29. |
+| Restart and manually rejoin | The room stayed paused at 07:29. Native Play advanced it to 07:39. |
+| Background and return | The room paused at 07:40. With the controls visible, native Play resumed moving video. Both clocks read 07:55 at the next pause. |
+| Restart, rejoin and use voice | The room held 07:55 through a separate 3.592 s voice join and leave. One native Play tap resumed moving video. Both clocks paused at 08:07. |
+
+Regression tests reproduced two ways a host can lose the
+intended position or first play. An unstarted player can report zero and
+the app can send it as a seek. A sync check during buffering can pause the
+first play. We did not capture the event sequence on the phone, so the
+cause of the reset is still open.
+
+The player loaded normally. **Retry player** after a genuine stall and
+the [earlier WebView crash](#separating-a-webview-crash-from-playback-recovery)
+remain open. Guest drift, two-way speech and echo need another device.
+
+<details>
+<summary>Timing details for the nine comparisons and the rejoin after Cancel (ms)</summary>
+
+Before uses #106 on both sides. Worker changes the deployment only.
+APK uses #110 on both sides. Rejoin is the separate check after Cancel.
+
+| Attempt | Setup | Mic | Offer | Publish | Transport | Total | Best ping |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Before 1 | 1678 | 116 | 730 | 1431 | 722 | 4677 | 149 |
+| Before 2 | 809 | 28 | 611 | 1202 | 699 | 3349 | 146 |
+| Before 3 | 741 | 55 | 602 | 1112 | 656 | 3166 | 142 |
+| Worker 1 | 910 | 66 | 607 | 1513 | 775 | 3871 | 159 |
+| Worker 2 | 729 | 68 | 620 | 1609 | 683 | 3709 | 146 |
+| Worker 3 | 827 | 67 | 612 | 1501 | 760 | 3767 | 146 |
+| APK 1 | 933 | 72 | 625 | 1290 | 677 | 3597 | 175 |
+| APK 2 | 824 | 25 | 651 | 1348 | 761 | 3609 | 157 |
+| APK 3 | 949 | 34 | 627 | 1299 | 684 | 3593 | 154 |
+| Rejoin | 528 | 26 | 588 | 1298 | 665 | 3105 | 159 |
+
+| Attempt | ICE request | Token | Auth | Lookup | Room | Gathering wait |
+|---|---:|---:|---:|---:|---:|---:|
+| Before 1 | 1677 | 763 | 62 | 233 | 68 | 501 |
+| Before 2 | 809 | 23 | 64 | 181 | 45 | 501 |
+| Before 3 | 741 | 14 | 0 | 180 | 52 | 501 |
+| Worker 1 | 910 | 27 | 98 | 185 | 54 | 501 |
+| Worker 2 | 729 | 25 | 0 | 178 | 48 | 503 |
+| Worker 3 | 827 | 13 | 65 | 181 | 52 | 502 |
+| APK 1 | 933 | 77 | 0 | 176 | 44 | 501 |
+| APK 2 | 824 | 18 | 0 | 180 | 50 | 506 |
+| APK 3 | 949 | 20 | 0 | 182 | 48 | 501 |
+| Rejoin | 528 | 25 | 0 | 177 | 40 | 501 |
+
+Publication includes the room call. Quota, session, ownership and tracks
+are parts of that call. Other includes transit, client work and any time
+outside token lookup, authentication, party lookup, room and answer.
+
+| Attempt | Publish token | Auth | Lookup | Room | Quota | Session | Ownership | Tracks | Answer | Other |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Before 1 | 5 | 0 | 175 | 988 | 225 | 249 | 0 | 455 | 53 | 210 |
+| Before 2 | 5 | 0 | 182 | 799 | 226 | 146 | 0 | 383 | 38 | 178 |
+| Before 3 | 2 | 0 | 175 | 700 | 234 | 142 | 0 | 276 | 24 | 211 |
+| Worker 1 | 7 | 0 | 185 | 991 | 234 | 239 | 0 | 450 | 22 | 308 |
+| Worker 2 | 12 | 0 | 176 | 949 | 225 | 167 | 0 | 493 | 18 | 454 |
+| Worker 3 | 8 | 0 | 177 | 987 | 225 | 217 | 0 | 484 | 23 | 306 |
+| APK 1 | 8 | 0 | 176 | 825 | 238 | 200 | 0 | 341 | 40 | 241 |
+| APK 2 | 8 | 0 | 171 | 919 | 222 | 179 | 0 | 462 | 28 | 222 |
+| APK 3 | 5 | 0 | 189 | 828 | 229 | 149 | 0 | 408 | 22 | 255 |
+| Rejoin | 6 | 0 | 177 | 827 | 221 | 156 | 0 | 404 | 23 | 265 |
+
+</details>
+
 ## POCO retest after #106
 
 **Voice connected on all nine attempts. None met the two-second target.**
