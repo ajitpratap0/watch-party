@@ -85,18 +85,29 @@ Map<String, Future<Widget> Function()> figmaScreens() {
         version: 3,
       ),
       chat: [
-        ChatMessage(
-          id: 'c1',
-          from: aarav,
-          text: 'Wait for this scene right at 42:20!! So good.',
-          at: now - 60000,
-        ),
-        ChatMessage(
-          id: 'c2',
-          from: priya,
-          text: 'Audio is super crisp on my end. Who has the remote?',
-          at: now - 30000,
-        ),
+        if (companion)
+          // The companion controls leave room for one complete message.
+          // Use a fixed local time so the README image is reproducible.
+          ChatMessage(
+            id: 'c2',
+            from: priya,
+            text: 'Ready for the countdown!',
+            at: DateTime(2026, 1, 1, 20, 15).millisecondsSinceEpoch,
+          )
+        else ...[
+          ChatMessage(
+            id: 'c1',
+            from: aarav,
+            text: 'Wait for this scene right at 42:20!! So good.',
+            at: now - 60000,
+          ),
+          ChatMessage(
+            id: 'c2',
+            from: priya,
+            text: 'Audio is super crisp on my end. Who has the remote?',
+            at: now - 30000,
+          ),
+        ],
       ],
     );
     if (companion) {
