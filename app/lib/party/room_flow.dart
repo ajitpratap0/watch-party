@@ -79,6 +79,17 @@ class _CodeSheetState extends State<_CodeSheet> {
   final _code = TextEditingController();
   bool _busy = false;
   String? _error;
+  int _request = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.of(context)?.isCurrent == false) {
+      // Returning to this sheet must not revive the previous selection.
+      _request++;
+      _busy = false;
+    }
+  }
 
   @override
   void dispose() {
@@ -97,6 +108,7 @@ class _CodeSheetState extends State<_CodeSheet> {
       setState(() => _error = 'Enter a valid room code or invite link');
       return;
     }
+    final request = ++_request;
     setState(() {
       _busy = true;
       _error = null;
@@ -112,7 +124,7 @@ class _CodeSheetState extends State<_CodeSheet> {
     } catch (_) {
       error = 'Couldn’t reach SyncRoom. Check your connection.';
     }
-    if (!mounted) return;
+    if (!mounted || request != _request) return;
     if (route?.isCurrent != true) {
       setState(() => _busy = false);
       return;
@@ -161,6 +173,11 @@ class _CodeSheetState extends State<_CodeSheet> {
                 icon: Icons.tag,
                 textCapitalization: TextCapitalization.none,
                 textInputAction: TextInputAction.go,
+                onChanged: (_) => setState(() {
+                  _request++;
+                  _busy = false;
+                  _error = null;
+                }),
                 onSubmitted: (_) => _go(),
                 style: SyncRoom.monoSmall(s.onSurface)
                     .copyWith(fontSize: 16, letterSpacing: 2),
