@@ -1547,6 +1547,84 @@ void main() {
   }
 
   for (final combined in [false, true]) {
+    for (final step in [
+      'createOffer',
+      'setLocalDescription',
+      'getTransceivers',
+      'gathering',
+    ]) {
+      test(
+        'leave during microphone $step stops stale native work combined=$combined',
+        () async {
+          supportsPublish = combined;
+          completeGathering = step != 'gathering';
+          final requested = nativeStepRequested = Completer<void>();
+          final response = nativeStepResponse = Completer<void>();
+          if (step != 'gathering') stalledNativeMethod = step;
+          final joining = voice.join();
+          if (step == 'gathering') {
+            await pumpEventQueue();
+            expect(
+              nativeCalls.where((c) => c.method == 'getTransceivers'),
+              hasLength(1),
+            );
+            expect(
+              nativeCalls.where((c) => c.method == 'getLocalDescription'),
+              isEmpty,
+            );
+          } else {
+            await requested.future;
+          }
+          const offerMethods = [
+            'createOffer',
+            'setLocalDescription',
+            'getTransceivers',
+            'getLocalDescription',
+          ];
+          int oldOfferCalls() => nativeCalls
+              .where(
+                (c) =>
+                    offerMethods.contains(c.method) &&
+                    c.arguments['peerConnectionId'] == 'timing-1',
+              )
+              .length;
+          final callsBeforeLeave = oldOfferCalls();
+          final leaving = voice.leave();
+          final retry = voice.join();
+          try {
+            await pumpEventQueue();
+            expect(peers, 1, reason: 'Retry waits for the old offer');
+            expect(
+              nativeCalls.where((c) => c.method == 'trackDispose'),
+              hasLength(1),
+              reason: 'Capture stops before the pending offer resolves',
+            );
+            expect(publishes, isEmpty);
+          } finally {
+            stalledNativeMethod = null;
+            completeGathering = true;
+            if (step == 'gathering') await finishGathering();
+            response.complete();
+            await Future.wait([joining, leaving, retry]);
+          }
+          expect(oldOfferCalls(), callsBeforeLeave);
+          expect(peers, 2);
+          expect(publishes, hasLength(1));
+          expect(voice.status.value, VoiceStatus.live);
+          expect(announcements.last, containsPair('sessionId', 'session-2'));
+          for (final method in [
+            'trackDispose',
+            'streamDispose',
+            'peerConnectionClose',
+          ]) {
+            expect(nativeCalls.where((c) => c.method == method), hasLength(1));
+          }
+        },
+      );
+    }
+  }
+
+  for (final combined in [false, true]) {
     for (final midFirst in [false, true]) {
       test(
         'MID read overlaps gathering combined=$combined midFirst=$midFirst',
