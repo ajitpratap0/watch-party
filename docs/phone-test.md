@@ -510,6 +510,60 @@ also spent a median of 754 ms requesting ICE configuration during setup.
 These are connection times with one phone. Speech delay, echo, guest
 playback and network recovery still need separate tests.
 
+## Voice joins across the #93 rollout
+
+On 20 December 2026 (IST), a POCO on Android 13 hosted one private
+YouTube room on Wi-Fi with playback paused. The first six joins used the
+[#85 debug APK](https://github.com/ajitpratap0/watch-party/actions/runs/50589836332).
+The [#93 deployment](https://github.com/ajitpratap0/watch-party/commit/4d9982315c480583775ae1f53146ce79ab45d878)
+republished unchanged Worker source. The last three joins used the
+[#93 debug APK](https://github.com/ajitpratap0/watch-party/actions/runs/50599737347).
+Both installed APKs matched the CI builds by SHA-256.
+
+| Worker / APK | Joins (ms) | Median (ms) | Setup | Mic | Offer | Publish | Transport |
+|---|---|---:|---:|---:|---:|---:|---:|
+| #85 / #85 | 3829, 3196, 3335 | 3335 | 802 | 78 | 627 | 1325 | 758 |
+| #93 / #85 | 4039, 2887, 3023 | 3023 | 526 | 34 | 638 | 1281 | 660 |
+| #93 / #93 | 6437, 3095, 3070 | 3095 | 806 | 52 | 609 | 1040 | 612 |
+
+All nine joins connected. None finished in under two seconds. Each
+attempt reached the 500 ms ICE gathering timeout. Android reported
+capture inactive after every leave. The five stages sum to the total
+for each attempt. Table columns show independent medians in milliseconds.
+
+The first join after installation took 6.437 s. The ICE configuration
+request took 3.546 s, including token lookup (91 ms), Worker authentication
+(40 ms), party lookup (181 ms) and the room call (39 ms). The other
+3.195 s remain unattributed. The next two ICE requests took 806 and
+785 ms. ICE configuration is part of Setup. Candidate gathering happens
+later during Offer.
+
+The #93 APK median was 72 ms higher than #85 on the same deployment.
+Three attempts per group cannot establish an app or deployment effect.
+Repeat first joins separately from warm joins and keep all samples.
+
+In separate cancellation checks, Android reported active microphone
+capture before each tap on Cancel. On #93, the first inactive readings
+came 321 ms and 179 ms after starting the ADB tap. The measurements
+include Wi-Fi, command dispatch and polling. Both times the room
+returned to zero microphones and offered Join voice again.
+A separate functional check then joined and left successfully. It is
+excluded from the timing table.
+
+Reopening the same room after the APK update restored the paused
+position of 04:05. After a process stop and a manual rejoin, both APKs
+still showed 04:05 on two successive checks with the microphone off.
+The clock alone did not prove that the video had loaded. On one #93
+restart the player stayed blank after a tap and a background round trip.
+
+Loading the test video in the same room restored playback. A 30-sample
+host window showed 314 ms p95 absolute drift, zero corrections and a
+1.043 s longest sample gap. The host paused at 01:16, sought to 04:04
+and rejoined after another process stop. The test video stayed paused at
+04:04, resumed through 04:11 and 04:20, then paused again at 04:23.
+The cause of the earlier blank player is unresolved. This solo test
+leaves speech, guest drift and network handover open.
+
 ## Repeat the voice test with detailed timings
 
 Use the [#81 Android build](https://github.com/ajitpratap0/watch-party/actions/runs/50586940067)
