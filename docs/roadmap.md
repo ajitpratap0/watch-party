@@ -26,7 +26,7 @@ for merge order.
 |---|---|---|
 | Playback | Ten-minute YouTube session including India and another country. Each guest's p95 absolute drift is below 250 ms. Inspect gaps before interpreting the result. | Awaiting guest reports |
 | Controls and network changes | Start, pause, seek and resume follow within 1 s. Playback recovers within 5 s of a Wi-Fi to mobile switch. Deliberate host departure transfers control. | Awaiting timed observations |
-| Voice | Android and iPhone join in under 2 s and recover within 5 s of the network switch. Verify mute, leave and intelligible audio in both directions. | [POCO results for #93](phone-test.md#voice-joins-across-the-93-rollout) show a 3.095 s median on the updated APK. All nine timed joins missed the target. Both cancellation checks released capture. iPhone, network recovery and listening checks remain open. |
+| Voice | Android and iPhone join in under 2 s and recover within 5 s of the network switch. Verify mute, leave and intelligible audio in both directions. | [POCO results for #98](phone-test.md#poco-retest-after-98) show a 3.364 s median on the updated APK. All nine timed joins missed the target. Both #98 cancellations released the microphone. iPhone, network recovery and listening checks remain open. |
 | Echo and routing | Compare speaker and headphone results on both platforms. Record device, audio route and how much echo each listener hears. | Awaiting listening tests |
 
 If a run misses a target, reproduce it on the same devices and keep

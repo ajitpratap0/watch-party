@@ -564,6 +564,90 @@ and rejoined after another process stop. The test video stayed paused at
 The cause of the earlier blank player is unresolved. This solo test
 leaves speech, guest drift and network handover open.
 
+## POCO retest after #98
+
+On 20 December 2026 (IST), one POCO on Android 13 hosted a private
+YouTube room over Wi-Fi with the video paused at 04:23. The first six
+timed joins used the [#93 APK](https://github.com/ajitpratap0/watch-party/actions/runs/50599737347).
+The [#98 rollout](https://github.com/ajitpratap0/watch-party/commit/0733f0363315e940fd59c05d8e6a7ef0355bae63)
+redeployed unchanged Worker source. The last three joins used the
+[#98 APK](https://github.com/ajitpratap0/watch-party/actions/runs/50626302977).
+Both installed APK hashes matched their release artifacts.
+
+| Worker / APK | Joins (ms) | Median (ms) | Setup | Mic | Offer | Publish | Transport |
+|---|---|---:|---:|---:|---:|---:|---:|
+| #93 / #93 | 3773, 2996, 3150 | 3150 | 807 | 43 | 615 | 1085 | 600 |
+| #98 / #93 | 3686, 3491, 3617 | 3617 | 855 | 37 | 608 | 1350 | 698 |
+| #98 / #98 | 3322, 3364, 3501 | 3364 | 799 | 26 | 607 | 1322 | 673 |
+
+All nine joins connected, missed the two-second target and reached the
+500 ms ICE gathering timeout. Android reported active capture during
+each join and inactive capture after every leave. The #98 APK median was
+253 ms lower than #93 on the same deployment and 214 ms higher than the
+initial baseline. Even subtracting the full gathering wait from each
+#98 attempt leaves a best time of 2.820 s if everything else stays
+constant. Measure setup and publication separately before adjusting
+timeouts.
+
+The join clock stops when signalling and transport are ready. Each
+attempt’s five stages sum to its total. The table reports independent
+medians in milliseconds. The samples are too small to attribute the
+difference to either rollout. Two-way speech, echo, guest drift and
+Wi-Fi to mobile handover still need separate tests.
+
+### Cancelling a pending connection
+
+In separate checks, screenshots confirmed that Cancel was available
+while connecting and Android AppOps reported capture active. The first
+inactive readings came 241 ms after starting the cancel tap on #93
+and 183 ms and 199 ms on #98. These intervals include command dispatch,
+Wi-Fi and polling. Each check returned to zero microphones with Join
+voice available and capture still off at the follow-up reading.
+A separate functional rejoin on #98 took 2.818 s and released capture
+on leave. It is outside the three matched groups.
+
+### Separating a WebView crash from playback recovery
+
+Between the first and second groups, the #93 app closed during a
+diagnostic request for WebView debugging metadata. Android reported a
+native SIGTRAP in the app process. The first five frames were in
+`libwebviewchromium.so` from Android System WebView 160.0.8195.35. The
+isolated renderer exited later during cleanup. The microphone was off.
+The trace lacked function names for the WebView frames, so the exact
+cause remains open.
+
+The diagnostic request was outside the normal app flow. The two
+releases used the same Android configuration and player dependencies.
+The app rejoined at 04:23. The process restart between trial groups
+also limits comparisons of first joins.
+
+For a repeat check, record the app revision, WebView version, process
+exit reason and microphone status. Use normal playback controls and
+Android Back. Verify that the actual player can play and pause at the
+restored position. The room clock and accessibility labels alone can
+mislead when the native player is blank or covering the room.
+
+### Playback on the updated app
+
+In both builds, an upward swipe put the video in fullscreen. The video
+covered the other controls, yet Android accessibility still listed
+Join voice. Android Back restored the inline player at 04:23 without
+changing the process or activating the microphone. The [accessibility
+follow-up](https://github.com/ajitpratap0/watch-party/pull/102) addresses
+this separately.
+
+On #98, the host played from 04:23, paused at 05:02 and dragged the
+timeline to 06:15. The native player and room clock agreed. After a
+force stop and manual rejoin, the room was still paused at 06:15.
+Playback advanced to 06:26. A background round trip paused the room
+at 06:28. Manual resume worked and the player and room both paused
+at 06:42. The microphone stayed off.
+
+Android recorded no additional native crash during normal #98 playback.
+No startup stall required Retry player, so native recovery with that
+button remains unverified. Do not infer a fix for the earlier crash
+from these playback results.
+
 ## Repeat the voice test with detailed timings
 
 Use the [#81 Android build](https://github.com/ajitpratap0/watch-party/actions/runs/50586940067)
