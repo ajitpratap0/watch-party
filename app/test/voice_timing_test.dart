@@ -29,6 +29,7 @@ void main() {
   String? publishedSession;
   Object? publishTimingMs;
   Object? iceTimingMs;
+  Object? publishRouteTimingMs;
   final requests = <String>[];
   Completer<void>? iceResponse;
   Completer<void>? requestingIce;
@@ -92,6 +93,7 @@ void main() {
     publishedSession = null;
     publishTimingMs = null;
     iceTimingMs = null;
+    publishRouteTimingMs = null;
     requests.clear();
     sessionResponse = null;
     requestingSession = null;
@@ -258,6 +260,7 @@ void main() {
                 'sessionDescription': {'type': 'answer', 'sdp': 'test-answer'},
                 if (localTrackError) 'errorCode': 'track_failed',
                 'publishTimingMs': ?publishTimingMs,
+                'publishRouteTimingMs': ?publishRouteTimingMs,
                 if (publishStatus == 429) 'error': quotaError,
                 'retryAfterSeconds': ?retryAfterSeconds,
               }),
@@ -518,6 +521,58 @@ void main() {
     expect(voice.lastJoinTimings!.publishTokenMs, isNull);
     expect(voice.lastJoinTimings!.iceTokenMs, isNonNegative);
   });
+
+  test(
+    'publish route timing is attached only to its completed connection',
+    () async {
+      publishRouteTimingMs = {
+        'authMs': 0,
+        'lookupMs': 60000,
+        'roomMs': 4,
+        'private': 'excluded',
+      };
+      supportsPublish = true;
+      await voice.join();
+      expect(voice.lastJoinTimings, isNull);
+      await event('connected');
+      final timing = voice.lastJoinTimings!;
+      expect(timing.workerPublishRoute?.authMs, 0);
+      expect(timing.workerPublishRoute?.lookupMs, 60000);
+      expect(timing.workerPublishRoute?.roomMs, 4);
+      expect(timing.totalMs, voice.lastJoinMs);
+      await voice.leave();
+      supportsPublish = false;
+      await voice.join();
+      await event('connected');
+      expect(voice.lastJoinTimings!.combined, isFalse);
+      expect(voice.lastJoinTimings!.workerPublishRoute, isNull);
+    },
+  );
+
+  for (final invalid in [
+    null,
+    'private',
+    [],
+    {},
+    {'authMs': 0, 'lookupMs': 1},
+    {'authMs': -1, 'lookupMs': 1, 'roomMs': 2},
+    {'authMs': 1.0, 'lookupMs': 1, 'roomMs': 2},
+    {'authMs': true, 'lookupMs': 1, 'roomMs': 2},
+    {'authMs': 0, 'lookupMs': 60001, 'roomMs': 2},
+  ]) {
+    test(
+      'invalid publish route timing does not prevent joining: $invalid',
+      () async {
+        publishRouteTimingMs = invalid;
+        supportsPublish = true;
+        await voice.join();
+        await event('connected');
+        expect(voice.status.value, VoiceStatus.live);
+        expect(voice.lastJoinTimings!.workerPublishRoute, isNull);
+        expect(voice.lastJoinTimings!.totalMs, voice.lastJoinMs);
+      },
+    );
+  }
 
   test('ICE timing is attached only to its completed connection', () async {
     iceTimingMs = {

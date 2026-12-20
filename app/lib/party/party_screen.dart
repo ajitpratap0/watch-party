@@ -1588,6 +1588,8 @@ class _StatsSheetState extends State<SyncStatsSheet> {
           'offer includes ICE gathering wait ${stages.iceGatheringWaitMs} ms (${stages.iceGatheringTimedOut! ? 'timed out' : 'complete'})',
         if (stages.answerApplicationMs case final elapsed?)
           'publish includes answer application $elapsed ms',
+        if (stages.workerPublishRoute case final worker?)
+          'publish request includes Worker auth ${worker.authMs} ms · lookup ${worker.lookupMs} ms · room ${worker.roomMs} ms (room includes Worker publication phases)',
         if (stages.workerPublish case final worker?)
           'publish includes Worker quota ${worker.quotaMs} ms · session ${worker.sessionMs} ms · ownership ${worker.ownershipMs} ms · tracks ${worker.tracksMs} ms',
       ],
