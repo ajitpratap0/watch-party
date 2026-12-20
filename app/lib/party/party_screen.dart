@@ -130,8 +130,8 @@ class RoomEvent {
 
 class _PartyScreenState extends State<PartyScreen> {
   late final PartySession session;
-  late final YoutubePlayerController player;
-  late final PlayerSync sync;
+  late YoutubePlayerController player;
+  late PlayerSync sync;
   late final CloudflareVoice voice;
   late final VoiceAvailability _voiceAvailability;
   final _chatInput = TextEditingController();
@@ -157,14 +157,7 @@ class _PartyScreenState extends State<PartyScreen> {
       chatOn: widget.chatOn,
       voiceOn: widget.voiceOn,
     );
-    player = YoutubePlayerController(
-      params: const YoutubePlayerParams(
-        showFullscreenButton: true,
-        strictRelatedVideos: true,
-        // YouTube asks embedded players to identify the app; see the plan's YouTube section.
-        origin: 'https://watchparty.app',
-      ),
-    );
+    player = _newPlayer();
     sync = PlayerSync(session, player);
     voice = CloudflareVoice(
       api: widget.api,
@@ -182,6 +175,46 @@ class _PartyScreenState extends State<PartyScreen> {
     });
   }
 
+  YoutubePlayerController _newPlayer() => YoutubePlayerController(
+    params: const YoutubePlayerParams(
+      showFullscreenButton: true,
+      strictRelatedVideos: true,
+      // YouTube asks embedded players to identify the app; see the plan's YouTube section.
+      origin: 'https://watchparty.app',
+    ),
+  );
+
+  Future<void> _closePlayer(YoutubePlayerController retired) async {
+    try {
+      await retired.close();
+    } catch (_) {
+      // A failed native view must not prevent its replacement or room exit.
+    }
+  }
+
+  void _retryPlayer(YoutubePlayerController expected) {
+    if (!mounted ||
+        ModalRoute.isCurrentOf(context) == false ||
+        !identical(player, expected) ||
+        !session.ready ||
+        session.state.mediaId == null ||
+        isCompanionId(session.state.mediaId) ||
+        !_youtubeInitializing(player)) {
+      return;
+    }
+    final replacement = _newPlayer();
+    final retired = player;
+    // Invalidate old reads and seek continuations before starting a new sync.
+    sync.dispose();
+    setState(() {
+      player = replacement;
+      sync = PlayerSync(session, player);
+      // A restarted renderer starts a fresh measurement window.
+      _tracker.reset();
+    });
+    unawaited(_closePlayer(retired));
+  }
+
   @override
   void dispose() {
     _tick.cancel();
@@ -191,7 +224,7 @@ class _PartyScreenState extends State<PartyScreen> {
     sync.dispose();
     unawaited(voice.dispose());
     session.dispose();
-    player.close();
+    unawaited(_closePlayer(player));
     _chatInput.dispose();
     _videoInput.dispose();
     _health.dispose();
@@ -246,7 +279,12 @@ class _PartyScreenState extends State<PartyScreen> {
   /// "Resync now": jump straight to where the room is.
   Future<void> _resync() async {
     _tracker.reset();
-    await manualResyncPlayback(session, player, isActive: () => mounted);
+    final current = player;
+    await manualResyncPlayback(
+      session,
+      current,
+      isActive: () => mounted && identical(current, player),
+    );
   }
 
   void _loadVideo() {
@@ -293,38 +331,48 @@ class _PartyScreenState extends State<PartyScreen> {
   );
 
   @override
-  Widget build(BuildContext context) => RoomView(
-    title: widget.title,
-    app: widget.app,
-    session: session,
-    player: YoutubePlayer(
-      controller: player,
-      controlsBuilder: (context, _) => ListenableBuilder(
-        listenable: session,
-        builder: (context, _) {
-          final companion =
-              CompanionApp.forMediaId(session.state.mediaId) != null;
-          final waiting =
-              session.state.mediaId == null &&
-              CompanionApp.forAppId(session.appId ?? widget.app.id) != null;
-          return companion || waiting
-              ? const SizedBox.shrink()
-              : _YoutubeDecorations(session: session);
-        },
+  Widget build(BuildContext context) {
+    final current = player;
+    return RoomView(
+      title: widget.title,
+      app: widget.app,
+      session: session,
+      player: YoutubePlayer(
+        key: ObjectKey(current),
+        controller: current,
+        controlsBuilder: (context, _) => ListenableBuilder(
+          listenable: session,
+          builder: (context, _) {
+            final companion =
+                CompanionApp.forMediaId(session.state.mediaId) != null;
+            final waiting =
+                session.state.mediaId == null &&
+                CompanionApp.forAppId(session.appId ?? widget.app.id) != null;
+            return companion || waiting
+                ? const SizedBox.shrink()
+                : _YoutubeDecorations(session: session);
+          },
+        ),
       ),
-    ),
-    health: _health,
-    voice: _voiceAvailability.available ? voice : null,
-    events: _events,
-    chatInput: _chatInput,
-    videoInput: _videoInput,
-    onSend: _sendChat,
-    onLoadVideo: _loadVideo,
-    onResync: _resync,
-    onStats: _showStats,
-    onInvite: _showInvite,
-    onPassRemote: _showRemote,
-  );
+      playerRecovery: PlayerRecovery(
+        session: session,
+        player: current,
+        typing: MediaQuery.viewInsetsOf(context).bottom > 0,
+        onRetry: () => _retryPlayer(current),
+      ),
+      health: _health,
+      voice: _voiceAvailability.available ? voice : null,
+      events: _events,
+      chatInput: _chatInput,
+      videoInput: _videoInput,
+      onSend: _sendChat,
+      onLoadVideo: _loadVideo,
+      onResync: _resync,
+      onStats: _showStats,
+      onInvite: _showInvite,
+      onPassRemote: _showRemote,
+    );
+  }
 }
 
 /// The room's layout, apart from the player, socket and voice plumbing in
@@ -347,6 +395,7 @@ class RoomView extends StatelessWidget {
     required this.onStats,
     required this.onInvite,
     required this.onPassRemote,
+    this.playerRecovery,
   });
   final String title;
   final StreamingApp app;
@@ -363,6 +412,7 @@ class RoomView extends StatelessWidget {
   final VoidCallback onStats;
   final VoidCallback onInvite;
   final VoidCallback onPassRemote;
+  final Widget? playerRecovery;
 
   void _submitVideo(BuildContext context) {
     if (session.isHost && _roomInputReady(context, session)) onLoadVideo();
@@ -452,6 +502,8 @@ class RoomView extends StatelessWidget {
                           : null,
                       playerHeight: playerHeight,
                     ),
+                    if (!typing && !companion && !waiting)
+                      playerRecovery ?? const SizedBox.shrink(),
                     if (!typing && !companion && !waiting)
                       _SyncCard(health: health, onResync: onResync),
                     if (!typing)
@@ -668,6 +720,139 @@ class _SyncStatus extends StatelessWidget {
       label,
       overflow: TextOverflow.ellipsis,
       style: SyncRoom.monoSmall(color),
+    );
+  }
+}
+
+bool _youtubeInitializing(YoutubePlayerController player) =>
+    player.value.playerState == PlayerState.unknown ||
+    player.value.playerState == PlayerState.unStarted;
+
+/// An explicit local retry outside YouTube's native loading overlay.
+class PlayerRecovery extends StatefulWidget {
+  const PlayerRecovery({
+    super.key,
+    required this.session,
+    required this.player,
+    required this.typing,
+    required this.onRetry,
+  });
+  final PartySession session;
+  final YoutubePlayerController player;
+  final bool typing;
+  final VoidCallback onRetry;
+
+  @override
+  State<PlayerRecovery> createState() => _PlayerRecoveryState();
+}
+
+class _PlayerRecoveryState extends State<PlayerRecovery> {
+  Timer? _deadline;
+  StreamSubscription<YoutubePlayerValue>? _values;
+  (String, String?)? _title;
+  int _generation = 0;
+  bool _timedOut = false;
+  bool _routeCurrent = false;
+
+  bool get _eligible =>
+      !widget.typing &&
+      _routeCurrent &&
+      widget.session.ready &&
+      widget.session.state.mediaId != null &&
+      !isCompanionId(widget.session.state.mediaId) &&
+      _youtubeInitializing(widget.player);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.addListener(_watch);
+    _listen();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    _watch();
+  }
+
+  void _listen() {
+    final current = widget.player;
+    _values = current.stream.listen((_) {
+      if (mounted && identical(current, widget.player)) _watch();
+    });
+  }
+
+  void _reset() {
+    _deadline?.cancel();
+    _title = null;
+    _timedOut = false;
+    _generation++;
+  }
+
+  void _watch() {
+    final state = widget.session.state;
+    final title = _eligible ? (state.mediaId!, state.mediaTitle) : null;
+    if (title == _title) return;
+    _reset();
+    _title = title;
+    if (title != null) {
+      final generation = _generation;
+      _deadline = Timer(const Duration(seconds: 20), () {
+        if (!mounted || generation != _generation || !_eligible) return;
+        setState(() => _timedOut = true);
+      });
+    }
+    setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(PlayerRecovery oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      oldWidget.session.removeListener(_watch);
+      widget.session.addListener(_watch);
+      _reset();
+    }
+    if (oldWidget.player != widget.player) {
+      unawaited(_values?.cancel());
+      _reset();
+      _listen();
+    }
+    _watch();
+  }
+
+  @override
+  void dispose() {
+    _reset();
+    widget.session.removeListener(_watch);
+    unawaited(_values?.cancel());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_eligible || !_timedOut) return const SizedBox.shrink();
+    final generation = _generation;
+    return Center(
+      child: Tooltip(
+        message: 'Reload the video on this device',
+        child: OutlinedButton.icon(
+          icon: const Icon(Icons.refresh),
+          label: const Text('Retry player'),
+          onPressed: () {
+            if (!mounted ||
+                generation != _generation ||
+                !_eligible ||
+                ModalRoute.isCurrentOf(context) == false) {
+              return;
+            }
+            _title = null;
+            _watch();
+            widget.onRetry();
+          },
+        ),
+      ),
     );
   }
 }
