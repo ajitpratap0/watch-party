@@ -16,6 +16,9 @@ void main() {
   late CloudflareVoice voice;
   var peers = 0;
   Completer<void>? remoteDescription;
+  String? stalledNativeMethod;
+  Completer<void>? nativeStepRequested;
+  Completer<void>? nativeStepResponse;
   Completer<void>? releaseTrackDisposal;
   Completer<void>? releaseStreamDisposal;
   Completer<void>? localTrackResponse;
@@ -111,6 +114,9 @@ void main() {
     sessionRequests = 0;
     peers = 0;
     remoteDescription = null;
+    stalledNativeMethod = null;
+    nativeStepRequested = null;
+    nativeStepResponse = null;
     releaseTrackDisposal = null;
     releaseStreamDisposal = null;
     localTrackResponse = null;
@@ -144,6 +150,11 @@ void main() {
     replacementPull = null;
     messenger.setMockMethodCallHandler(native, (call) async {
       nativeCalls.add(call);
+      if (call.method == stalledNativeMethod &&
+          call.arguments['peerConnectionId'] == 'timing-1') {
+        nativeStepRequested!.complete();
+        await nativeStepResponse!.future;
+      }
       switch (call.method) {
         case 'createPeerConnection':
           peers++;
@@ -281,7 +292,13 @@ void main() {
             );
           }
           final body = jsonDecode(request.body) as Map<String, dynamic>;
-          if (request.url.path.endsWith('/close')) closes.add(body);
+          if (request.url.path.endsWith('/close')) {
+            closes.add(body);
+            if (stalledNativeMethod == 'close') {
+              nativeStepRequested!.complete();
+              await nativeStepResponse!.future;
+            }
+          }
           if (request.url.path.endsWith('/publish')) {
             publishes.add(body);
             requestingSession?.complete();
@@ -1235,6 +1252,84 @@ void main() {
       expect(voice.lastJoinMs, isNotNull);
     },
   );
+
+  for (final closing in [false, true]) {
+    final steps = closing
+        ? [
+            'getTransceivers',
+            'rtpTransceiverSetDirection',
+            'createOffer',
+            'setLocalDescription',
+            'close',
+          ]
+        : ['setRemoteDescription', 'createAnswer', 'setLocalDescription'];
+    for (final step in steps) {
+      test(
+        'leave during pending $step cancels remaining negotiation closing=$closing',
+        () async {
+          await voice.join();
+          if (closing) {
+            voice.updatePeers([remote('friend'), remote('other')]);
+            await voice.join(); // Drain the initial subscriptions.
+          } else {
+            remoteReplies.add({
+              'tracks': [remoteTrack('friend')],
+              'requiresImmediateRenegotiation': true,
+              'sessionDescription': {'type': 'offer', 'sdp': 'remote-offer'},
+            });
+          }
+          stalledNativeMethod = step;
+          final requested = nativeStepRequested = Completer<void>();
+          final response = nativeStepResponse = Completer<void>();
+          voice.updatePeers(closing ? const [] : [remote('friend')]);
+          await requested.future;
+          const negotiationMethods = [
+            'getTransceivers',
+            'rtpTransceiverSetDirection',
+            'createOffer',
+            'setRemoteDescription',
+            'createAnswer',
+            'setLocalDescription',
+          ];
+          int oldNegotiations() => nativeCalls
+              .where(
+                (call) =>
+                    negotiationMethods.contains(call.method) &&
+                    call.arguments['peerConnectionId'] == 'timing-1',
+              )
+              .length;
+          final previousNegotiations = oldNegotiations();
+          final leaving = voice.leave();
+          voice.updatePeers(const []);
+          final rejoining = voice.join();
+          try {
+            await pumpEventQueue();
+            expect(
+              nativeCalls.where((call) => call.method == 'trackDispose'),
+              hasLength(1),
+              reason: 'Capture stops while native negotiation is pending',
+            );
+            expect(peers, 1, reason: 'Rejoin waits for the old operation');
+          } finally {
+            stalledNativeMethod = null;
+            response.complete();
+            await Future.wait([leaving, rejoining]);
+          }
+          expect(oldNegotiations(), previousNegotiations);
+          expect(requests, isNot(contains('renegotiate')));
+          expect(closes, hasLength(step == 'close' ? 1 : 0));
+          expect(pulls, hasLength(1));
+          expect(peers, 2);
+          expect(voice.status.value, VoiceStatus.live);
+          expect(announcements.last, containsPair('sessionId', 'session-2'));
+          await event('connected', peer: 1);
+          expect(voice.lastJoinMs, isNull);
+          await event('connected', peer: 2);
+          expect(voice.lastJoinMs, isNotNull);
+        },
+      );
+    }
+  }
 
   test('initial remote pull failure withdraws published microphone', () async {
     failPull = true;
