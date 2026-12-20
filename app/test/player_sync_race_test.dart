@@ -45,6 +45,7 @@ class _Player implements YoutubePlayerController {
   Completer<double>? reading;
   int reads = 0;
   Completer<void>? seeking;
+  Completer<void>? loading;
   @override
   YoutubePlayerValue value = YoutubePlayerValue(
     playerState: PlayerState.paused,
@@ -68,7 +69,11 @@ class _Player implements YoutubePlayerController {
     required String videoId,
     double? startSeconds,
     double? endSeconds,
-  }) async => calls.add('load:$videoId');
+  }) async {
+    calls.add('load:$videoId');
+    await loading?.future;
+  }
+
   @override
   Future<void> pauseVideo() async => calls.add('pause');
   @override
@@ -257,6 +262,81 @@ void main() {
     player.reading!.complete(0);
     await pumpEventQueue();
     expect(player.calls, isEmpty);
+  });
+
+  testWidgets('an abandoned read cannot block a fresh welcome indefinitely', (
+    tester,
+  ) async {
+    final abandoned = Completer<double>();
+    try {
+      sync.dispose();
+      sync = PlayerSync(session, player, now: tester.binding.clock.now);
+      player.reading = abandoned;
+      update(state('dQw4w9WgXcQ', 1, playing: true));
+      await tester.pump(const Duration(seconds: 1));
+      expect(player.reads, 1);
+
+      client.connectAs(ConnectionStatus.reconnecting);
+      client.connectAs(ConnectionStatus.connected);
+      client.incoming.add(
+        Welcome(
+          you: const Member(id: 'guest', name: 'Guest'),
+          host: 'host',
+          state: state('aqz-KE-bpKQ', 2),
+          members: const [],
+          serverNow: 0,
+        ),
+      );
+      await tester.pump();
+      expect(session.clockReady, isFalse);
+      expect(player.calls, isEmpty);
+      client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+      player.reading = null;
+
+      // The old read never answers, but the replacement connection recovers.
+      await tester.pump(const Duration(seconds: 4));
+      expect(player.calls, isEmpty);
+      await tester.pump(const Duration(seconds: 1));
+      expect(player.calls, ['cue:aqz-KE-bpKQ']);
+      expect(client.sent, isEmpty);
+
+      // A late answer cannot issue commands for the abandoned playback.
+      abandoned.complete(120);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      expect(player.calls, ['cue:aqz-KE-bpKQ']);
+      expect(client.sent, isEmpty);
+    } finally {
+      sync.dispose();
+      if (!abandoned.isCompleted) abandoned.complete(0);
+    }
+  });
+
+  testWidgets('a slow load stays ordered before a newer title correction', (
+    tester,
+  ) async {
+    final loading = Completer<void>();
+    try {
+      sync.dispose();
+      sync = PlayerSync(session, player, now: tester.binding.clock.now);
+      player.loading = loading;
+      update(state('dQw4w9WgXcQ', 1, playing: true));
+      await tester.pump(const Duration(seconds: 1));
+      expect(player.calls, ['load:dQw4w9WgXcQ']);
+
+      update(state('aqz-KE-bpKQ', 2));
+      await tester.pump(const Duration(seconds: 6));
+      expect(player.calls, ['load:dQw4w9WgXcQ']);
+
+      loading.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      expect(player.calls, ['load:dQw4w9WgXcQ', 'cue:aqz-KE-bpKQ']);
+      expect(client.sent, isEmpty);
+    } finally {
+      sync.dispose();
+      if (!loading.isCompleted) loading.complete();
+    }
   });
 
   test('disconnect during a correction seek prevents late playback', () async {
