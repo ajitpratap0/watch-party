@@ -60,6 +60,7 @@ Without the API override, a local build tries the Android emulator host at
 | ☐ | Have the host leave deliberately | New host can control playback |
 | ☐ | Enter fullscreen, then return with Android Back | Inline video returns and covered room controls are absent from accessibility navigation |
 | ☐ | Background, return, then stop and manually rejoin | Native video plays and pauses at the restored room position |
+| ☐ | Rejoin as host several minutes into a paused video. Join and leave voice, then tap the native Play button once. | The room holds its position before the tap. Video advances from that position without jumping to the start or pausing again. |
 | ☐ | If a real startup stall occurs, use **Retry player** | Renderer reloads, playback recovers and room, chat draft and voice state survive |
 
 Keep the stall-recovery item open if the player loads normally. A room clock
@@ -133,6 +134,14 @@ separate from later attempts and leave missing fields unmeasured.
 
 - Audio routing and the ICE request overlap. Compare which finished last
   and count setup once in the total.
+- **Request to headers** starts after token lookup and ends when the phone
+  receives the response headers. It includes the trip to the Worker, time
+  inside the Worker and the first part of the return trip. **Response body**
+  measures the remaining read before JSON decoding. A fast read can show
+  0 ms. A missing value means it wasn't measured.
+- Compare these intervals within the ICE request or combined publish call.
+  Adding them to the stage or Worker times would count the same work twice.
+  Legacy joins report the ICE intervals only.
 - **ICE gathering wait** runs after setting the local description. A timeout
   means the 500 ms wait expired. Record whether the call still connected.
 - Worker **quota**, **session**, **ownership** and **tracks** cover reservation,

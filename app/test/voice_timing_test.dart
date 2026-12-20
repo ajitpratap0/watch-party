@@ -9,6 +9,33 @@ import 'package:watch_party/api/api_client.dart';
 import 'package:watch_party/voice/voice_service.dart';
 import 'package:watch_party/sync/protocol.dart';
 
+/// Keeps headers available while the response body is deliberately pending.
+class _BodyControlledClient extends http.BaseClient {
+  _BodyControlledClient(this.inner, this.beforeBody);
+
+  final http.Client inner;
+  final Future<void> Function(String operation) beforeBody;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final response = await inner.send(request);
+    Stream<List<int>> body() async* {
+      await beforeBody(request.url.pathSegments.last);
+      yield* response.stream;
+    }
+
+    return http.StreamedResponse(
+      body(),
+      response.statusCode,
+      headers: response.headers,
+      request: request,
+    );
+  }
+
+  @override
+  void close() => inner.close();
+}
+
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   const native = MethodChannel('FlutterWebRTC.Method');
@@ -36,6 +63,8 @@ void main() {
   Object? iceTimingMs;
   Object? publishRouteTimingMs;
   final requests = <String>[];
+  final bodyResponses = <String, Completer<void>>{};
+  final requestingBodies = <String, Completer<void>>{};
   Completer<void>? iceResponse;
   Completer<void>? requestingIce;
   var failPull = false;
@@ -81,6 +110,13 @@ void main() {
     'rtcp': {'cname': '', 'reducedSize': false},
   };
 
+  http.Client controlledClient(
+    Future<http.Response> Function(http.Request) handler,
+  ) => _BodyControlledClient(MockClient(handler), (operation) async {
+    requestingBodies[operation]?.complete();
+    await bodyResponses[operation]?.future;
+  });
+
   Future<void> event(String state, {int? peer}) async {
     await messenger.handlePlatformMessage(
       'FlutterWebRTC/peerConnectionEventtiming-${peer ?? peers}',
@@ -106,6 +142,8 @@ void main() {
     iceTimingMs = null;
     publishRouteTimingMs = null;
     requests.clear();
+    bodyResponses.clear();
+    requestingBodies.clear();
     sessionResponse = null;
     requestingSession = null;
     failOffer = false;
@@ -267,7 +305,7 @@ void main() {
           return 'test-token';
         },
         base: Uri.parse('http://test'),
-        httpClient: MockClient((request) async {
+        httpClient: controlledClient((request) async {
           requests.add(request.url.path.split('/').last);
           if (request.url.path.endsWith('/ice')) {
             requestingIce?.complete();
@@ -551,6 +589,103 @@ void main() {
       expect(voice.status.value, VoiceStatus.live);
       expect(voice.lastJoinTimings!.workerPublish, isNull);
       expect(voice.lastJoinTimings!.totalMs, voice.lastJoinMs);
+    });
+  }
+
+  test('request headers and bodies are measured within join stages', () async {
+    supportsPublish = true;
+    requestingIce = Completer<void>();
+    iceResponse = Completer<void>();
+    requestingSession = Completer<void>();
+    sessionResponse = Completer<void>();
+    for (final operation in ['ice', 'publish']) {
+      requestingBodies[operation] = Completer<void>();
+      bodyResponses[operation] = Completer<void>();
+    }
+    final joining = voice.join();
+    Future<int> holdThenRelease(Completer<void> response) async {
+      final waiting = Stopwatch()..start();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final held = waiting.elapsedMilliseconds;
+      response.complete();
+      return held;
+    }
+
+    await requestingIce!.future;
+    final iceHeadersHeld = await holdThenRelease(iceResponse!);
+    await requestingBodies['ice']!.future;
+    expect(voice.lastJoinTimings, isNull);
+    final iceBodyHeld = await holdThenRelease(bodyResponses['ice']!);
+    await requestingSession!.future;
+    final publishHeadersHeld = await holdThenRelease(sessionResponse!);
+    await requestingBodies['publish']!.future;
+    expect(voice.lastJoinTimings, isNull);
+    final publishBodyHeld = await holdThenRelease(bodyResponses['publish']!);
+    await joining;
+    expect(voice.lastJoinTimings, isNull);
+    await event('connected');
+    final timing = voice.lastJoinTimings!;
+    expect(timing.iceHeadersMs, greaterThanOrEqualTo(iceHeadersHeld));
+    expect(timing.iceBodyMs, greaterThanOrEqualTo(iceBodyHeld));
+    expect(timing.publishHeadersMs, greaterThanOrEqualTo(publishHeadersHeld));
+    expect(timing.publishBodyMs, greaterThanOrEqualTo(publishBodyHeld));
+    expect(
+      timing.iceHeadersMs! + timing.iceBodyMs!,
+      lessThanOrEqualTo(timing.iceRequestMs!),
+    );
+    expect(
+      timing.publishHeadersMs! + timing.publishBodyMs!,
+      lessThanOrEqualTo(timing.publishMs),
+    );
+    expect(timing.totalMs, voice.lastJoinMs);
+
+    await voice.leave();
+    bodyResponses.clear();
+    requestingBodies.clear();
+    requestingIce = null;
+    iceResponse = null;
+    requestingSession = null;
+    sessionResponse = null;
+    supportsPublish = false;
+    await voice.join();
+    await event('connected');
+    final legacy = voice.lastJoinTimings!;
+    expect(legacy.iceHeadersMs, isNonNegative);
+    expect(legacy.iceBodyMs, isNonNegative);
+    expect(legacy.publishHeadersMs, isNull);
+    expect(legacy.publishBodyMs, isNull);
+    expect(legacy.totalMs, voice.lastJoinMs);
+  });
+
+  for (final operation in ['ice', 'publish']) {
+    test('cancel during $operation body discards late timings', () async {
+      supportsPublish = true;
+      requestingBodies[operation] = Completer<void>();
+      bodyResponses[operation] = Completer<void>();
+      final joining = voice.join();
+      await requestingBodies[operation]!.future;
+      final leaving = voice.leave();
+      bodyResponses[operation]!.complete();
+      await joining;
+      await leaving;
+      await event('connected');
+      expect(voice.status.value, VoiceStatus.off);
+      expect(voice.lastJoinTimings, isNull);
+      expect(voice.lastJoinMs, isNull);
+      expect(
+        nativeCalls.where((c) => c.method == 'setRemoteDescription'),
+        isEmpty,
+      );
+
+      bodyResponses.clear();
+      requestingBodies.clear();
+      supportsPublish = false;
+      await voice.join();
+      await event('connected');
+      expect(voice.lastJoinTimings!.iceHeadersMs, isNonNegative);
+      expect(voice.lastJoinTimings!.iceBodyMs, isNonNegative);
+      expect(voice.lastJoinTimings!.publishHeadersMs, isNull);
+      expect(voice.lastJoinTimings!.publishBodyMs, isNull);
     });
   }
 

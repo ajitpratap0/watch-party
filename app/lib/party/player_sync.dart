@@ -92,6 +92,8 @@ class PlayerSync {
 
   bool get _localPlaying => player.value.playerState == PlayerState.playing;
   bool get _localBuffering => player.value.playerState == PlayerState.buffering;
+  bool get _hostPositionReady =>
+      _localPlaying || player.value.playerState == PlayerState.paused;
 
   // Empty rooms keep their clock running. The iframe only exposes duration
   // after loading, and a start past the end can report position zero instead
@@ -260,9 +262,12 @@ class PlayerSync {
     }
     if (session.isHost &&
         !_suppressed &&
-        !_localBuffering &&
         _localMediaId == session.state.mediaId) {
-      if (_hostTickReading) return;
+      // A cued iframe can expose zero until the first play, even after
+      // suppression ends. Never turn that placeholder into a room seek.
+      // While buffering, a guest-style correction can race the host's
+      // first play and immediately pause it again.
+      if (_hostTickReading || !_hostPositionReady) return;
       _hostTickReading = true;
       try {
         final reading = _sampleContext;
@@ -273,7 +278,8 @@ class PlayerSync {
         final local = await _readHostPosition();
         if (local == null ||
             intent != _hostIntent ||
-            !_canControl(state, host, epoch)) {
+            !_canControl(state, host, epoch) ||
+            !_hostPositionReady) {
           return;
         }
         final room = _roomPosition;

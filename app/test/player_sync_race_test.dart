@@ -517,6 +517,90 @@ void main() {
     }
   });
 
+  for (final initial in [
+    PlayerState.unknown,
+    PlayerState.unStarted,
+    PlayerState.cued,
+  ]) {
+    testWidgets('a $initial host cannot rewind a paused room before play', (
+      tester,
+    ) async {
+      sync.dispose();
+      client.incoming.add(rejoinWelcome);
+      player.value = YoutubePlayerValue(playerState: initial);
+      sync = PlayerSync(session, player, now: tester.binding.clock.now);
+      try {
+        // The iframe can expose zero until the first play, long after the
+        // load suppression interval and even the first heartbeat are due.
+        for (var i = 0; i < 35; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(player.calls, ['cue:dQw4w9WgXcQ']);
+        expect(client.sent, isEmpty);
+
+        player.position = 100;
+        player.value = YoutubePlayerValue(playerState: PlayerState.playing);
+        player.changes.add(player.value);
+        await tester.pump();
+        expect(client.sent.single['op'], 'play');
+        expect(client.sent.single['pos'], 100);
+      } finally {
+        sync.dispose();
+      }
+    });
+  }
+
+  testWidgets('a buffering tick cannot pause the first native play', (
+    tester,
+  ) async {
+    final pending = Completer<double>();
+    try {
+      await readyHost(tester);
+      player.value = YoutubePlayerValue(playerState: PlayerState.buffering);
+      player.changes.add(player.value);
+      player.reading = pending;
+      await tester.pump(const Duration(seconds: 1));
+
+      player.reading = null;
+      player.value = YoutubePlayerValue(playerState: PlayerState.playing);
+      player.changes.add(player.value);
+      pending.complete(0);
+      await tester.pump();
+      expect(player.calls, ['cue:dQw4w9WgXcQ']);
+      expect(client.sent.single['op'], 'play');
+    } finally {
+      sync.dispose();
+      if (!pending.isCompleted) pending.complete(0);
+    }
+  });
+
+  testWidgets('a pending host read cannot outlive a return to cued', (
+    tester,
+  ) async {
+    try {
+      await readyHost(tester);
+      final pending = Completer<double>();
+      player.reading = pending;
+      await tester.pump(const Duration(seconds: 1));
+      player.value = YoutubePlayerValue(playerState: PlayerState.cued);
+      player.changes.add(player.value);
+      player.reading = null;
+      pending.complete(50);
+      await tester.pump();
+      expect(client.sent, isEmpty);
+
+      // A real scrub while paused must still reach the room.
+      player.value = YoutubePlayerValue(playerState: PlayerState.paused);
+      player.changes.add(player.value);
+      player.position = 72;
+      await tester.pump(const Duration(seconds: 1));
+      expect(client.sent.single['op'], 'seek');
+      expect(client.sent.single['pos'], 72);
+    } finally {
+      sync.dispose();
+    }
+  });
+
   testWidgets('a slow host load settles before it can report a seek', (
     tester,
   ) async {

@@ -76,6 +76,10 @@ class VoiceJoinTimings {
     this.iceRequestMs,
     this.iceTokenMs,
     this.publishTokenMs,
+    this.iceHeadersMs,
+    this.iceBodyMs,
+    this.publishHeadersMs,
+    this.publishBodyMs,
     this.workerPublish,
     this.workerIce,
     this.workerPublishRoute,
@@ -97,6 +101,13 @@ class VoiceJoinTimings {
   /// Token acquisition within the ICE and combined publication requests.
   final int? iceTokenMs;
   final int? publishTokenMs;
+
+  /// Request-to-headers and body consumption, excluding token acquisition.
+  /// These overlap the ICE request and publication stages, respectively.
+  final int? iceHeadersMs;
+  final int? iceBodyMs;
+  final int? publishHeadersMs;
+  final int? publishBodyMs;
   final VoicePublishTimings? workerPublish;
   final VoiceIceTimings? workerIce;
 
@@ -275,15 +286,28 @@ class CloudflareVoice implements VoiceService {
       var iceRequestMs = 0;
       int? iceTokenMs;
       int? publishTokenMs;
+      int? iceHeadersMs;
+      int? iceBodyMs;
+      int? publishHeadersMs;
+      int? publishBodyMs;
       final setupStarted = Stopwatch()..start();
       await Future.wait<void>([
         _configureAudio().then((_) {
           audioRoutingMs = setupStarted.elapsedMilliseconds;
         }),
         api
-            .voice(code, 'ice', const {}, (elapsed) {
-              iceTokenMs = elapsed;
-            })
+            .voice(
+              code,
+              'ice',
+              const {},
+              (elapsed) {
+                iceTokenMs = elapsed;
+              },
+              (headersMs, bodyMs) {
+                iceHeadersMs = headersMs;
+                iceBodyMs = bodyMs;
+              },
+            )
             .then((result) {
               ice = result;
               iceRequestMs = setupStarted.elapsedMilliseconds;
@@ -334,6 +358,10 @@ class CloudflareVoice implements VoiceService {
             iceRequestMs: iceRequestMs,
             iceTokenMs: iceTokenMs,
             publishTokenMs: publishTokenMs,
+            iceHeadersMs: iceHeadersMs,
+            iceBodyMs: iceBodyMs,
+            publishHeadersMs: publishHeadersMs,
+            publishBodyMs: publishBodyMs,
             workerPublish: workerPublish,
             workerIce: workerIce,
             workerPublishRoute: workerPublishRoute,
@@ -481,6 +509,12 @@ class CloudflareVoice implements VoiceService {
         publishTogether
             ? (elapsed) {
                 publishTokenMs = elapsed;
+              }
+            : null,
+        publishTogether
+            ? (headersMs, bodyMs) {
+                publishHeadersMs = headersMs;
+                publishBodyMs = bodyMs;
               }
             : null,
       );

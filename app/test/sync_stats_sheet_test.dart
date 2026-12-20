@@ -202,6 +202,10 @@ void main() {
         answerApplicationMs: 17,
         iceRequestMs: 190,
         iceTokenMs: 12,
+        iceHeadersMs: 130,
+        iceBodyMs: 4,
+        publishHeadersMs: combined ? 270 : null,
+        publishBodyMs: combined ? 5 : null,
         publishTokenMs: combined ? 13 : null,
         workerIce: const VoiceIceTimings(authMs: 2, lookupMs: 3, roomMs: 90),
         workerPublishRoute: combined
@@ -262,6 +266,23 @@ void main() {
           'setup includes audio routing 20 ms and ICE request 190 ms (parallel)',
         ),
       );
+      for (final requestDetail in [
+        'ICE request to headers 130 ms',
+        'ICE response body 4 ms',
+      ]) {
+        expect(find.text(requestDetail), findsOneWidget);
+        expect(copies.single, contains(requestDetail));
+      }
+      for (final requestDetail in [
+        'publish request to headers 270 ms',
+        'publish response body 5 ms',
+      ]) {
+        expect(
+          find.text(requestDetail),
+          combined ? findsOneWidget : findsNothing,
+        );
+        expect(copies.single.contains(requestDetail), combined);
+      }
       const tokenDetail = 'ICE request includes token lookup 12 ms';
       expect(find.text(tokenDetail), findsOneWidget);
       expect(copies.single, contains(tokenDetail));
@@ -320,6 +341,79 @@ void main() {
       expect(copies.last, isNot(contains(detail)));
       expect(copies.last, isNot(contains('setup includes')));
       expect(copies.last, isNot(contains('publish includes Worker')));
+    });
+  }
+
+  for (final (label, combined, iceHeaders, iceBody, publishHeaders, publishBody)
+      in [
+        ('missing', true, null, null, null, null),
+        ('zero', true, 0, 0, 0, 0),
+        ('partial', true, 0, null, null, 0),
+        ('legacy', false, 2, 3, 4, 5),
+      ]) {
+    testWidgets('request timing details handle $label measurements', (
+      tester,
+    ) async {
+      voice.status.value = VoiceStatus.live;
+      voice.lastJoinMs = 15;
+      voice.lastJoinTimings = VoiceJoinTimings(
+        combined: combined,
+        setupMs: 1,
+        captureMs: 2,
+        offerMs: 3,
+        publishMs: 4,
+        transportMs: 5,
+        iceHeadersMs: iceHeaders,
+        iceBodyMs: iceBody,
+        publishHeadersMs: publishHeaders,
+        publishBodyMs: publishBody,
+      );
+      await mount(tester, scale: 1.5);
+      await copy(tester);
+      final measured = [
+        if (iceHeaders != null) 'ICE request to headers $iceHeaders ms',
+        if (iceBody != null) 'ICE response body $iceBody ms',
+        if (combined && publishHeaders != null)
+          'publish request to headers $publishHeaders ms',
+        if (combined && publishBody != null)
+          'publish response body $publishBody ms',
+      ];
+      await tester.scrollUntilVisible(
+        find.text('Last join · ${combined ? 'combined' : 'legacy'}'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      if (measured.isNotEmpty) {
+        await tester.scrollUntilVisible(
+          find.text('Technical details').hitTestable(),
+          100,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Technical details'));
+        await tester.pumpAndSettle();
+      } else {
+        expect(find.text('Technical details'), findsNothing);
+      }
+      for (final prefix in [
+        'ICE request to headers',
+        'ICE response body',
+        'publish request to headers',
+        'publish response body',
+      ]) {
+        final expected = measured.where((line) => line.startsWith(prefix));
+        if (expected.isEmpty) {
+          expect(find.textContaining(prefix), findsNothing);
+          expect(copies.single, isNot(contains(prefix)));
+        } else {
+          expect(find.text(expected.single), findsOneWidget);
+          expect(copies.single, contains(expected.single));
+        }
+      }
+      expect(copies.single, isNot(contains('token lookup')));
+      expect(copies.single, isNot(contains('Worker')));
+      expect(copies.single, isNot(contains('null ms')));
+      expect(copies.single, isNot(contains(session.code)));
+      expect(tester.takeException(), isNull);
     });
   }
 
