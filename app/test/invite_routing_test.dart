@@ -121,6 +121,91 @@ void main() {
     );
   }
 
+  for (final outcome in ['success', 'missing', 'network failure']) {
+    for (final stage in ['while opening', 'while covered', 'after returning']) {
+      testWidgets(
+        'manual navigation cancels a pending invite $outcome $stage',
+        (tester) async {
+          final response = Completer<http.Response>();
+          var requests = 0;
+          final (links, observer) = await mount(tester, (_) {
+            requests++;
+            return requests == 1
+                ? response.future
+                : Future.value(party('ABCDEFGH'));
+          });
+          links.open('ABCDEFGH');
+          await tester.pump();
+          final navigator = Navigator.of(
+            tester.element(find.text('Enter code')),
+          );
+          await tester.tap(find.text('Enter code'));
+          if (stage != 'while opening') await tester.pumpAndSettle();
+          if (stage == 'after returning') {
+            navigator.pop();
+            await tester.pumpAndSettle();
+          }
+          if (outcome == 'network failure') {
+            response.completeError(StateError('offline'));
+          } else {
+            response.complete(
+              outcome == 'missing'
+                  ? http.Response('missing', 404)
+                  : party('ABCDEFGH'),
+            );
+          }
+          await tester.pumpAndSettle();
+          expect(observer.previews, 0);
+          expect(find.byType(JoinPartyScreen), findsNothing);
+          expect(find.textContaining('No room with that code'), findsNothing);
+          expect(find.textContaining('Couldn’t reach SyncRoom'), findsNothing);
+          if (stage != 'after returning') {
+            expect(find.text('Jump into a room'), findsOneWidget);
+            navigator.pop();
+            await tester.pumpAndSettle();
+          }
+          // Cancellation must release deduplication so an explicit retry works.
+          links.open('ABCDEFGH');
+          await tester.pumpAndSettle();
+          expect(requests, 2);
+          expect(find.byType(JoinPartyScreen), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  for (final immediate in [false, true]) {
+    testWidgets(
+      'a fresh invite can open ${immediate ? 'before the first covered frame' : 'while manual entry covers home'}',
+      (tester) async {
+        final old = Completer<http.Response>();
+        final fresh = Completer<http.Response>();
+        var requests = 0;
+        final (links, observer) = await mount(tester, (_) {
+          requests++;
+          return requests == 1 ? old.future : fresh.future;
+        });
+        links.open('ABCDEFGH');
+        await tester.pump();
+        await tester.tap(find.text('Enter code'));
+        if (!immediate) await tester.pumpAndSettle();
+        links.open('ABCDEFGH');
+        await tester.pump();
+        expect(requests, 2);
+        old.complete(party('ABCDEFGH'));
+        await tester.pumpAndSettle();
+        expect(find.text('Jump into a room'), findsOneWidget);
+        expect(observer.previews, 0);
+        fresh.complete(party('ABCDEFGH'));
+        await tester.pumpAndSettle();
+        expect(observer.previews, 1);
+        expect(find.byType(JoinPartyScreen), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'a link to the active room can be opened again only after leaving',
     (tester) async {
