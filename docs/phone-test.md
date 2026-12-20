@@ -401,10 +401,53 @@ then repeat across networks before changing the gathering limit.
 These readings cover connection setup. Speech delay, echo, guest playback,
 iOS and recovery after switching networks still require separate tests.
 
+## Voice joins across the #76 rollout
+
+On 20 December 2026 (IST), one POCO on Android 13 hosted a private room
+over Wi-Fi with YouTube paused. The same [#71 debug APK](https://github.com/ajitpratap0/watch-party/actions/runs/50521201929)
+ran before and after the [#76 Worker rollout](https://github.com/ajitpratap0/watch-party/commit/9cb9a5efd0479461eb57fb38b22e73be66a6379d).
+The final group used the [#76 APK](https://github.com/ajitpratap0/watch-party/actions/runs/50525333832)
+after an in-place update. Its installed SHA-256 matched the CI build.
+The host left voice between attempts. We limited each group to three
+attempts to leave capacity under the hourly voice quota.
+
+| Worker / APK | Join 1 (ms) | Join 2 (ms) | Join 3 (ms) | Median (ms) |
+|---|---:|---:|---:|---:|
+| #71 / #71 | 3809 | 3243 | 3416 | 3416 |
+| #76 / #71 | 3699 | 2944 | 3389 | 3389 |
+| #76 / #76 | 3393 | 3325 | 3048 | 3325 |
+
+All nine joins connected and exceeded the two-second target. On the same
+APK, the 27 ms change in medians was small compared with the spread in
+each group. These samples cannot establish a deployment effect. The last
+three measurements also changed the app build and session.
+
+| Worker / APK | Setup | Mic | Offer | Publish | Transport | ICE request | Worker publish phases | Remaining publish time |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| #71 / #71 | 804 | 25 | 642 | 1305 | 656 | 804 | 828 | 469 |
+| #76 / #71 | 528 | 25 | 613 | 1333 | 614 | 528 | 829 | 527 |
+| #76 / #76 | 579 | 27 | 611 | 1307 | 625 | 578 | 831 | 461 |
+
+Columns are independent medians in milliseconds. Setup includes concurrent
+audio routing and ICE configuration. Every offer reached the 500 ms ICE
+gathering limit. Publication was the longest stage on every attempt.
+Subtracting the four Worker phases and answer application per join left
+a median of 461 ms on the updated app, including transit and client work.
+
+The updated app measured token lookup inside each request. The ICE readings
+were 97, 4 and 32 ms. Publication readings were 5, 5 and 4 ms. These times
+are already included in the corresponding stages. Measure the full Worker
+publication route and repeat across networks before tuning ICE gathering.
+
+Android reported no active microphone after leaving voice. These tests
+measure connection setup. Two-way speech, echo, guest playback, network
+recovery and iPhone behavior still need separate checks.
+
 ## Repeat the voice test with detailed timings
 
-Use the [#63 Android build](https://github.com/ajitpratap0/watch-party/actions/runs/50504127752)
-or a later build with both ICE gathering and answer application readings.
+Use the [#76 Android build](https://github.com/ajitpratap0/watch-party/actions/runs/50525333832)
+or a later build to measure both token lookups alongside ICE gathering
+and answer application. Keep nested timings inside their parent stages.
 The [#58 results](#voice-setup-and-publication) used an older APK. Its
 publication remainder still includes answer application.
 

@@ -26,7 +26,7 @@ for merge order.
 |---|---|---|
 | Playback | Ten-minute YouTube session including India and another country. Each guest's p95 absolute drift is below 250 ms. Inspect gaps before interpreting the result. | Awaiting guest reports |
 | Controls and network changes | Start, pause, seek and resume follow within 1 s. Playback recovers within 5 s of a Wi-Fi to mobile switch. Deliberate host departure transfers control. | Awaiting timed observations |
-| Voice | Android and iPhone join in under 2 s and recover within 5 s of the network switch. Verify mute, leave and intelligible audio in both directions. | [The POCO median rose from 3.266 s to 5.060 s on the same APK across the #71 rollout](phone-test.md#voice-joins-across-the-71-rollout). A separate #71 APK run measured 3.372 s. All 15 joins missed the target. iPhone, recovery and listening checks remain open. |
+| Voice | Android and iPhone join in under 2 s and recover within 5 s of the network switch. Verify mute, leave and intelligible audio in both directions. | [POCO medians across the #76 rollout](phone-test.md#voice-joins-across-the-76-rollout) were 3.416 s before and 3.389 s after on the same app. The #76 APK measured 3.325 s. All nine joins missed the target. iPhone, recovery and listening checks remain open. |
 | Echo and routing | Compare speaker and headphone results on both platforms. Record device, audio route and how much echo each listener hears. | Awaiting listening tests |
 
 If a run misses a target, reproduce it on the same devices and keep
@@ -40,7 +40,7 @@ results identify a transport or audio limitation.
 | Journey | Verified locally | Still to verify or build |
 |---|---|---|
 | Create and return | Manual retries with the same account and settings recover the original room after a lost response, including after a preferences reload. Parallel retries consume one quota slot. Migration 0007 preserves existing rooms. | Switch networks during creation on a phone. Reopen the app within 15 minutes and verify the restored settings and original code. |
-| Invite and join | Invite routing tests cover repeated taps. Sign-out attempts to remove device registrations even when a response was lost. | Verify links and push delivery on Android and iOS with the app open, backgrounded and closed. Check account switching when a registration finishes late or cleanup is offline. |
+| Invite and join | Invite routing tests cover repeated taps. Sign-out attempts to remove device registrations even when a response was lost. [The local Worker test](../app/integration_server_test/push_ownership_e2e_test.dart) confirms that late cleanup by the previous account preserves a reassigned device. | Verify links and push delivery on Android and iOS with the app open, backgrounded and closed. Check account switching on a device when registration finishes late or cleanup is offline. |
 | Stay together | Eight clients joined. A ninth could enter when a seat opened. Extra devices shared a seat and host role. In a forced disconnect, offline chat sends and missed broadcasts were not replayed. In the [lost-echo test](https://github.com/ajitpratap0/watch-party/pull/66), the host saw the accepted message once. A [second test](https://github.com/ajitpratap0/watch-party/pull/70) dropped a send before it reached the socket. Both users saw the message exactly once after a manual resend. | Verify voice recovery with eight people. Test a real network drop before the server accepts a message. |
 | Watch in another app | The Flutter client and local Worker shared a countdown and guest position. A new episode clears old reports and offsets. Malformed Netflix and Prime Video links fall back to title search. | Open each service on both platforms, check title search and confirm that guests know when to press play. |
 
@@ -50,10 +50,12 @@ results identify a transport or audio limitation.
   fingerprints, iOS account requirements and the App Check rollout plan.
 - Verify Android and iOS link association, FCM and APNs delivery, microphone
   permission denial and recovery. Record results without storing credentials.
-  At the [#63 rollout](https://github.com/ajitpratap0/watch-party/commit/e855a1dd8769e6adc042284ed1dcea237c07fb5e),
-  the production Android association file returned an empty list. Verify
-  that it lists the intended package and approved signing fingerprint,
-  then open an invite on a signed device build.
+  At the [#76 rollout](https://github.com/ajitpratap0/watch-party/commit/9cb9a5efd0479461eb57fb38b22e73be66a6379d),
+  the Android association list and the iOS app details list were both
+  empty in production. The POCO did not report a verified invite domain.
+  Follow the [invite setup](../README.md#invite-links) and verify the
+  approved Android signing fingerprint, iOS app identifier and invite
+  path. Open an invite on each signed build with the app closed and open.
 - Run `npm test` from `server/` on the release revision. The
   [D1 upgrade test](../server/test/migration-upgrade.test.ts) populates a
   disposable database through 0006 and applies 0007. It checks existing
