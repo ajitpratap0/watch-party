@@ -354,6 +354,7 @@ class _PartyScreenState extends State<PartyScreen> {
           },
         ),
       ),
+      playerController: current,
       playerRecovery: PlayerRecovery(
         session: session,
         player: current,
@@ -396,6 +397,7 @@ class RoomView extends StatelessWidget {
     required this.onInvite,
     required this.onPassRemote,
     this.playerRecovery,
+    this.playerController,
   });
   final String title;
   final StreamingApp app;
@@ -413,6 +415,9 @@ class RoomView extends StatelessWidget {
   final VoidCallback onInvite;
   final VoidCallback onPassRemote;
   final Widget? playerRecovery;
+
+  /// Drives accessibility exclusions while its fullscreen portal covers the room.
+  final YoutubePlayerController? playerController;
 
   void _submitVideo(BuildContext context) {
     if (session.isHost && _roomInputReady(context, session)) onLoadVideo();
@@ -438,7 +443,12 @@ class RoomView extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _RoomFullscreenSemantics(
+    controller: playerController,
+    builder: _buildRoom,
+  );
+
+  Widget _buildRoom(BuildContext context, bool fullscreen) {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
@@ -471,19 +481,23 @@ class RoomView extends StatelessWidget {
                     ? CompanionApp.forAppId(roomApp.id)
                     : null;
                 final waiting = pending != null;
+                final covered = fullscreen && !companion && !waiting;
                 final submit = pending == null
                     ? () => _submitVideo(context)
                     : () => _shareTitle(context, pending);
                 final controls = Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _RoomHeader(
-                      title: title,
-                      app: roomApp,
-                      session: session,
-                      health: health,
-                      onStats: onStats,
-                      onInvite: onInvite,
+                    ExcludeSemantics(
+                      excluding: covered,
+                      child: _RoomHeader(
+                        title: title,
+                        app: roomApp,
+                        session: session,
+                        health: health,
+                        onStats: onStats,
+                        onInvite: onInvite,
+                      ),
                     ),
                     if (!session.ready)
                       const LinearProgressIndicator(minHeight: 2),
@@ -502,46 +516,56 @@ class RoomView extends StatelessWidget {
                           : null,
                       playerHeight: playerHeight,
                     ),
-                    if (!typing && !companion && !waiting)
-                      playerRecovery ?? const SizedBox.shrink(),
-                    if (!typing && !companion && !waiting)
-                      _SyncCard(health: health, onResync: onResync),
-                    if (!typing)
-                      _RoomControls(
-                        session: session,
-                        voice: session.me != null && session.voiceOn
-                            ? voice
-                            : null,
-                        onPassRemote: onPassRemote,
-                      ),
-                    if (!typing) _Reactions(onReact: session.react),
-                    if (session.isHost)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          SyncRoom.pageMargin,
-                          SyncRoom.gutterSm,
-                          SyncRoom.pageMargin,
-                          SyncRoom.gutterSm,
-                        ),
-                        child: GlassField(
-                          controller: videoInput,
-                          hint: waiting
-                              ? 'Enter a ${roomApp.name} title'
-                              : 'Paste a YouTube link',
-                          icon: waiting ? Icons.movie : Icons.link,
-                          onSubmitted: (_) => submit(),
-                          suffix: IconButton(
-                            tooltip: waiting
-                                ? 'Share title'
-                                : 'Play for everyone',
-                            onPressed: submit,
-                            icon: Icon(
-                              Icons.play_circle,
-                              color: Theme.of(context).colorScheme.primary,
+                    ExcludeSemantics(
+                      excluding: covered,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!typing && !companion && !waiting)
+                            playerRecovery ?? const SizedBox.shrink(),
+                          if (!typing && !companion && !waiting)
+                            _SyncCard(health: health, onResync: onResync),
+                          if (!typing)
+                            _RoomControls(
+                              session: session,
+                              voice: session.me != null && session.voiceOn
+                                  ? voice
+                                  : null,
+                              onPassRemote: onPassRemote,
                             ),
-                          ),
-                        ),
+                          if (!typing) _Reactions(onReact: session.react),
+                          if (session.isHost)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                SyncRoom.pageMargin,
+                                SyncRoom.gutterSm,
+                                SyncRoom.pageMargin,
+                                SyncRoom.gutterSm,
+                              ),
+                              child: GlassField(
+                                controller: videoInput,
+                                hint: waiting
+                                    ? 'Enter a ${roomApp.name} title'
+                                    : 'Paste a YouTube link',
+                                icon: waiting ? Icons.movie : Icons.link,
+                                onSubmitted: (_) => submit(),
+                                suffix: IconButton(
+                                  tooltip: waiting
+                                      ? 'Share title'
+                                      : 'Play for everyone',
+                                  onPressed: submit,
+                                  icon: Icon(
+                                    Icons.play_circle,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
+                    ),
                   ],
                 );
                 // Keep the composer pinned. In short windows, scroll the
@@ -568,9 +592,12 @@ class RoomView extends StatelessWidget {
                               ),
                               if (chatOn)
                                 Expanded(
-                                  child: _ChatList(
-                                    session: session,
-                                    events: events,
+                                  child: ExcludeSemantics(
+                                    excluding: covered,
+                                    child: _ChatList(
+                                      session: session,
+                                      events: events,
+                                    ),
                                   ),
                                 ),
                             ],
@@ -579,9 +606,12 @@ class RoomView extends StatelessWidget {
                       ),
                     ),
                     if (chatOn)
-                      _ChatDock(
-                        controller: chatInput,
-                        onSend: () => _submitChat(context),
+                      ExcludeSemantics(
+                        excluding: covered,
+                        child: _ChatDock(
+                          controller: chatInput,
+                          onSend: () => _submitChat(context),
+                        ),
                       ),
                   ],
                 );
@@ -592,6 +622,61 @@ class RoomView extends StatelessWidget {
       },
     );
   }
+}
+
+/// The plugin's fullscreen portal covers the room without pushing a route.
+/// Keep its owner outside semantic exclusions so native controls remain exposed.
+class _RoomFullscreenSemantics extends StatefulWidget {
+  const _RoomFullscreenSemantics({
+    required this.controller,
+    required this.builder,
+  });
+  final YoutubePlayerController? controller;
+  final Widget Function(BuildContext, bool fullscreen) builder;
+
+  @override
+  State<_RoomFullscreenSemantics> createState() =>
+      _RoomFullscreenSemanticsState();
+}
+
+class _RoomFullscreenSemanticsState extends State<_RoomFullscreenSemantics> {
+  StreamSubscription<YoutubePlayerValue>? _values;
+  bool _fullscreen = false;
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _listen();
+  }
+
+  void _listen() {
+    final generation = ++_generation;
+    unawaited(_values?.cancel());
+    final controller = widget.controller;
+    _fullscreen = controller?.value.fullScreenOption.enabled ?? false;
+    _values = controller?.stream.listen((value) {
+      if (!mounted || generation != _generation) return;
+      final fullscreen = value.fullScreenOption.enabled;
+      if (fullscreen != _fullscreen) setState(() => _fullscreen = fullscreen);
+    });
+  }
+
+  @override
+  void didUpdateWidget(_RoomFullscreenSemantics oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) _listen();
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    unawaited(_values?.cancel());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _fullscreen);
 }
 
 /// Title, app tag and the live sync line ("Synced • 00:42:18").
