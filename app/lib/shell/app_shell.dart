@@ -105,7 +105,11 @@ class _SignedInShellState extends State<SignedInShell> {
         onManageApps: () => setState(() => _tab = 2),
         onLinkGoogle: widget.onLinkGoogle,
       ),
-      FriendsScreen(api: widget.api, userName: widget.userName),
+      FriendsScreen(
+        active: _tab == 1,
+        api: widget.api,
+        userName: widget.userName,
+      ),
       const AppsScreen(),
     ];
     return Scaffold(

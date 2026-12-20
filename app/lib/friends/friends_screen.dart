@@ -19,9 +19,13 @@ class FriendsScreen extends StatefulWidget {
     required this.api,
     required this.userName,
     this.repository,
+    this.active = true,
   });
   final ApiClient api;
   final String userName;
+
+  /// Whether Friends is the selected tab. Leaving cancels pending joins.
+  final bool active;
 
   /// Tests pass their own; otherwise the screen makes one.
   final FriendsRepository? repository;
@@ -45,6 +49,8 @@ class _FriendsScreenState extends State<FriendsScreen>
   Timer? _poll;
   bool _visible = false;
   bool _foreground = true;
+  int _joinRequest = 0;
+  String? _joining;
 
   @override
   void initState() {
@@ -55,8 +61,21 @@ class _FriendsScreenState extends State<FriendsScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (ModalRoute.of(context)?.isCurrent == false) {
+      _joinRequest++;
+      _joining = null;
+    }
     // Hidden behind another tab (IndexedStack) or a pushed route: stop polling.
     _setVisible(Visibility.of(context) && TickerMode.valuesOf(context).enabled);
+  }
+
+  @override
+  void didUpdateWidget(FriendsScreen old) {
+    super.didUpdateWidget(old);
+    if (old.api != widget.api || (old.active && !widget.active)) {
+      _joinRequest++;
+      _joining = null;
+    }
   }
 
   @override
@@ -95,10 +114,30 @@ class _FriendsScreenState extends State<FriendsScreen>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
   Future<void> _join(String code) async {
+    final route = ModalRoute.of(context);
+    if (!widget.active || route?.isCurrent == false || _joining == code) {
+      return;
+    }
+    final request = ++_joinRequest;
+    _joining = code;
+    bool isCurrent() =>
+        mounted &&
+        widget.active &&
+        request == _joinRequest &&
+        route?.isCurrent != false;
     final messenger = ScaffoldMessenger.of(context);
-    final error = await RoomFlow.join(context, widget.api, code);
-    if (error != null) {
-      messenger.showSnackBar(SnackBar(content: Text(error)));
+    try {
+      final error = await RoomFlow.join(
+        context,
+        widget.api,
+        code,
+        isCurrent: isCurrent,
+      );
+      if (isCurrent() && messenger.mounted && error != null) {
+        messenger.showSnackBar(SnackBar(content: Text(error)));
+      }
+    } finally {
+      if (request == _joinRequest) _joining = null;
     }
   }
 
