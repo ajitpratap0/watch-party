@@ -98,6 +98,7 @@ class _SignedInShellState extends State<SignedInShell> {
   Widget build(BuildContext context) {
     final tabs = [
       HomeScreen(
+        active: _tab == 0,
         api: widget.api,
         userName: widget.userName,
         isGuest: widget.isGuest,

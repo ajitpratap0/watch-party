@@ -10,7 +10,7 @@ import 'cinema_banner.dart';
 
 /// Figma "Home & Cross-App Discovery": the crew row, the hero stage with
 /// "Jump in" and "Start party", and the apps saved on this phone.
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.api,
@@ -18,6 +18,7 @@ class HomeScreen extends StatelessWidget {
     required this.isGuest,
     required this.onManageApps,
     this.onLinkGoogle,
+    this.active = true,
   });
   final ApiClient api;
   final String userName;
@@ -25,11 +26,60 @@ class HomeScreen extends StatelessWidget {
   final VoidCallback onManageApps;
   final Future<void> Function()? onLinkGoogle;
 
+  /// Whether Home is the selected tab. Leaving cancels pending room lookups.
+  final bool active;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int _rejoinRequest = 0;
+  String? _rejoining;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.of(context)?.isCurrent == false) {
+      _rejoinRequest++;
+      _rejoining = null;
+    }
+  }
+
+  @override
+  void didUpdateWidget(HomeScreen old) {
+    super.didUpdateWidget(old);
+    if (old.api != widget.api || (old.active && !widget.active)) {
+      _rejoinRequest++;
+      _rejoining = null;
+    }
+  }
+
   Future<void> _rejoin(BuildContext context, RecentRoom r) async {
+    final route = ModalRoute.of(context);
+    if (!widget.active || route?.isCurrent == false || _rejoining == r.code) {
+      return;
+    }
+    final request = ++_rejoinRequest;
+    _rejoining = r.code;
+    bool isCurrent() =>
+        mounted &&
+        widget.active &&
+        request == _rejoinRequest &&
+        route?.isCurrent != false;
     final messenger = ScaffoldMessenger.of(context);
-    final error = await RoomFlow.join(context, api, r.code);
-    if (error != null) {
-      messenger.showSnackBar(SnackBar(content: Text(error)));
+    try {
+      final error = await RoomFlow.join(
+        context,
+        widget.api,
+        r.code,
+        isCurrent: isCurrent,
+      );
+      if (isCurrent() && messenger.mounted && error != null) {
+        messenger.showSnackBar(SnackBar(content: Text(error)));
+      }
+    } finally {
+      if (request == _rejoinRequest) _rejoining = null;
     }
   }
 
@@ -68,8 +118,11 @@ class HomeScreen extends StatelessWidget {
               children: [
                 _RoomShortcut(
                   label: 'New party',
-                  onTap: () =>
-                      RoomFlow.create(context, api, userName: userName),
+                  onTap: () => RoomFlow.create(
+                    context,
+                    widget.api,
+                    userName: widget.userName,
+                  ),
                 ),
                 for (final (index, r) in rooms.indexed)
                   _RoomShortcut(
@@ -91,16 +144,19 @@ class HomeScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _HeroStage(
-                userName: userName,
-                onJumpIn: () => RoomFlow.askForCode(context, api),
-                onStart: () =>
-                    RoomFlow.create(context, api, userName: userName),
+                userName: widget.userName,
+                onJumpIn: () => RoomFlow.askForCode(context, widget.api),
+                onStart: () => RoomFlow.create(
+                  context,
+                  widget.api,
+                  userName: widget.userName,
+                ),
               ),
               const SizedBox(height: SyncRoom.gutterLg),
               SectionHeader(
                 'Your streaming apps',
                 trailing: TextButton(
-                  onPressed: onManageApps,
+                  onPressed: widget.onManageApps,
                   child: Text(
                     'Manage (${linked.length})',
                     style: theme.textTheme.labelMedium?.copyWith(
@@ -141,7 +197,7 @@ class HomeScreen extends StatelessWidget {
             ),
           ),
         ),
-        if (isGuest && onLinkGoogle != null)
+        if (widget.isGuest && widget.onLinkGoogle != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(
               SyncRoom.pageMargin,
@@ -178,7 +234,7 @@ class HomeScreen extends StatelessWidget {
                     onPressed: () async {
                       final messenger = ScaffoldMessenger.of(context);
                       try {
-                        await onLinkGoogle!();
+                        await widget.onLinkGoogle!();
                       } catch (e) {
                         final message = accountFeedback(e);
                         if (context.mounted &&
