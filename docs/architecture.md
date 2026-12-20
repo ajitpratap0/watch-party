@@ -1,0 +1,293 @@
+# How a room works
+
+SyncRoom combines a Flutter client, a Cloudflare Worker, one Durable Object
+per party and D1. YouTube plays inside the app. Companion services use a
+shared room clock while each person watches in their own streaming app.
+Cloudflare Realtime carries the optional voice call.
+
+[Join sequence](#from-a-tap-to-a-connected-room) · [Creation retries](#creating-once-and-recovering-a-lost-response) · [Playback](#playback-and-the-remote) · [Voice](#voice-setup-ownership-and-timing) · [Troubleshooting](#where-to-start-debugging)
+
+## Which component owns each decision?
+
+| Concern | Owner | What the client keeps |
+| --- | --- | --- |
+| Identity | Firebase Auth, verified by the [Worker](../server/src/firebase.ts) | A current ID token supplied to authenticated HTTP requests |
+| Party identity and creation retry | D1 through [HTTP routes](../server/src/index.ts) | A room code and an optional pending creation intent |
+| Playback, host and room policy | The room's [Durable Object](../server/src/party.ts) | A snapshot in [PartySession](../app/lib/party/party_session.dart) |
+| Membership | Live party sockets, deduplicated by user ID | The latest welcome and member list |
+| Friends and device registrations | D1 through [friends](../server/src/friends.ts), [presence](../server/src/presence.ts) and [push](../server/src/push.ts) | Refreshed lists, invite targets and registration state |
+| Clock offset and player drift | Each phone's [ClockSync](../app/lib/sync/clock.dart) and [PlayerSync](../app/lib/party/player_sync.dart) | Measurements and corrections for that device |
+| Voice session ownership | The room's Durable Object, with audio through [Realtime](../server/src/sfu.ts) | A peer connection, microphone track and subscribed remote tracks |
+| Saved services and remembered rooms | [Local preferences](../app/lib/prefs/app_prefs.dart) | Choices local to that installation |
+
+The Durable Object persists playback state, host and room metadata, and
+stores connection state for hibernation. D1 holds the party record and
+supports tickets, friends, presence, push registrations and quotas. A saved
+room or an HTTP preview can guide navigation. A fresh socket welcome supplies
+the membership and playback snapshot used to resume room input.
+
+## From a tap to a connected room
+
+```mermaid
+sequenceDiagram
+    actor Person
+    participant App as Flutter app
+    participant Worker
+    participant DB as D1
+    participant Room as Party Durable Object
+    participant Player as Local player
+    Person->>App: Open invite or enter code
+    App->>Worker: Authenticated party lookup
+    Worker->>DB: Read party record
+    Worker->>Room: Read live snapshot
+    Worker-->>App: Room preview and options
+    Person->>App: Join watch room
+    App->>Worker: POST ticket with Authorization header
+    Worker->>DB: Store single-use ticket
+    Worker-->>App: Ticket valid for 60 seconds
+    App->>Worker: Open WebSocket with ticket
+    Worker->>DB: Redeem ticket once
+    Worker->>Room: Connect verified member
+    Room-->>App: Welcome, host, members and playback
+    App->>Room: Clock pings
+    Room-->>App: Clock pongs
+    App->>Player: Apply room playback after clock estimate
+```
+
+[InviteLinks](../app/lib/links/invite_links.dart) queues valid codes until the
+signed-in [app shell](../app/lib/shell/app_shell.dart) can act on them. A
+notification tap or the foreground banner's Join action enters this same
+path through [PushService](../app/lib/push/push_service.dart).
+[RoomFlow](../app/lib/party/room_flow.dart) validates manual codes and invite
+URLs, looks up the party and opens a [join preview](../app/lib/party/join_party_screen.dart).
+Room codes have eight characters from the server's unambiguous alphabet.
+Invite URLs must use the configured invite host and `/j/<code>` path.
+
+Joining replaces the preview with [PartyScreen](../app/lib/party/party_screen.dart).
+That screen wires together PartyClient, PartySession, PlayerSync and
+CloudflareVoice. Invite deduplication lasts through the preview and the room
+that replaces it. Older invite lookups cannot cover a newer invite.
+The code-entry sheet discards a lookup after the text changes or another
+route covers the sheet. See the [invite routing tests](../app/test/invite_routing_test.dart)
+and [code lookup tests](../app/test/code_sheet_lookup_test.dart) when changing
+navigation lifetimes.
+
+### Authentication and connection readiness
+
+[ApiClient](../app/lib/api/api_client.dart) obtains a Firebase ID token for
+each HTTP request and sends it in the `Authorization` header. Production
+verification uses Google's public keys, RS256, the Firebase project audience
+and issuer, and token time and subject checks. Verification needs no Firebase
+service-account credential. Emulator tokens require both
+an explicitly configured emulator and a localhost request. The
+[authentication tests](../server/test/firebase.test.ts) cover that boundary.
+
+`POST /api/parties/:code/ticket` creates a ticket tied to the user and party.
+The WebSocket URL carries `?ticket=`, and the Worker atomically redeems the
+ticket once before forwarding the verified identity to the room. A ticket
+expires after 60 seconds. Each reconnect obtains a fresh ticket.
+
+[PartyClient](../app/lib/sync/party_client.dart) owns connection attempts,
+clock pings and retry timers. HTTP calls have an eight-second default budget
+covering token lookup through response body. Socket setup and the wait for a
+welcome each have a ten-second deadline. Pings run every five seconds after
+an initial burst. Three missed pong intervals trigger reconnection.
+Retries use jittered exponential backoff capped at eight seconds.
+
+[PartySession.ready](../app/lib/party/party_session.dart) requires a connected
+transport and a welcome for that connection. The last room remains visible
+during recovery, but controls stay disabled until the server confirms
+membership. The client ignores callbacks from old sockets. A full-room rejection
+ends automatic retries so the person can decide when to try again.
+The [client lifecycle tests](../app/test/party_client_lifecycle_test.dart) and
+[session reconnect tests](../app/test/session_reconnect_test.dart) exercise
+these transitions.
+
+## Creating once and recovering a lost response
+
+[CreatePartyScreen](../app/lib/party/create_party_screen.dart) creates the
+room on the first Invite or Launch watch room action. That fixes the room
+name, initial service, chat and voice choices. The title to watch remains
+editable. Creation, lookup and welcome responses carry the room options,
+and the Durable Object enforces disabled chat and voice across host changes.
+Emoji reactions remain available when chat is disabled.
+
+A timeout can leave the outcome of a create request unknown. The app retains
+one [PendingCreation](../app/lib/prefs/pending_creation.dart) in preferences
+with its settings, account, Worker origin, creation time and random
+`Idempotency-Key`. Reopening within 15 minutes restores the choices and waits
+for a manual action. Confirmation, sign-out, changing room settings or Start
+fresh ends that retry intent. Persistence is best effort, so a failed
+preferences write can prevent recovery after an app restart.
+
+The Worker accepts keys of 16–64 letters, digits, underscores or hyphens.
+D1 associates the key with the signed-in user. The same key and settings
+return the original room with HTTP 201, including after the creation quota
+has filled. Different settings with that key return HTTP 409. An omitted
+key creates an independent room. The app's 15-minute recovery window is a
+client policy. The server deduplicates against its stored creation record.
+Migration [0007](../server/migrations/0007_party_creation_key.sql) must precede
+the Worker behavior. An older Worker can create a second room on retry.
+
+The [server retry tests](../server/test/create-retry.test.ts),
+[pending storage tests](../app/test/pending_creation_storage_test.dart) and
+[restore tests](../app/test/pending_creation_restore_test.dart) cover lost
+responses, account and origin binding, persistence and conflicting settings.
+
+## Playback and the remote
+
+The wire contract is version 1 in [TypeScript](../server/src/protocol.ts)
+and [Dart](../app/lib/sync/protocol.dart). Keep those definitions aligned.
+The room stores media ID, play state, position, reference time, rate, version
+and optional media title. Position is in seconds and reference time is in
+server milliseconds. While playing, elapsed server time advances the stored
+position at the stored rate. A future reference time holds the position
+until a countdown begins.
+
+Only the host can control playback or pass the remote. Accepted controls
+advance the room version in server arrival order. Host reports can carry the
+server-clock time at which the position was read. The server credits up to
+five seconds of transit time for playing reports. Host heartbeats re-anchor
+the room when play state differs or position error exceeds 0.5 seconds.
+
+For YouTube, ClockSync uses the fastest round trip in an eight-sample window
+to estimate server offset. PlayerSync waits for a clock estimate, then checks
+updates and a one-second tick. The [drift policy](../app/lib/sync/drift.dart)
+loads changed media, matches play state and seeks when absolute drift exceeds
+0.25 seconds. Buffering suppresses seeks. The player adapter also suppresses
+its own control echoes and discards asynchronous reads after a playback,
+role or connection change. Host heartbeats normally run every 30 seconds.
+The [sync tests](../app/test/sync_test.dart) cover the model, and
+[player race tests](../app/test/player_sync_race_test.dart) cover delayed reads.
+
+Rooms hold up to eight distinct user IDs. A second device using the same
+account shares that user's seat and host authority. A new companion room
+reserves one seat and the remote for its creator until their first arrival,
+so seven guests can arrive first. After a host disconnects, the role remains
+reserved for 20 seconds. Once grace expires, the creator takes precedence
+if present, followed by the earliest remaining member. Intentional host
+leave uses close code 4000 and hands over immediately. A room-full rejection
+uses close code 4002. See [capacity tests](../server/test/room_capacity.test.ts)
+and the [handover integration test](../app/integration_server_test/handover_e2e_test.dart).
+
+### Companion playback
+
+Netflix, Prime Video, JioHotstar, Apple TV, Zee5 and SonyLIV use the
+[companion registry](../app/lib/apps/companion.dart), mirrored in
+[the Worker](../server/src/companion.ts). IDs contain a service prefix and a
+reference such as `nf:80100172`. Known title references can open a title URL.
+Other references use title search or the service home page.
+
+Each person opens the service with their own account and presses play when
+the shared countdown ends. The protocol schedules that start 3.5 seconds
+after acceptance. Viewers can report their position against the room clock.
+[CompanionRoom](../app/lib/party/companion_room.dart) owns the companion UI,
+and PartySession associates reports with their playback snapshot. Changes
+of title or playback position clear observations that no longer apply.
+Saving a service records a phone preference and joining requires no saved
+service or subscription check.
+
+Before media loads, previews use the selected service. Once media loads,
+[room options](../server/src/room-options.ts) derive the displayed service
+from current media, including a switch back to YouTube. Legacy rooms default
+to enabled chat and voice and to YouTube without media. A preview from an
+older server with neither service nor media shows a waiting message. The
+[room options tests](../server/test/room-options.test.ts) and
+[companion switch tests](../app/test/companion_switch_test.dart) cover these cases.
+
+## Voice setup, ownership and timing
+
+Voice controls require enabled room voice and a successful `GET /api/voice`
+capability response. [VoiceAvailability](../app/lib/party/voice_availability.dart)
+can retry a failed lookup after a connected welcome. Once capability is
+confirmed, an outage leaves Mute and Leave accessible. A welcome disabling
+voice causes the session to leave the call.
+
+[CloudflareVoice](../app/lib/voice/voice_service.dart) starts when the person
+joins voice. Joining the room leaves microphone capture off. Audio routing
+and the ICE request run together before microphone capture. The phone asks
+for permission the first time the app needs the microphone. Android's
+[manifest](../app/android/app/src/main/AndroidManifest.xml) and the iOS
+[usage description](../app/ios/Runner/Info.plist) declare that access.
+The client publishes one `mic` track and pulls the room's other microphones
+into the same peer connection. It closes pulls when their publishers leave.
+
+The current Worker advertises combined publication support in its ICE
+response. The client then submits an offer that allocates a session and
+publishes the microphone in one request. Older Workers use separate session
+and track requests. Every SFU call passes through the room, which checks
+membership, session ownership and that requested remote tracks belong to
+this party. Realtime application credentials remain in the Worker.
+The [SFU adapter](../server/src/sfu.ts) shares a six-second upstream deadline
+across an operation and falls back to STUN when optional TURN setup fails.
+
+**Leave voice** stops microphone capture even if a request is still in
+flight. Leaving or cancelling increments the service’s `_intent` counter.
+Late results with the old value cannot restart the call. Transport loss
+can restart the session, and a new party welcome reannounces an existing
+microphone. The [voice tests](../app/test/voice_test.dart),
+[reconnect tests](../app/test/voice_reconnect_test.dart) and
+[server membership race tests](../server/test/voice-member-races.test.ts)
+cover these lifetimes.
+
+Sync stats separates setup, capture, offer, publication and transport time.
+A completed join measurement requires both signalling and a connected peer.
+Worker auth, lookup, room and publication stages use their own clocks.
+These durations help locate a slow stage. Hearing remote audio, echo and
+speaker or headphone routing require listening tests on phones. Follow the
+[phone checklist](phone-test.md) for voice targets and recorded evidence.
+
+## Limits that affect debugging
+
+| Limit | Behavior and source |
+| --- | --- |
+| Party creation | 20 rooms per user per hour. Same-key retries can recover an existing room after that quota fills. [HTTP routes](../server/src/index.ts) |
+| Socket messages | Per connection, burst of 40 then 10 per second. Excess messages are dropped, with at most one rate notice per second. [PartyRoom](../server/src/party.ts) |
+| Chat | Maximum 500 UTF-16 code units after trimming, burst of five then one per second. [Protocol](../server/src/protocol.ts) and [room enforcement](../server/src/party.ts) |
+| Emoji reactions | Burst of 10 then three per second, with excess reactions silently dropped. [Protocol](../server/src/protocol.ts) |
+| Companion position reports | Burst of three then one every two seconds. [PartyRoom](../server/src/party.ts) |
+| Voice session attempts | 30 per user per rolling hour across rooms. A slot is reserved before Realtime allocation, so upstream failure still counts. [Quota storage](../server/src/voice-session-limit.ts) |
+
+Voice requests denied for nonmembership, disabled room voice or unavailable
+configuration consume no session slot. At quota, HTTP 429 can include a
+validated `retryAfterSeconds` estimate. Existing sessions can continue and
+each reservation expires after an hour. Quota storage requires
+[migration 0006](../server/migrations/0006_voice_session_log.sql). See the
+[voice quota tests](../server/test/voice-session-limit.test.ts).
+
+## Where to start debugging
+
+| Symptom | First checks and useful evidence |
+| --- | --- |
+| Invite opens no preview | Check code and host parsing, sign-in state and HTTP lookup. Check platform association separately using the [deployment guide](deployment.md). [Link tests](../app/test/invite_links_test.dart) cover local parsing. |
+| Preview opens but room stays connecting | Trace ticket issue and redemption, socket handshake and welcome arrival. Inspect current connection status and membership readiness in the [client lifecycle tests](../app/test/party_client_lifecycle_test.dart). |
+| Reconnected room ignores input | Confirm a new welcome arrived and the room is ready. Offline chat sends and missed broadcasts are not replayed. The [chat reconnect integration test](../app/integration_server_test/chat_reconnect_e2e_test.dart) exercises recovery. |
+| Video stalls while chat works | Inspect the local player's readiness, retry UI and playback snapshot. [Player retry tests](../app/test/party_player_retry_test.dart) cover recovery without replacing the party session. |
+| Drift seems large or implausibly good | Compare clock offset, best ping, sample span, gaps and corrections. Copy the report before changing title or host role. [Report tests](../app/test/sync_report_test.dart) cover the exported capture. |
+| Voice is absent, slow or silent | Check room policy, capability, membership, microphone permission, quota and measured setup stages. Then check peer transport and actual audio. [Timing tests](../app/test/voice_timing_test.dart) validate measurements. |
+| A sent friend invite never arrives | Check accepted friendship, current room presence and push configuration. An accepted request confirms Worker receipt. Delivery still depends on FCM, APNs and the recipient device. [Push tests](../server/test/push.test.ts) cover Worker behavior. |
+
+The [sync report](../app/lib/sync/sync_report.dart) captures up to 600 retained
+steady-playback samples with `at_ms,drift_s,corrected,rtt_ms` rows. Samples
+survive reconnects and reset for a new media or host/guest run. The Phase 0
+gate requires every guest's p95 absolute drift below 0.25 seconds in a
+ten-minute run including phones in India and abroad. Check sampling gaps
+before interpreting that number.
+
+Notification permission is requested on first room entry, once per app run.
+Push sign-out cleanup attempts to remove registrations even after a lost
+registration response. A late write or offline removal can still leave a
+registration behind. Shareable links, parties and friend lists work without
+FCM. Missing or invalid FCM configuration skips pushes and logs the problem.
+The [push account tests](../app/test/push_account_test.dart) cover account
+transitions, and the [ownership integration test](../app/integration_server_test/push_ownership_e2e_test.dart)
+checks late cleanup against reassigned devices.
+
+Automated gates validate local contracts and recovery paths. Signed link
+association, Google sign-in configuration, push delivery, real-device drift
+and voice audio remain separate checks in the [deployment guide](deployment.md)
+and [phone checklist](phone-test.md). The [roadmap](roadmap.md) tracks their
+acceptance evidence alongside unfinished product work. Video bubbles and Apple
+sign-in remain unimplemented.
+
+[SyncRoom](../README.md) · [Development](development.md) · [Deployment](deployment.md) · [Phone tests](phone-test.md)
