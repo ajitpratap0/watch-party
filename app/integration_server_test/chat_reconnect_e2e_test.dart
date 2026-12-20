@@ -145,13 +145,22 @@ class _LoseChatRelay {
       final socket = await WebSocketTransformer.upgrade(request);
       downstream = socket;
       upstream.listen(
-        socket.add,
+        (data) {
+          // A pong can already be queued when the test cuts both sockets.
+          if (_closing == null && socket.readyState == WebSocket.open) {
+            socket.add(data);
+          }
+        },
         onDone: () => unawaited(socket.close()),
         onError: (Object _) => unawaited(socket.close()),
       );
       socket.listen(
         (data) {
-          if (dropped.isCompleted) return;
+          if (dropped.isCompleted ||
+              _closing != null ||
+              upstream.readyState != WebSocket.open) {
+            return;
+          }
           if (data is String) {
             final message = jsonDecode(data) as Map<String, dynamic>;
             if (message['t'] == 'chat' && message['text'] == text) {
