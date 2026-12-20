@@ -50,6 +50,9 @@ void main() {
   var sessionRequests = 0;
   final publishes = <Map<String, dynamic>>[];
   var denyMicrophone = false;
+  var failTrackDisposal = false;
+  var failStreamDisposal = false;
+  var extraAudioTrack = false;
   Completer<void>? releaseMicrophone;
   Completer<void>? requestingMicrophone;
   final nativeCalls = <MethodCall>[];
@@ -120,6 +123,9 @@ void main() {
     assignedMid = '7';
     publishes.clear();
     denyMicrophone = false;
+    failTrackDisposal = false;
+    failStreamDisposal = false;
+    extraAudioTrack = false;
     releaseMicrophone = null;
     requestingMicrophone = null;
     nativeCalls.clear();
@@ -140,6 +146,14 @@ void main() {
           return {'peerConnectionId': 'timing-$peers'};
         case 'trackDispose':
           await releaseTrackDisposal?.future;
+          if (failTrackDisposal) {
+            throw PlatformException(code: 'private_track_error');
+          }
+          return null;
+        case 'streamDispose':
+          if (failStreamDisposal) {
+            throw PlatformException(code: 'private_stream_error');
+          }
           return null;
         case 'getUserMedia':
           requestingMicrophone?.complete();
@@ -151,6 +165,7 @@ void main() {
             'streamId': 'local-$peers',
             'audioTracks': [
               {...track, 'id': 'mic-$peers'},
+              if (extraAudioTrack) {...track, 'id': 'extra-$peers'},
             ],
             'videoTracks': <Object>[],
           };
@@ -1567,6 +1582,97 @@ void main() {
       expect(peers, 2);
     },
   );
+
+  test(
+    'failed publication disables capture despite native cleanup errors',
+    () async {
+      supportsPublish = true;
+      publishStatus = 503;
+      failTrackDisposal = true;
+      failStreamDisposal = true;
+      await expectLater(
+        voice.join(),
+        throwsA(isA<ApiException>().having((e) => e.status, 'status', 503)),
+      );
+      expect(voice.status.value, VoiceStatus.failed);
+      expect(announcements, isEmpty);
+      final disabled = nativeCalls.indexWhere(
+        (c) =>
+            c.method == 'mediaStreamTrackSetEnable' &&
+            c.arguments['trackId'] == 'mic-1' &&
+            c.arguments['enabled'] == false,
+      );
+      final stopped = nativeCalls.indexWhere((c) => c.method == 'trackDispose');
+      expect(disabled, isNonNegative);
+      expect(disabled, lessThan(stopped));
+      expect(
+        nativeCalls.where((c) => c.method == 'streamDispose'),
+        hasLength(1),
+      );
+      expect(
+        nativeCalls.where((c) => c.method == 'peerConnectionClose'),
+        hasLength(1),
+      );
+      failTrackDisposal = false;
+      failStreamDisposal = false;
+      publishStatus = 200;
+      await voice.join();
+      await event('connected');
+      expect(voice.status.value, VoiceStatus.live);
+    },
+  );
+
+  for (final failStream in [false, true]) {
+    test(
+      'closure cleans capture after stop failure, stream=$failStream',
+      () async {
+        extraAudioTrack = true;
+        await voice.join();
+        await event('connected');
+        failTrackDisposal = true;
+        failStreamDisposal = failStream;
+        await event('closed');
+        await pumpEventQueue();
+        expect(voice.status.value, VoiceStatus.failed);
+        for (final id in ['mic-1', 'extra-1']) {
+          expect(
+            nativeCalls.where(
+              (c) =>
+                  c.method == 'mediaStreamTrackSetEnable' &&
+                  c.arguments['trackId'] == id &&
+                  c.arguments['enabled'] == false,
+            ),
+            hasLength(1),
+          );
+        }
+        expect(
+          nativeCalls
+              .where((c) => c.method == 'trackDispose')
+              .map((c) => c.arguments['trackId']),
+          containsAll(['mic-1', 'extra-1']),
+        );
+        expect(
+          nativeCalls
+              .where((c) => c.method == 'streamDispose')
+              .map((c) => c.arguments['streamId']),
+          contains('local-1'),
+        );
+        expect(
+          nativeCalls
+              .where((c) => c.method == 'peerConnectionClose')
+              .map((c) => c.arguments['peerConnectionId']),
+          contains('timing-1'),
+        );
+        expect(announcements.where((a) => a['leave'] == true), hasLength(1));
+        failTrackDisposal = false;
+        failStreamDisposal = false;
+        await voice.join();
+        await event('connected');
+        expect(peers, 2);
+        expect(voice.status.value, VoiceStatus.live);
+      },
+    );
+  }
 
   test(
     'a synchronous failure listener retries only after native cleanup',
