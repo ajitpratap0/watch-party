@@ -48,9 +48,19 @@ class _ObserveDeviceRequests extends http.BaseClient {
   final release = Completer<void>();
   final deletes = <int>[];
   var puts = 0;
+  var offlineDeletes = false;
+  var deleteAttempts = 0;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (request.method == 'DELETE' &&
+        request.url.path.startsWith('/api/devices/')) {
+      deleteAttempts++;
+      if (offlineDeletes) {
+        // Fail before forwarding so the Worker retains the registration.
+        throw http.ClientException('Device is offline', request.url);
+      }
+    }
     final response = await _inner.send(request);
     final bytes = await response.stream.toBytes();
     if (request.method == 'PUT' && request.url.path == '/api/devices') {
@@ -85,6 +95,75 @@ class _ObserveDeviceRequests extends http.BaseClient {
 void main() {
   final base = Platform.environment['WP_API'];
   final emulator = Platform.environment['WP_AUTH_EMULATOR'] ?? '127.0.0.1:9099';
+
+  test(
+    'offline account cleanup retries after the device changes owner',
+    () async {
+      final aliceToken = await emulatorGuest(emulator);
+      final bobToken = await emulatorGuest(emulator);
+      final device = 'test-device-${DateTime.now().microsecondsSinceEpoch}';
+      final aliceHttp = _ObserveDeviceRequests();
+      final bobHttp = _ObserveDeviceRequests();
+      final aliceLinks = InviteLinks(const Stream.empty());
+      final bobLinks = InviteLinks(const Stream.empty());
+      final alice = PushService(
+        api: ApiClient(
+          base: Uri.parse(base!),
+          token: aliceToken,
+          httpClient: aliceHttp,
+        ),
+        messaging: _Messaging(device),
+        links: aliceLinks,
+        platform: 'android',
+      );
+      final bob = PushService(
+        api: ApiClient(
+          base: Uri.parse(base),
+          token: bobToken,
+          httpClient: bobHttp,
+        ),
+        messaging: _Messaging(device),
+        links: bobLinks,
+        platform: 'android',
+      );
+      addTearDown(() {
+        alice.dispose();
+        bob.dispose();
+        aliceLinks.dispose();
+        bobLinks.dispose();
+        aliceHttp.close();
+        bobHttp.close();
+      });
+
+      await alice.onAuthChanged('alice').timeout(_deadline);
+      expect(alice.registeredToken, device);
+      aliceHttp.offlineDeletes = true;
+      await alice.unregister().timeout(_deadline);
+      expect(alice.registeredToken, isNull);
+      expect(aliceHttp.deleteAttempts, 1);
+      expect(aliceHttp.deletes, isEmpty);
+
+      await bob.onAuthChanged('bob').timeout(_deadline);
+      expect(bob.registeredToken, device);
+
+      // Retry on the same signed-out service: only retained cleanup state can
+      // issue this DELETE, since no new token lookup or sign-in occurs.
+      aliceHttp.offlineDeletes = false;
+      await alice.unregister().timeout(_deadline);
+      expect(aliceHttp.deleteAttempts, 2);
+      expect(aliceHttp.deletes, [404]);
+      expect(aliceHttp.puts, 1);
+      expect(bobHttp.puts, 1);
+
+      // A missing device finishes Alice's retained cleanup.
+      await alice.unregister().timeout(_deadline);
+      expect(aliceHttp.deleteAttempts, 2);
+      await bob.unregister().timeout(_deadline);
+      expect(bobHttp.deletes, [204]);
+      expect(bob.registeredToken, isNull);
+    },
+    skip: base == null ? 'set WP_API to run against a server' : false,
+  );
 
   for (final dropRegistration in [false, true]) {
     test(
