@@ -26,7 +26,7 @@ for merge order.
 |---|---|---|
 | Playback | Ten-minute YouTube session including India and another country. Each guest's p95 absolute drift is below 250 ms. Inspect gaps before interpreting the result. | Awaiting guest reports |
 | Controls and network changes | Start, pause, seek and resume follow within 1 s. Playback recovers within 5 s of a Wi-Fi to mobile switch. Deliberate host departure transfers control. | Awaiting timed observations |
-| Voice | Android and iPhone join in under 2 s and recover within 5 s of the network switch. Verify mute, leave and intelligible audio in both directions. | [POCO medians across the #81 rollout](phone-test.md#voice-joins-across-the-81-rollout) were 3.415 s before and 3.219 s after with the #76 APK. All six joins missed the target. iPhone, recovery and listening checks remain open. |
+| Voice | Android and iPhone join in under 2 s and recover within 5 s of the network switch. Verify mute, leave and intelligible audio in both directions. | [POCO voice tests across the #85 rollout](phone-test.md#voice-joins-across-the-85-rollout) measured medians of 3.367 s before and 3.449 s after redeploying the same Worker source with the #81 APK. The #85 APK took 3.293 s. All nine missed the target. iPhone, recovery and listening checks remain open. |
 | Echo and routing | Compare speaker and headphone results on both platforms. Record device, audio route and how much echo each listener hears. | Awaiting listening tests |
 
 If a run misses a target, reproduce it on the same devices and keep
@@ -50,7 +50,7 @@ results identify a transport or audio limitation.
   fingerprints, iOS account requirements and the App Check rollout plan.
 - Verify Android and iOS link association, FCM and APNs delivery, microphone
   permission denial and recovery. Record results without storing credentials.
-  At the [#81 rollout](https://github.com/ajitpratap0/watch-party/commit/57f48ccfb04614eb8199ce16424a49c01e97673d),
+  At the [#85 rollout](https://github.com/ajitpratap0/watch-party/commit/1aadd6eed945fb4368d045f10163867f0f37642a),
   the Android association list and the iOS app details list were both
   still empty in production. Verify domain association on signed devices.
   Follow the [invite setup](../README.md#invite-links) and verify the

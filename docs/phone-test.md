@@ -467,6 +467,49 @@ These timings end when signalling and the WebRTC connection are ready.
 They cannot establish speech delay, intelligibility, echo, guest playback
 or recovery after a network change.
 
+## Voice joins across the #85 rollout
+
+On 20 December 2026 (IST), a POCO running Android 13 hosted the same
+private room over Wi-Fi with YouTube paused. The first six joins used the
+[#81 debug APK](https://github.com/ajitpratap0/watch-party/actions/runs/50586940067).
+The [#85 deployment](https://github.com/ajitpratap0/watch-party/commit/1aadd6eed945fb4368d045f10163867f0f37642a)
+republished unchanged Worker source. The last three joins used the
+[#85 debug APK](https://github.com/ajitpratap0/watch-party/actions/runs/50589836332).
+Both installed APKs matched the tested builds by SHA-256.
+
+| Worker / APK | Joins (ms) | Median (ms) | Setup | Mic | Offer | Publish | Transport |
+|---|---|---:|---:|---:|---:|---:|---:|
+| #81 / #81 | 3152, 3367, 3540 | 3367 | 722 | 33 | 631 | 1315 | 682 |
+| #85 / #81 | 3095, 3449, 3540 | 3449 | 793 | 34 | 614 | 1289 | 770 |
+| #85 / #85 | 3529, 2867, 3293 | 3293 | 754 | 45 | 601 | 1241 | 707 |
+
+All nine joins connected and all missed the two-second target. Android
+reported microphone capture had stopped after each leave. Every offer
+reached the 500 ms ICE gathering timeout. Publication was the longest
+stage in each join. The two runs on the same APK differed by 82 ms at the
+median. Three joins per group cannot establish a deployment or app effect.
+
+| Worker / APK | Publish | Token | Auth | Lookup | Room | Answer | Other |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| #81 / #81 | 1315 | 4 | 0 | 173 | 838 | 26 | 198 |
+| #85 / #81 | 1289 | 4 | 0 | 173 | 856 | 27 | 198 |
+| #85 / #85 | 1241 | 4 | 0 | 173 | 842 | 24 | 174 |
+
+Stage and publication columns show independent medians in milliseconds.
+For each join, subtract token lookup, Worker authentication, party lookup,
+the room call and answer application from publication time to get Other.
+The room call already includes quota, session allocation, ownership and
+track publication. Only the five main stages of an individual attempt
+sum to its reported join time.
+
+On the #85 APK, median room time was 842 ms. Within that call the
+individual medians were 227 ms for quota, 153 ms for session allocation,
+0 ms for recording ownership and 429 ms for publishing tracks. The app
+also spent a median of 754 ms requesting ICE configuration during setup.
+
+These are connection times with one phone. Speech delay, echo, guest
+playback and network recovery still need separate tests.
+
 ## Repeat the voice test with detailed timings
 
 Use the [#81 Android build](https://github.com/ajitpratap0/watch-party/actions/runs/50586940067)
