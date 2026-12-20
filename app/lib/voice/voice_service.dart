@@ -759,12 +759,33 @@ class CloudflareVoice implements VoiceService {
     final mic = _mic;
     _mic = null;
     if (mic != null) {
+      // Silence capture before awaiting native release, including join failures.
       for (final t in mic.getTracks()) {
-        await t.stop();
+        try {
+          if (t.enabled) t.enabled = false;
+        } catch (e) {
+          debugPrint('voice: track disable failed (${e.runtimeType})');
+        }
       }
-      await mic.dispose();
+      for (final t in mic.getTracks()) {
+        try {
+          await t.stop();
+        } catch (e) {
+          // One native failure must not prevent releasing the other tracks.
+          debugPrint('voice: track cleanup failed (${e.runtimeType})');
+        }
+      }
+      try {
+        await mic.dispose();
+      } catch (e) {
+        debugPrint('voice: stream cleanup failed (${e.runtimeType})');
+      }
     }
-    await pc?.close();
+    try {
+      await pc?.close();
+    } catch (e) {
+      debugPrint('voice: peer cleanup failed (${e.runtimeType})');
+    }
   }
 
   @override
