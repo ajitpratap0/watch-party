@@ -193,6 +193,7 @@ a headphones recommendation or push-to-talk for speaker playback.
 |---|---|---|
 | ☐ | Change networks during room creation with voice off, then reopen with the same account within 15 minutes | Room name, service and modes restore without a new request. **Invite** recovers the original code. **Start fresh** creates a new room. |
 | ☐ | Open links and notifications with the app open, backgrounded and closed | Each tap opens one preview for the intended room. Link sharing and code entry also work without push. |
+| ☐ | Copy the entire shared message into **Jump in**. Try the same link in a browser with one trailing slash. | The app previews the intended room and the web page shows the same code. Pasting two invites together opens neither room. |
 | ☐ | With the app closed, tap room A's notification then room B's link | Room B remains visible. After returning home, room A's invite still works. |
 | ☐ | Sign out and switch accounts while device registration is pending, offline and after reconnecting | New invites reach the intended account. Record previous-account delivery without saving device tokens. |
 | ☐ | Fill eight seats and join from a second device on one account | That account shares its seat. A ninth account sees the full-room message until a seat opens and it retries. |

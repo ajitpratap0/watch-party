@@ -30,7 +30,9 @@ String? inviteCodeFrom(Uri uri, {Uri? base}) {
   if (uri.scheme != 'https' && uri.scheme != 'http') return null;
   if (uri.host.toLowerCase() != b.host.toLowerCase()) return null;
   try {
-    final segs = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    final segs = uri.pathSegments.toList();
+    // Accept one trailing slash without collapsing malformed route separators.
+    if (segs.isNotEmpty && segs.last.isEmpty) segs.removeLast();
     if (segs.length != 2 || segs[0] != 'j') return null;
     final code = segs[1].toUpperCase();
     return _code.hasMatch(code) ? code : null;

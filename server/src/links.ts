@@ -165,7 +165,8 @@ links.get(
   (c) => new Response(JSON.stringify(appleAppSiteAssociation(c.env)), { headers: JSON_HEADERS }),
 );
 
-links.get("/j/:code", async (c) => {
+// Match the app parser’s accepted trailing slash without relaxing other routes.
+links.on("GET", ["/j/:code", "/j/:code/"], async (c) => {
   const req = new URL(c.req.url);
   const code = c.req.param("code").trim().toUpperCase();
   const url = `${req.origin}/j/${encodeURIComponent(code)}`;
