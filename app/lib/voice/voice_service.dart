@@ -423,10 +423,11 @@ class CloudflareVoice implements VoiceService {
       // Older Workers allocate while gathering. A capable Worker allocates
       // and publishes in one request after permission and offer creation.
       captureDone = started.elapsedMilliseconds;
-      late _MicrophoneOffer offer;
+      late _MicrophoneOffer? offer;
       if (publishTogether) {
         offer = await _microphoneOffer(
           pc,
+          intent,
           gathered,
           readTransceivers: tx.mid.isEmpty,
         );
@@ -435,14 +436,18 @@ class CloudflareVoice implements VoiceService {
           api.voice(code, 'session').then((res) {
             _sessionId = res['sessionId'] as String;
           }),
-          _microphoneOffer(pc, gathered, readTransceivers: tx.mid.isEmpty).then(
-            (local) {
-              offer = local;
-            },
-          ),
+          _microphoneOffer(
+            pc,
+            intent,
+            gathered,
+            readTransceivers: tx.mid.isEmpty,
+          ).then((local) {
+            offer = local;
+          }),
         ]);
       }
-      if (!_active(intent)) {
+      final microphoneOffer = offer;
+      if (!_active(intent) || microphoneOffer == null) {
         await _teardown();
         return;
       }
@@ -450,7 +455,7 @@ class CloudflareVoice implements VoiceService {
       // empty even after setLocalDescription assigned one to the sender.
       var mid = tx.mid;
       if (mid.isEmpty) {
-        mid = offer.transceivers!
+        mid = microphoneOffer.transceivers!
             .singleWhere((t) => t.sender.track?.id == track.id)
             .mid;
       }
@@ -465,7 +470,10 @@ class CloudflareVoice implements VoiceService {
         publishTogether ? 'publish' : 'tracks',
         {
           if (!publishTogether) 'sessionId': _sessionId,
-          'sessionDescription': {'type': 'offer', 'sdp': offer.description.sdp},
+          'sessionDescription': {
+            'type': 'offer',
+            'sdp': microphoneOffer.description.sdp,
+          },
           'tracks': [
             {'location': 'local', 'mid': mid, 'trackName': trackName},
           ],
@@ -527,8 +535,9 @@ class CloudflareVoice implements VoiceService {
     }
   });
 
-  Future<_MicrophoneOffer> _microphoneOffer(
+  Future<_MicrophoneOffer?> _microphoneOffer(
     RTCPeerConnection pc,
+    int intent,
     void Function(int, bool) recordGathering, {
     required bool readTransceivers,
   }) async {
@@ -540,7 +549,10 @@ class CloudflareVoice implements VoiceService {
       }
     };
     try {
-      await pc.setLocalDescription(await pc.createOffer());
+      final offer = await pc.createOffer();
+      if (!_active(intent)) return null;
+      await pc.setLocalDescription(offer);
+      if (!_active(intent)) return null;
       Future<void> waitForGathering() async {
         // Send the current SDP including gathered candidates. A blocked
         // STUN address must not hold up the join indefinitely.
@@ -569,6 +581,7 @@ class CloudflareVoice implements VoiceService {
             transceivers = value;
           }),
       ]);
+      if (!_active(intent)) return null;
       final local = await pc.getLocalDescription();
       if (local == null || local.type != 'offer' || (local.sdp ?? '').isEmpty) {
         throw StateError('Missing local microphone offer');
