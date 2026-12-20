@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_party/party/party_session.dart';
 import 'package:watch_party/party/player_sync.dart';
@@ -175,6 +176,198 @@ void main() {
     );
     expect(player.reads, greaterThan(0));
     client.sent.clear();
+  }
+
+  testWidgets(
+    'host tick reads expire without accumulating or reporting late positions',
+    (tester) async {
+      try {
+        await readyHost(tester, playing: true);
+        final abandoned = Completer<double>();
+        player.reading = abandoned;
+        final before = player.reads;
+        await tester.pump(const Duration(seconds: 1));
+        expect(player.reads, before + 1);
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(player.reads, before + 1);
+        expect(client.sent, isEmpty);
+
+        await tester.pump(const Duration(seconds: 1));
+        player.reading = null;
+        abandoned.complete(999);
+        await tester.pump();
+        expect(client.sent, isEmpty);
+        await tester.pump(const Duration(seconds: 1));
+        expect(player.reads, greaterThan(before + 1));
+        player.value = YoutubePlayerValue(playerState: PlayerState.paused);
+        player.changes.add(player.value);
+        await tester.pump();
+        expect(client.sent.single['op'], 'pause');
+        expect(tester.takeException(), isNull);
+      } finally {
+        sync.dispose();
+      }
+    },
+  );
+
+  testWidgets('a pending host tick does not swallow a user playback control', (
+    tester,
+  ) async {
+    try {
+      await readyHost(tester);
+      final pending = Completer<double>();
+      player.reading = pending;
+      await tester.pump(const Duration(seconds: 1));
+      player.reading = null;
+      player.value = YoutubePlayerValue(playerState: PlayerState.playing);
+      player.changes.add(player.value);
+      await tester.pump();
+      expect(client.sent.single['op'], 'play');
+      pending.complete(0);
+      await tester.pump();
+    } finally {
+      sync.dispose();
+    }
+  });
+
+  for (final playing in [true, false]) {
+    testWidgets(
+      'a newer host control supersedes an older tick playing=$playing',
+      (tester) async {
+        try {
+          await readyHost(tester, playing: !playing);
+          final older = Completer<double>();
+          player.reading = older;
+          await tester.pump(const Duration(seconds: 1));
+          player.reading = null;
+          player.value = YoutubePlayerValue(
+            playerState: playing ? PlayerState.playing : PlayerState.paused,
+          );
+          player.changes.add(player.value);
+          await tester.pump();
+          expect(client.sent.single['op'], playing ? 'play' : 'pause');
+          older.complete(999);
+          await tester.pump();
+          expect(client.sent, hasLength(1));
+        } finally {
+          sync.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'reversed host intent discards pending control playing=$playing',
+      (tester) async {
+        try {
+          await readyHost(tester, playing: !playing);
+          final older = Completer<double>();
+          player.reading = older;
+          player.value = YoutubePlayerValue(
+            playerState: playing ? PlayerState.playing : PlayerState.paused,
+          );
+          player.changes.add(player.value);
+          await tester.pump();
+          player.reading = null;
+          player.value = YoutubePlayerValue(
+            playerState: playing ? PlayerState.paused : PlayerState.playing,
+          );
+          player.changes.add(player.value);
+          older.complete(999);
+          await tester.pump();
+          expect(client.sent, isEmpty);
+        } finally {
+          sync.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'periodic ticks preserve pending user intent playing=$playing',
+      (tester) async {
+        try {
+          await readyHost(tester, playing: !playing);
+          final pending = Completer<double>();
+          player.reading = pending;
+          player.value = YoutubePlayerValue(
+            playerState: playing ? PlayerState.playing : PlayerState.paused,
+          );
+          player.changes.add(player.value);
+          await tester.pump();
+          player.reading = null;
+          await tester.pump(const Duration(seconds: 2));
+          expect(client.sent, isEmpty);
+          pending.complete(7);
+          await tester.pump();
+          expect(client.sent.single['op'], playing ? 'play' : 'pause');
+          expect(client.sent.single['pos'], 7);
+        } finally {
+          sync.dispose();
+        }
+      },
+    );
+  }
+
+  for (final action in ['tick', 'play', 'pause', 'ended']) {
+    for (final failure in ['platform', 'timeout', 'deadline']) {
+      testWidgets('host $action recovers after a $failure read failure', (
+        tester,
+      ) async {
+        try {
+          await readyHost(tester, playing: action != 'play');
+          final pending = Completer<double>();
+          player.reading = pending;
+          if (action == 'tick') {
+            await tester.pump(const Duration(seconds: 1));
+          } else {
+            player.value = YoutubePlayerValue(
+              playerState: action == 'play'
+                  ? PlayerState.playing
+                  : action == 'ended'
+                  ? PlayerState.ended
+                  : PlayerState.paused,
+            );
+            player.changes.add(player.value);
+            await tester.pump();
+          }
+          if (failure == 'deadline') {
+            // Only this request stalls; later tick reads have their own answers.
+            player.reading = null;
+            await tester.pump(const Duration(seconds: 5));
+            // An expired end read must also release the end-report guard.
+            pending.complete(999);
+          } else {
+            pending.completeError(
+              failure == 'platform'
+                  ? PlatformException(code: 'player_unavailable')
+                  : TimeoutException('player unavailable'),
+            );
+          }
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          expect(client.sent, isEmpty);
+
+          player.reading = null;
+          if (action == 'tick') {
+            player.position = 7;
+            await tester.pump(const Duration(seconds: 1));
+            expect(client.sent.single['op'], 'seek');
+            expect(client.sent.single['pos'], 7);
+          } else {
+            player.changes.add(player.value);
+            await tester.pump();
+            expect(
+              client.sent.single['op'],
+              action == 'play' ? 'play' : 'pause',
+            );
+            expect(client.sent.single['pos'], 0);
+          }
+        } finally {
+          sync.dispose();
+        }
+      });
+    }
   }
 
   test(
