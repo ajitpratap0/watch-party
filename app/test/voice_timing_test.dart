@@ -17,6 +17,7 @@ void main() {
   var peers = 0;
   Completer<void>? remoteDescription;
   Completer<void>? releaseTrackDisposal;
+  Completer<void>? releaseStreamDisposal;
   Completer<void>? localTrackResponse;
   Completer<void>? requestingLocalTracks;
   var tokenDelay = Duration.zero;
@@ -108,6 +109,7 @@ void main() {
     peers = 0;
     remoteDescription = null;
     releaseTrackDisposal = null;
+    releaseStreamDisposal = null;
     localTrackResponse = null;
     requestingLocalTracks = null;
     failIce = false;
@@ -151,6 +153,7 @@ void main() {
           }
           return null;
         case 'streamDispose':
+          await releaseStreamDisposal?.future;
           if (failStreamDisposal) {
             throw PlatformException(code: 'private_stream_error');
           }
@@ -771,9 +774,22 @@ void main() {
       final joining = voice.join();
       await requestingSession!.future;
       final leaving = voice.leave();
-      sessionResponse!.complete();
-      await joining;
-      await leaving;
+      try {
+        await pumpEventQueue();
+        expect(
+          nativeCalls.where((c) => c.method == 'trackDispose'),
+          hasLength(1),
+          reason: 'Cancelling must stop capture before the server replies',
+        );
+        expect(
+          nativeCalls.where((c) => c.method == 'streamDispose'),
+          hasLength(1),
+        );
+      } finally {
+        sessionResponse!.complete();
+        await joining;
+        await leaving;
+      }
       expect(requests, ['ice', 'publish']);
       expect(voice.status.value, VoiceStatus.off);
       expect(
@@ -786,6 +802,57 @@ void main() {
   );
 
   test(
+    'a quick rejoin waits for microphone release after cancellation',
+    () async {
+      supportsPublish = true;
+      final publishing = requestingSession = Completer<void>();
+      final response = sessionResponse = Completer<void>();
+      final disposal = releaseTrackDisposal = Completer<void>();
+      final streamDisposal = releaseStreamDisposal = Completer<void>();
+      final first = voice.join();
+      await publishing.future;
+      requestingSession = null;
+      final leaving = voice.leave();
+      final retry = voice.join();
+      try {
+        await pumpEventQueue();
+        expect(
+          nativeCalls.where((c) => c.method == 'trackDispose'),
+          hasLength(1),
+        );
+        response.complete();
+        await pumpEventQueue();
+        expect(peers, 1);
+        disposal.complete();
+        await pumpEventQueue();
+        expect(
+          nativeCalls.where((c) => c.method == 'streamDispose'),
+          hasLength(1),
+        );
+        expect(
+          nativeCalls.where((c) => c.method == 'getUserMedia'),
+          hasLength(1),
+        );
+        expect(peers, 1);
+        expect(requests, ['ice', 'publish']);
+        expect(announcements.where((m) => m.containsKey('sessionId')), isEmpty);
+      } finally {
+        if (!response.isCompleted) response.complete();
+        if (!disposal.isCompleted) disposal.complete();
+        streamDisposal.complete();
+        await Future.wait([first, leaving, retry]);
+      }
+      expect(voice.status.value, VoiceStatus.live);
+      expect(peers, 2);
+      expect(announcements.last, containsPair('sessionId', 'session-2'));
+      expect(
+        nativeCalls.where((c) => c.method == 'streamDispose'),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
     'cancelled legacy track publish discards its remote description',
     () async {
       localTrackResponse = Completer<void>();
@@ -793,9 +860,17 @@ void main() {
       final joining = voice.join();
       await requestingLocalTracks!.future;
       final leaving = voice.leave();
-      localTrackResponse!.complete();
-      await joining;
-      await leaving;
+      try {
+        await pumpEventQueue();
+        expect(
+          nativeCalls.where((c) => c.method == 'trackDispose'),
+          hasLength(1),
+        );
+      } finally {
+        localTrackResponse!.complete();
+        await joining;
+        await leaving;
+      }
       expect(requests, ['ice', 'session', 'tracks']);
       expect(voice.status.value, VoiceStatus.off);
       expect(
@@ -1063,9 +1138,18 @@ void main() {
       final leaving = voice.leave();
       voice.updatePeers(const []);
       final rejoining = voice.join();
-      pullResponse!.complete();
-      await leaving;
-      await rejoining;
+      try {
+        await pumpEventQueue();
+        expect(
+          nativeCalls.where((c) => c.method == 'trackDispose'),
+          hasLength(1),
+          reason: 'Leaving must release the mic during a pending pull',
+        );
+      } finally {
+        pullResponse!.complete();
+        await leaving;
+        await rejoining;
+      }
       expect(voice.status.value, VoiceStatus.live);
       expect(peers, 2);
       expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);

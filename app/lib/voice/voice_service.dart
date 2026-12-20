@@ -216,6 +216,7 @@ class CloudflareVoice implements VoiceService {
 
   RTCPeerConnection? _pc;
   MediaStream? _mic;
+  Future<void>? _micRelease;
   String? _sessionId;
   List<VoicePeer> _peers = const [];
   bool _wantsVoice = false;
@@ -559,7 +560,9 @@ class CloudflareVoice implements VoiceService {
     _hourlyRetryAt = null;
     _recovery = null;
     _intent++;
-    _mic?.getAudioTracks().forEach((t) => t.enabled = false);
+    // A pending publish or pull can hold the signalling queue for seconds.
+    // Start stopping capture now. Teardown waits for this same release.
+    _stopCapture();
     return _serial(() async {
       if (status.value == VoiceStatus.off) return;
       announce(Outgoing.voiceLeave());
@@ -751,36 +754,45 @@ class CloudflareVoice implements VoiceService {
     }
   }
 
+  void _stopCapture() {
+    final mic = _mic;
+    if (mic == null) return;
+    _mic = null;
+    _micRelease = _releaseCapture(mic);
+  }
+
+  Future<void> _releaseCapture(MediaStream mic) async {
+    // Silence capture before awaiting native release, including join failures.
+    for (final t in mic.getTracks()) {
+      try {
+        if (t.enabled) t.enabled = false;
+      } catch (e) {
+        debugPrint('voice: track disable failed (${e.runtimeType})');
+      }
+    }
+    for (final t in mic.getTracks()) {
+      try {
+        await t.stop();
+      } catch (e) {
+        // One native failure must not prevent releasing the other tracks.
+        debugPrint('voice: track cleanup failed (${e.runtimeType})');
+      }
+    }
+    try {
+      await mic.dispose();
+    } catch (e) {
+      debugPrint('voice: stream cleanup failed (${e.runtimeType})');
+    }
+  }
+
   Future<void> _teardown() async {
     final pc = _pc;
     _pc = null;
     _pulling.clear();
     _sessionId = null;
-    final mic = _mic;
-    _mic = null;
-    if (mic != null) {
-      // Silence capture before awaiting native release, including join failures.
-      for (final t in mic.getTracks()) {
-        try {
-          if (t.enabled) t.enabled = false;
-        } catch (e) {
-          debugPrint('voice: track disable failed (${e.runtimeType})');
-        }
-      }
-      for (final t in mic.getTracks()) {
-        try {
-          await t.stop();
-        } catch (e) {
-          // One native failure must not prevent releasing the other tracks.
-          debugPrint('voice: track cleanup failed (${e.runtimeType})');
-        }
-      }
-      try {
-        await mic.dispose();
-      } catch (e) {
-        debugPrint('voice: stream cleanup failed (${e.runtimeType})');
-      }
-    }
+    _stopCapture();
+    await _micRelease;
+    _micRelease = null;
     try {
       await pc?.close();
     } catch (e) {
