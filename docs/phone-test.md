@@ -443,11 +443,36 @@ Android reported no active microphone after leaving voice. These tests
 measure connection setup. Two-way speech, echo, guest playback, network
 recovery and iPhone behavior still need separate checks.
 
+## Voice joins across the #81 rollout
+
+On 20 December 2026 (IST), one POCO on Android 13 hosted the same private
+room over Wi-Fi, with YouTube paused. The [#76 debug APK](https://github.com/ajitpratap0/watch-party/actions/runs/50525333832)
+stayed installed for three consecutive joins on each side of the
+[#81 Worker rollout](https://github.com/ajitpratap0/watch-party/commit/57f48ccfb04614eb8199ce16424a49c01e97673d).
+The installed digest matched the previous test build. The host left
+voice after each attempt and Android reported that capture had stopped.
+
+| Worker / APK | Joins (ms) | Median (ms) | Setup | Mic | Offer | Publish | Transport |
+|---|---|---:|---:|---:|---:|---:|---:|
+| #76 / #76 | 3697, 3415, 3405 | 3415 | 807 | 68 | 649 | 1217 | 674 |
+| #81 / #76 | 3219, 3328, 3036 | 3219 | 832 | 53 | 632 | 1192 | 627 |
+
+All six attempts connected. The median fell by 196 ms on the unchanged
+app, but three attempts per group cannot isolate a deployment effect.
+Stage columns are independent medians in milliseconds. Only the five
+stages within an individual sample add up to its total. All six offers
+reached the 500 ms ICE gathering limit.
+
+These timings end when signalling and the WebRTC connection are ready.
+They cannot establish speech delay, intelligibility, echo, guest playback
+or recovery after a network change.
+
 ## Repeat the voice test with detailed timings
 
-Use the [#76 Android build](https://github.com/ajitpratap0/watch-party/actions/runs/50525333832)
-or a later build to measure both token lookups alongside ICE gathering
-and answer application. Keep nested timings inside their parent stages.
+Use the [#81 Android build](https://github.com/ajitpratap0/watch-party/actions/runs/50586940067)
+or a later build with the matching Worker to measure the publication
+route. The room call includes quota, session setup, ownership and tracks.
+Avoid counting those phases again when adding up the request.
 The [#58 results](#voice-setup-and-publication) used an older APK. Its
 publication remainder still includes answer application.
 
@@ -460,9 +485,10 @@ publication remainder still includes answer application.
 3. Check that the five stages add up to each reported connection time.
    Record how many joins beat two seconds and how many reached the ICE
    gathering timeout. Calculate the median from connected attempts.
-4. If publication still dominates after subtracting the Worker timings
-   and answer application, measure request handling and transit separately
-   before changing candidate gathering or the voice provider.
+4. For each combined publication, subtract the publish token lookup,
+   Worker authentication, party lookup, room call and answer application
+   from publication time. The remainder includes network transit, app work
+   and unmeasured server work. Leave missing measurements blank.
 
 ## Report back
 
