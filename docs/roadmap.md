@@ -3,17 +3,18 @@
 [Project overview](../README.md) · [Phone checklist](phone-test.md) · [Device results](device-results.md)
 
 **Can friends on different networks finish a watch party without losing
-the scene or the conversation?** Phase 0 answers that question. So far,
-the POCO can resume playback and release its microphone, but voice still
-takes more than two seconds to connect. The next run needs a guest phone
-on a second network.
+the scene or the conversation?** The next run needs a guest phone on a
+second network. Check playback, handover and reconnects from both sides.
+
+Voice join latency is **paused**. [PR #111](https://github.com/ajitpratap0/watch-party/pull/111)
+records the last measurements. The two-second release target remains open.
 
 ## Next work in priority order
 
 | Priority | Work | Next concrete action | Completion evidence |
 |---|---|---|---|
 | 1 | Establish guest playback and audible voice | Use an Android phone and an iPhone, one in India and one abroad. Run the [playback, voice and echo checks](phone-test.md). | Per-phone reports, timed controls and recovery, plus listening observations for mute, speech delay and echo. |
-| 2 | Bring voice joins under two seconds | Compare first and repeat joins at similar room ping times. Break down **Setup** and **Publish** using the [timing guide](phone-test.md#locate-a-slow-join). | A reproducible slow stage, a focused change with tests and matched device results meeting the target. |
+| 2 | Keep the guest in sync after a disconnect | While the guest is offline, switch titles and seek while paused. Reconnect the guest and press Play as host. | The new title, position and host match on both phones. Playback resumes from that position and missed chat stays out of the transcript. |
 | 3 | Verify recovery from a real player stall | Reproduce a startup stall with normal controls, then use **Retry player**. Separately repeat background return and process restart. | Native video resumes at the room position. In-room retry keeps the session and unsent input. A restart allows manual rejoin. Record crash evidence if it fails. |
 | 4 | Finish signed-device invite and account flows | Configure association and test signed Android and iOS builds, links, push, account switching and microphone permission recovery. | Intended room opens once in each app state. Notifications reach the correct account and permission recovery works. |
 | 5 | Exercise a full private beta room | Run eight-person voice, shared-account seating, host transfer and real chat delivery failures. | Listener hears each speaker once after reconnect, mute and leave remain reliable, and delivery observations match both phones. |
@@ -49,9 +50,9 @@ Repeat a missed target on the same devices before selecting the next code change
 | Journey | Verified locally | Still to verify or build |
 |---|---|---|
 | Create and return | Manual retries with the same account and settings recover the original room after a lost response, including after a preferences reload. Parallel retries consume one quota slot. Migration 0007 preserves existing rooms. | Switch networks during creation on a phone. Reopen the app within 15 minutes and verify the restored settings and original code. |
-| Invite and join | Invite routing tests cover repeated taps. Sign-out attempts to remove device registrations even when a response was lost. [The local Worker test](../app/integration_server_test/push_ownership_e2e_test.dart) confirms that late cleanup by the previous account preserves a reassigned device. | Verify links and push delivery on Android and iOS with the app open, backgrounded and closed. Check account switching on a device when registration finishes late or cleanup is offline. |
-| Fill a room | Eight clients joined. A ninth entered when a seat opened. Devices on the same account shared a seat and host role. | Verify voice recovery with eight people. |
-| Send chat during a disconnect | The server did not replay missed broadcasts. The host saw [one copy of an accepted message](https://github.com/ajitpratap0/watch-party/pull/66) after its echo was lost. When a [send failed before reaching the socket](https://github.com/ajitpratap0/watch-party/pull/70), both people saw one copy after a manual resend. | Cut the network before the server accepts a message. Check both phones after a manual resend. |
+| Invite and join | [Routing tests](../app/test/invite_routing_test.dart) cover repeated taps and late lookups after joining a different room. [Registration tests](../app/integration_server_test/push_ownership_e2e_test.dart) verify that late cleanup by the previous account preserves a reassigned device. | Verify links and push delivery on Android and iOS with the app open, backgrounded and closed. Check account switching when registration finishes late or cleanup is offline. |
+| Fill a room | [Ten clients shared eight seats](../app/integration_server_test/handover_e2e_test.dart). Handover changed control on both devices of each affected account. Leaving on one device preserved the other device's control. A [ninth account](../app/integration_server_test/membership_e2e_test.dart) joined when a seat opened. | Repeat handover and departure on physical devices. Verify voice recovery with eight people. |
+| Send chat during a disconnect | [Local socket tests](../app/integration_server_test/chat_reconnect_e2e_test.dart) cover a lost sender echo and messages lost before and after a socket write. When the Worker never received the message, an explicit resend produced one copy on each side. | Cut the network on a phone. Check both transcripts before deciding whether to resend. A missing echo alone does not establish that delivery failed. |
 | Watch in another app | The Flutter client and local Worker shared a countdown and guest position. A new episode clears old reports and offsets. Malformed Netflix and Prime Video links fall back to title search. | Open each service on both platforms, check title search and confirm that guests know when to press play. |
 
 ## Regression tests to repeat

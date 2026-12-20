@@ -131,11 +131,88 @@ class _DropChatSink implements WebSocketSink {
   Future<void> get done => inner.done;
 }
 
+/// Cut a loopback connection after the client writes a chat, before the
+/// Worker sees it. The client must discover the loss through its own socket.
+class _LoseChatRelay {
+  _LoseChatRelay(this.server, this.upstream, this.text) {
+    server.listen((request) async {
+      if (_accepted || !WebSocketTransformer.isUpgradeRequest(request)) {
+        request.response.statusCode = HttpStatus.badRequest;
+        await request.response.close();
+        return;
+      }
+      _accepted = true;
+      final socket = await WebSocketTransformer.upgrade(request);
+      downstream = socket;
+      upstream.listen(
+        (data) {
+          // A pong can already be queued when the test cuts both sockets.
+          if (_closing == null && socket.readyState == WebSocket.open) {
+            socket.add(data);
+          }
+        },
+        onDone: () => unawaited(socket.close()),
+        onError: (Object _) => unawaited(socket.close()),
+      );
+      socket.listen(
+        (data) {
+          if (dropped.isCompleted ||
+              _closing != null ||
+              upstream.readyState != WebSocket.open) {
+            return;
+          }
+          if (data is String) {
+            final message = jsonDecode(data) as Map<String, dynamic>;
+            if (message['t'] == 'chat' && message['text'] == text) {
+              dropped.complete();
+              return;
+            }
+          }
+          upstream.add(data);
+        },
+        onDone: () => unawaited(upstream.close()),
+        onError: (Object _) => unawaited(upstream.close()),
+      );
+    });
+  }
+
+  final HttpServer server;
+  final WebSocket upstream;
+  final String text;
+  bool _accepted = false;
+  WebSocket? downstream;
+  final dropped = Completer<void>();
+
+  static Future<_LoseChatRelay> start(Uri worker, String text) async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    try {
+      final upstream = await WebSocket.connect(worker.toString());
+      return _LoseChatRelay(server, upstream, text);
+    } catch (_) {
+      await server.close(force: true);
+      rethrow;
+    }
+  }
+
+  Uri get uri => Uri.parse('ws://127.0.0.1:${server.port}');
+
+  Future<void>? _closing;
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
+    await Future.wait([
+      if (downstream != null) downstream!.close(),
+      upstream.close(),
+      server.close(force: true),
+    ]);
+  }
+}
+
 void main() {
   final base = Platform.environment['WP_API'];
   final emulator = Platform.environment['WP_AUTH_EMULATOR'] ?? '127.0.0.1:9099';
   test(
-    'chat discards offline writes and missed broadcasts, then delivers once',
+    'a returning guest catches up on playback without replaying missed chat',
     () async {
       final owner = ApiClient(
         base: Uri.parse(base!),
@@ -179,6 +256,10 @@ void main() {
         what: 'guest welcomed',
       );
       final guestId = guest.me!.id;
+      host.load('aqz-KE-bpKQ');
+      await until(() => guest.state.mediaId == 'aqz-KE-bpKQ');
+      host.play(15);
+      await until(() => guest.state.playing && guest.clockReady);
       await _deliver(guest, host, 'before the drop');
 
       final disconnected = guest.client.status
@@ -188,8 +269,17 @@ void main() {
       await disconnected;
       await reconnectEntered.future.timeout(_deadline);
       expect(guest.ready, isFalse);
+      expect(guest.clockReady, isFalse);
       expect(guest.client.currentStatus, ConnectionStatus.reconnecting);
       expect(attempts, 2);
+
+      // The guest misses a title change and a seek. Reconnect must supply
+      // the latest paused position even though chat has no replay history.
+      host.load('dQw4w9WgXcQ');
+      await until(() => host.state.mediaId == 'dQw4w9WgXcQ');
+      host.seek(73);
+      await until(() => host.state.position == 73);
+      expect(guest.state.mediaId, 'aqz-KE-bpKQ');
 
       // Send attempts are separate from a screen's saved draft. Neither entry
       // point may queue a message or optimistically append it while offline.
@@ -212,11 +302,25 @@ void main() {
       expect(attempts, 2);
 
       releaseReconnect.complete();
-      await until(() => guest.ready, what: 'fresh guest welcome');
+      await until(
+        () => guest.ready && guest.clockReady,
+        what: 'fresh guest welcome and clock estimate',
+      );
       expect(guest.me!.id, guestId);
       // Pong orders these checks after the welcome snapshot and earlier writes.
       await _barrier(guest.client, 10000000000002);
       await _barrier(host.client, 10000000000003);
+      expect(guest.isHost, isFalse);
+      expect(guest.state.mediaId, 'dQw4w9WgXcQ');
+      expect(guest.state.playing, isFalse);
+      expect(guest.state.position, 73);
+      expect(guest.state.version, host.state.version);
+      host.play(73);
+      await until(
+        () => guest.state.playing && guest.state.version == host.state.version,
+        what: 'the reconnected guest followed the new title',
+      );
+      expect(guest.state.refTime, host.state.refTime);
       expect(guest.chat.map((m) => m.text), ['before the drop']);
       expect(host.chat.map((m) => m.text), [
         'before the drop',
@@ -332,9 +436,9 @@ void main() {
     },
     skip: base == null ? 'set WP_API to run against a server' : false,
   );
-  test(
-    'chat lost before acceptance requires an explicit resend after reconnect',
-    () async {
+  for (final afterSocketWrite in [false, true]) {
+    test('chat lost ${afterSocketWrite ? 'after' : 'before'} the socket write '
+        'requires an explicit resend after reconnect', () async {
       final owner = ApiClient(
         base: Uri.parse(base!),
         token: await emulatorGuest(emulator),
@@ -353,6 +457,7 @@ void main() {
 
       const text = 'send lost before acceptance';
       late _DropSend first;
+      _LoseChatRelay? relay;
       final reconnectEntered = Completer<void>();
       final releaseReconnect = Completer<void>();
       var attempts = 0;
@@ -365,11 +470,16 @@ void main() {
               if (!reconnectEntered.isCompleted) reconnectEntered.complete();
               await releaseReconnect.future;
             }
-            return viewer.partySocketUri(party.id);
+            final worker = await viewer.partySocketUri(party.id);
+            if (afterSocketWrite && attempts == 1) {
+              relay = await _LoseChatRelay.start(worker, text);
+              return relay!.uri;
+            }
+            return worker;
           },
           connect: (uri) {
             final channel = WebSocketChannel.connect(uri);
-            if (++connections == 1) {
+            if (++connections == 1 && !afterSocketWrite) {
               first = _DropSend(channel, text);
               return first;
             }
@@ -377,6 +487,9 @@ void main() {
           },
         ),
       );
+      addTearDown(() async {
+        await relay?.close();
+      });
       addTearDown(() {
         guest.dispose();
         if (!releaseReconnect.isCompleted) releaseReconnect.complete();
@@ -387,18 +500,35 @@ void main() {
       );
       final guestId = guest.me!.id;
       guest.sendChat(text);
-      await first.sink.dropped.future.timeout(_deadline);
-      await _barrier(guest.client, 10000000000201);
-      await _barrier(host.client, 10000000000202);
+      await (afterSocketWrite ? relay!.dropped : first.sink.dropped).future
+          .timeout(_deadline);
+      // A send returned normally and the transport still appears connected,
+      // even though the Worker has not received this chat.
+      expect(guest.ready, isTrue);
+      expect(guest.client.currentStatus, ConnectionStatus.connected);
+      if (!afterSocketWrite) {
+        await _barrier(guest.client, 10000000000201);
+        await _barrier(host.client, 10000000000202);
+      }
       expect(guest.chat, isEmpty);
       expect(host.chat, isEmpty);
 
       final disconnected = guest.client.status
           .firstWhere((s) => s == ConnectionStatus.reconnecting)
           .timeout(_deadline);
-      await guest.client.debugDropConnection();
+      if (afterSocketWrite) {
+        await relay!.close().timeout(_deadline);
+      } else {
+        await guest.client.debugDropConnection();
+      }
       await disconnected;
       await reconnectEntered.future.timeout(_deadline);
+      // All chat broadcasts from the old connection would precede its
+      // departure on the host socket. Keep the new connection gated.
+      await until(
+        () => host.members.length == 1,
+        what: 'the Worker removed the disconnected guest',
+      );
       expect(guest.ready, isFalse);
       expect(guest.chat, isEmpty);
       expect(host.chat, isEmpty);
@@ -423,7 +553,6 @@ void main() {
       expect(host.chat.single.from.id, guestId);
       expect(attempts, 2);
       expect(connections, 2);
-    },
-    skip: base == null ? 'set WP_API to run against a server' : false,
-  );
+    }, skip: base == null ? 'set WP_API to run against a server' : false);
+  }
 }

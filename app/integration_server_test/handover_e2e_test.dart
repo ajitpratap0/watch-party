@@ -15,7 +15,7 @@ void main() {
   final base = Platform.environment['WP_API'];
   final emulator = Platform.environment['WP_AUTH_EMULATOR'] ?? '127.0.0.1:9099';
 
-  test('eight viewers retain playback when the former host reconnects after handover', () async {
+  test('eight seats retain playback across shared-account handover and reconnect', () async {
     final users = await Future.wait(
       List.generate(
         8,
@@ -55,6 +55,19 @@ void main() {
     final memberIds = formerHost.members.map((m) => m.id).toSet();
     expect(memberIds.length, 8);
 
+    // Both accounts have two devices, but each still occupies just one seat.
+    // Joining at capacity must not prevent either device from following the
+    // account's role when the remote changes hands.
+    final formerHostOther = connect(users.first);
+    final nextHostOther = connect(users[1]);
+    await until(
+      () => sessions.every((s) => s.ready && s.members.length == 8),
+      what: 'both additional devices joined the existing seats at capacity',
+    );
+    expect(formerHostOther.me!.id, formerHost.me!.id);
+    expect(nextHostOther.me!.id, nextHost.me!.id);
+    expect(sessions.where((s) => s.isHost), [formerHost, formerHostOther]);
+
     // Compare the authoritative timeline at one common instant. This checks
     // protocol continuity, not rendered-player drift or phone network latency.
     final mediaId = 'aqz-KE-bpKQ';
@@ -82,9 +95,9 @@ void main() {
     formerHost.handOver(nextHost.me!.id);
     await until(
       () => sessions.every((s) => s.hostId == nextHost.me!.id),
-      what: 'all eight participants received the new host',
+      what: 'all devices received the new host',
     );
-    expect(sessions.where((s) => s.isHost), [nextHost]);
+    expect(sessions.where((s) => s.isHost), [nextHost, nextHostOther]);
     expectTimeline(timeline);
 
     // Reconnect the actual session so its cached role and timeline must be
@@ -101,6 +114,7 @@ void main() {
       what: 'former host rejoined the full room as a guest',
     );
     expect(formerHost.isHost, isFalse);
+    expect(formerHostOther.isHost, isFalse);
     expectTimeline(timeline);
     for (final session in sessions) {
       expect(session.members.map((m) => m.id).toSet(), memberIds);
@@ -123,6 +137,8 @@ void main() {
 
     await rejected(formerHost, Outgoing.pause(999));
     await rejected(formerHost, Outgoing.handOver(formerHost.me!.id));
+    await rejected(formerHostOther, Outgoing.seek(777));
+    await rejected(formerHostOther, Outgoing.handOver(formerHost.me!.id));
     await rejected(guest, Outgoing.seek(888));
     expectTimeline(timeline);
     expect(sessions.every((s) => s.hostId == nextHost.me!.id), isTrue);
@@ -135,19 +151,45 @@ void main() {
             s.state.position == 73 &&
             s.state.version > timeline.version,
       ),
-      what: 'new host paused all eight participants',
+      what: 'new host paused all devices',
     );
     expectTimeline(nextHost.state);
     expect(sessions.every((s) => s.lastChangeBy == nextHost.me!.id), isTrue);
     final pausedVersion = nextHost.state.version;
-    nextHost.play(73);
+
+    // A deliberate leave on one promoted device must not vacate its account's
+    // seat or give control away while the other device is still watching.
+    // Await the server's membership broadcast as the close-processing barrier.
+    final deviceLeft = sessions
+        .where((s) => s != nextHost)
+        .map(
+          (s) => s.client.messages
+              .firstWhere((m) => m is MembersUpdate)
+              .timeout(const Duration(seconds: 5)),
+        )
+        .toList();
+    sessions.remove(nextHost);
+    nextHost.dispose();
+    await Future.wait(deviceLeft);
+    expect(nextHostOther.isHost, isTrue);
+    expectTimeline(nextHostOther.state);
+    for (final session in sessions) {
+      expect(session.hostId, nextHostOther.me!.id);
+      expect(session.members.map((m) => m.id).toSet(), memberIds);
+    }
+
+    nextHostOther.play(73);
     await until(
       () => sessions.every(
         (s) => s.state.playing && s.state.version > pausedVersion,
       ),
-      what: 'new host resumed all eight participants',
+      what: 'remaining host device resumed all devices',
     );
-    expectTimeline(nextHost.state);
-    expect(sessions.where((s) => s.isHost), [nextHost]);
+    expectTimeline(nextHostOther.state);
+    expect(
+      sessions.every((s) => s.lastChangeBy == nextHostOther.me!.id),
+      isTrue,
+    );
+    expect(sessions.where((s) => s.isHost), [nextHostOther]);
   }, skip: base == null ? 'set WP_API to run against a server' : false);
 }
