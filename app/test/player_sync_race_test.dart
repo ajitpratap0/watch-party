@@ -596,6 +596,109 @@ void main() {
     }
   });
 
+  testWidgets(
+    'guest discards old title reads and follows the first play after reconnect',
+    (tester) async {
+      final oldTitleRead = Completer<double>();
+      final pausedRead = Completer<double>();
+      try {
+        sync.dispose();
+        sync = PlayerSync(session, player, now: tester.binding.clock.now);
+        update(state('dQw4w9WgXcQ', 1, playing: true));
+        await tester.runAsync(() => pumpEventQueue());
+        await tester.pump();
+        expect(player.calls, ['load:dQw4w9WgXcQ']);
+        player.value = YoutubePlayerValue(playerState: PlayerState.playing);
+        player.reading = oldTitleRead;
+        final before = player.reads;
+        await tester.pump(const Duration(seconds: 1));
+        expect(player.reads, before + 1);
+        player.calls.clear();
+        player.targets.clear();
+
+        client.connectAs(ConnectionStatus.reconnecting);
+        client.connectAs(ConnectionStatus.connected);
+        client.incoming.add(
+          const Welcome(
+            you: Member(id: 'guest', name: 'Guest'),
+            host: 'host',
+            state: PlaybackState(
+              mediaId: 'aqz-KE-bpKQ',
+              playing: false,
+              position: 87,
+              refTime: 0,
+              rate: 1,
+              version: 2,
+            ),
+            members: [],
+            serverNow: 0,
+          ),
+        );
+        await tester.runAsync(() => pumpEventQueue());
+        await tester.pump();
+        expect(session.clockReady, isFalse);
+        expect(player.calls, isEmpty);
+
+        // An old iframe event and read can arrive after the fresh welcome.
+        player.value = YoutubePlayerValue(playerState: PlayerState.ended);
+        player.changes.add(player.value);
+        player.reading = null;
+        oldTitleRead.complete(999);
+        await tester.pump();
+        expect(player.calls, isEmpty);
+        client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+        await tester.pump(const Duration(seconds: 1));
+        expect(player.calls, ['cue:aqz-KE-bpKQ']);
+        expect(player.targets, [('aqz-KE-bpKQ', 87.0)]);
+
+        player.value = YoutubePlayerValue(playerState: PlayerState.paused);
+        player.position = 87;
+        const sought = PlaybackState(
+          mediaId: 'aqz-KE-bpKQ',
+          playing: false,
+          position: 123,
+          refTime: 0,
+          rate: 1,
+          version: 3,
+        );
+        update(sought);
+        await tester.runAsync(() => pumpEventQueue());
+        await tester.pump();
+        expect(player.calls, ['cue:aqz-KE-bpKQ', 'seek']);
+        expect(player.targets.last, ('seek', 123.0));
+
+        // A paused guest correction must not swallow the host's first Play.
+        player.position = 123;
+        player.reading = pausedRead;
+        final beforePlay = player.reads;
+        await tester.pump(const Duration(seconds: 1));
+        expect(player.reads, beforePlay + 1);
+        update(
+          const PlaybackState(
+            mediaId: 'aqz-KE-bpKQ',
+            playing: true,
+            position: 123,
+            refTime: 0,
+            rate: 1,
+            version: 4,
+          ),
+        );
+        await tester.runAsync(() => pumpEventQueue());
+        player.reading = null;
+        pausedRead.complete(0);
+        await tester.pump();
+        expect(player.calls, ['cue:aqz-KE-bpKQ', 'seek', 'seek', 'play']);
+        expect(player.targets.last, ('seek', 123.0));
+        expect(client.sent, isEmpty);
+        expect(tester.takeException(), isNull);
+      } finally {
+        sync.dispose();
+        if (!oldTitleRead.isCompleted) oldTitleRead.complete(0);
+        if (!pausedRead.isCompleted) pausedRead.complete(0);
+      }
+    },
+  );
+
   for (final initial in [
     PlayerState.unknown,
     PlayerState.unStarted,

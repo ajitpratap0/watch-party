@@ -212,7 +212,7 @@ void main() {
   final base = Platform.environment['WP_API'];
   final emulator = Platform.environment['WP_AUTH_EMULATOR'] ?? '127.0.0.1:9099';
   test(
-    'a returning guest catches up on playback without replaying missed chat',
+    'a guest reconnects after a host change without replaying missed chat',
     () async {
       final owner = ApiClient(
         base: Uri.parse(base!),
@@ -229,6 +229,17 @@ void main() {
       );
       addTearDown(host.dispose);
       await until(() => host.ready && host.isHost, what: 'host welcomed');
+
+      final successor = ApiClient(
+        base: Uri.parse(base),
+        token: await emulatorGuest(emulator),
+      );
+      final nextHost = PartySession(
+        party.id,
+        PartyClient(uri: () => successor.partySocketUri(party.id)),
+      );
+      addTearDown(nextHost.dispose);
+      await until(() => nextHost.ready, what: 'successor joined');
 
       // Hold only the replacement connection before obtaining a fresh ticket.
       // The initial connection and all messages use real Worker WebSockets.
@@ -252,7 +263,7 @@ void main() {
         if (!releaseReconnect.isCompleted) releaseReconnect.complete();
       });
       await until(
-        () => guest.ready && host.members.length == 2,
+        () => guest.ready && host.members.length == 3,
         what: 'guest welcomed',
       );
       final guestId = guest.me!.id;
@@ -273,13 +284,26 @@ void main() {
       expect(guest.client.currentStatus, ConnectionStatus.reconnecting);
       expect(attempts, 2);
 
-      // The guest misses a title change and a seek. Reconnect must supply
-      // the latest paused position even though chat has no replay history.
-      host.load('dQw4w9WgXcQ');
-      await until(() => host.state.mediaId == 'dQw4w9WgXcQ');
-      host.seek(73);
-      await until(() => host.state.position == 73);
+      await until(
+        () => host.members.length == 2 && nextHost.members.length == 2,
+        what: 'Worker removed the offline guest',
+      );
+      // The guest misses the new authority as well as a title change and seek.
+      // Only a fresh welcome can replace its cached host and playback state.
+      host.handOver(nextHost.me!.id);
+      await until(
+        () => nextHost.isHost && host.hostId == nextHost.me!.id,
+        what: 'remote transferred while the guest was offline',
+      );
+      nextHost.load('dQw4w9WgXcQ', title: 'Replacement title');
+      await until(() => nextHost.state.mediaId == 'dQw4w9WgXcQ');
+      nextHost.seek(73);
+      await until(
+        () => host.state.position == 73 && nextHost.state.position == 73,
+      );
+      expect(nextHost.state.playing, isFalse);
       expect(guest.state.mediaId, 'aqz-KE-bpKQ');
+      expect(guest.hostId, host.me!.id);
 
       // Send attempts are separate from a screen's saved draft. Neither entry
       // point may queue a message or optimistically append it while offline.
@@ -311,16 +335,67 @@ void main() {
       await _barrier(guest.client, 10000000000002);
       await _barrier(host.client, 10000000000003);
       expect(guest.isHost, isFalse);
+      expect(guest.hostId, nextHost.me!.id);
+      expect(guest.members.map((m) => m.id).toSet(), {
+        host.me!.id,
+        nextHost.me!.id,
+        guestId,
+      });
       expect(guest.state.mediaId, 'dQw4w9WgXcQ');
+      expect(guest.state.mediaTitle, 'Replacement title');
       expect(guest.state.playing, isFalse);
       expect(guest.state.position, 73);
-      expect(guest.state.version, host.state.version);
-      host.play(73);
+      final paused = nextHost.state;
+      expect(guest.state.version, paused.version);
+      expect(guest.state.refTime, paused.refTime);
+
+      // Check that the Worker still rejects playback commands from both
+      // the former host and the returning guest.
+      for (final session in [host, guest]) {
+        final rejected = session.client.messages
+            .firstWhere((m) => m is ServerError)
+            .timeout(_deadline);
+        session.client.send(Outgoing.play(999));
+        expect(
+          await rejected,
+          isA<ServerError>().having((e) => e.code, 'code', ErrorCodes.notHost),
+        );
+      }
+      await _barrier(nextHost.client, 10000000000006);
+      await _barrier(guest.client, 10000000000007);
+      expect(nextHost.state.version, paused.version);
+      expect(guest.state.version, paused.version);
+      expect(guest.state.playing, isFalse);
+      expect(guest.state.position, 73);
+
+      nextHost.play(73);
       await until(
-        () => guest.state.playing && guest.state.version == host.state.version,
-        what: 'the reconnected guest followed the new title',
+        () =>
+            guest.state.playing &&
+            guest.state.version > paused.version &&
+            guest.state.version == nextHost.state.version &&
+            host.state.version == nextHost.state.version,
+        what: 'the reconnected guest followed the new host and title',
       );
-      expect(guest.state.refTime, host.state.refTime);
+      // The Worker can advance Play by up to five seconds of transport lag.
+      // Agreement alone would also pass if every client reset to zero.
+      expect(nextHost.state.version, paused.version + 1);
+      expect(nextHost.state.position, inInclusiveRange(73, 78));
+      final at = nextHost.state.refTime + 10000;
+      for (final session in [host, guest, nextHost]) {
+        expect(session.hostId, nextHost.me!.id);
+        expect(session.state.mediaId, 'dQw4w9WgXcQ');
+        expect(session.state.mediaTitle, 'Replacement title');
+        expect(session.state.playing, isTrue);
+        expect(session.state.position, nextHost.state.position);
+        expect(session.state.refTime, nextHost.state.refTime);
+        expect(session.state.rate, nextHost.state.rate);
+        expect(session.lastChangeBy, nextHost.me!.id);
+        expect(
+          session.state.expectedPosition(at),
+          nextHost.state.position + 10,
+        );
+      }
       expect(guest.chat.map((m) => m.text), ['before the drop']);
       expect(host.chat.map((m) => m.text), [
         'before the drop',

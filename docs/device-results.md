@@ -6,6 +6,27 @@ Completed device runs live here. The newest run appears first. Use the
 [phone checklist](phone-test.md) for repeatable steps and keep missing
 measurements open until a device supplies them.
 
+## POCO invite and account checks after #115
+
+On 23 December 2026 (UTC), Android verified the invite domain after the
+Worker deployment. We installed the [merged #115 APK](https://github.com/ajitpratap0/watch-party/actions/runs/51366594922)
+over the previous build. The installed APK matched the CI artifact. Its
+signing certificate matched the single Android association served by
+Worker `88524b36-6439-458e-8b13-b1a397a9420b`.
+
+| Check | Observed on the POCO |
+|---|---|
+| Open a fresh link | Android VIEW intents without an explicit app opened the right preview after a cold start, in the foreground and from the background. Reopening the same link needed only one Back press to return home. |
+| Enter the complete message | **Jump in** accepted the shared text. A link with one trailing slash opened the preview. Two trailing slashes opened no preview, and a subsequent valid link still worked. |
+| Restart after joining | The upgrade cleared the previous unowned history. A room joined on the new build survived a process restart and appeared on Home and Friends. |
+| Switch from Google to a guest | A link opened while signed out revealed no room details until guest sign-in. Backing out of the preview left both lists empty. Joining from a fresh link added the room to guest history. |
+| Return to Google | The original profile was restored. Neither Home nor Friends showed the guest’s room. The saved streaming app remained available. |
+
+The live web page returned 200 for both accepted URL forms and 404 for
+the double slash. The Android fallback with `?noapp=1` kept the code and
+omitted the app-launch intent. The Apple association list was empty.
+This run did not check iOS, push delivery or two-phone playback.
+
 ## Android invite verification before deploying #39
 
 On 23 December 2026 (UTC), the POCO reported `1024` for the invite domain.
@@ -18,9 +39,8 @@ We checked the CI archive digest and verified the APK signature. A local Worker
 on the merged code returned one Android association for that certificate and
 `app.watchparty.watch_party`.
 
-The live domain still needs verification after deployment. Tap a fresh invite
-with the app closed and again while it’s open. Check that each tap opens
-one preview for the intended room.
+The [post-deployment run](#poco-invite-and-account-checks-after-115)
+verified the live domain on the same phone.
 
 ## POCO retest after #110
 
