@@ -55,7 +55,14 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _rejoin(BuildContext context, RecentRoom r) async {
+  Future<void> _rejoin(
+    BuildContext context,
+    RecentRoom r,
+    int generation,
+  ) async {
+    if (!mounted || PrefsScope.of(context).accountGeneration != generation) {
+      return;
+    }
     final route = ModalRoute.of(context);
     if (!widget.active || route?.isCurrent == false || _rejoining == r.code) {
       return;
@@ -90,6 +97,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final s = theme.colorScheme;
     final linked = prefs.linkedApps;
     final rooms = prefs.recentRooms;
+    final generation = prefs.accountGeneration;
     final titles = <String>{};
     final duplicates = {
       for (final room in rooms)
@@ -131,7 +139,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ? '${index + 1} · ${r.title}'
                         : r.title,
                     roomCode: r.code,
-                    onTap: () => _rejoin(context, r),
+                    onTap: () => _rejoin(context, r, generation),
                   ),
               ],
             ),

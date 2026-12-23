@@ -38,6 +38,51 @@ ApiClient _api(Future<http.Response> Function(http.Request) respond) =>
     );
 
 void main() {
+  testWidgets('Home shows and rejoins only the current account history', (
+    tester,
+  ) async {
+    final prefs = await testRecentRooms({'ABCDEFGH': 'Account A room'});
+    final paths = <String>[];
+    final api = _api((request) async {
+      paths.add(request.url.path);
+      return _party('K7Q2MXAB');
+    });
+    await tester.pumpWidget(
+      app(
+        prefs,
+        Scaffold(
+          body: HomeScreen(
+            api: api,
+            userName: 'Tester',
+            isGuest: false,
+            onManageApps: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Account A room'), findsOneWidget);
+    await prefs.bindAccount('account-b');
+    // The old row is still painted until the next frame.
+    await tester.tap(find.text('Account A room'));
+    expect(paths, isEmpty);
+    await tester.pumpAndSettle();
+    expect(find.text('Account A room'), findsNothing);
+    expect(find.text('Recent rooms'), findsNothing);
+    expect(paths, isEmpty);
+
+    await prefs.rememberRoom('K7Q2MXAB', 'Account B room');
+    await tester.pumpAndSettle();
+    expect(find.text('Account A room'), findsNothing);
+    await tester.tap(find.text('Account B room'));
+    await tester.pumpAndSettle();
+    expect(paths, ['/api/parties/K7Q2MXAB']);
+    expect(
+      tester.widget<JoinPartyScreen>(find.byType(JoinPartyScreen)).party.id,
+      'K7Q2MXAB',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('leaving and returning to Home cancels its pending selection', (
     tester,
   ) async {
@@ -52,10 +97,7 @@ void main() {
     });
     await tester.pumpWidget(
       app(
-        await testPrefs({
-          'recent_room_codes': ['ABCDEFGH'],
-          'recent_room_titles': ['Recent A'],
-        }),
+        await testRecentRooms({'ABCDEFGH': 'Recent A'}),
         SignedInShell(
           userName: 'Tester',
           isGuest: false,
@@ -86,9 +128,9 @@ void main() {
 
   Future<_Observer> mount(WidgetTester tester, ApiClient api) async {
     final observer = _Observer();
-    final prefs = await testPrefs({
-      'recent_room_codes': ['ABCDEFGH', 'K7Q2MXAB'],
-      'recent_room_titles': ['Recent A', 'Recent B'],
+    final prefs = await testRecentRooms({
+      'ABCDEFGH': 'Recent A',
+      'K7Q2MXAB': 'Recent B',
     });
     await tester.pumpWidget(
       app(
@@ -217,10 +259,7 @@ void main() {
   ) async {
     final response = Completer<http.Response>();
     final api = _api((_) => response.future);
-    final prefs = await testPrefs({
-      'recent_room_codes': ['ABCDEFGH'],
-      'recent_room_titles': ['Recent A'],
-    });
+    final prefs = await testRecentRooms({'ABCDEFGH': 'Recent A'});
     Widget shell(String account) => app(
       prefs,
       Scaffold(
@@ -276,9 +315,9 @@ void main() {
     final response = Completer<http.Response>();
     final oldApi = _api((_) => response.future);
     final newApi = _api((_) async => _party('K7Q2MXAB'));
-    final prefs = await testPrefs({
-      'recent_room_codes': ['ABCDEFGH', 'K7Q2MXAB'],
-      'recent_room_titles': ['Recent A', 'Recent B'],
+    final prefs = await testRecentRooms({
+      'ABCDEFGH': 'Recent A',
+      'K7Q2MXAB': 'Recent B',
     });
     Widget shell(ApiClient api) => app(
       prefs,

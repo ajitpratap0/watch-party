@@ -113,7 +113,10 @@ class _FriendsScreenState extends State<FriendsScreen>
   void _toast(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
-  Future<void> _join(String code) async {
+  Future<void> _join(String code, int generation) async {
+    if (!mounted || PrefsScope.of(context).accountGeneration != generation) {
+      return;
+    }
     final route = ModalRoute.of(context);
     if (!widget.active || route?.isCurrent == false || _joining == code) {
       return;
@@ -172,6 +175,7 @@ class _FriendsScreenState extends State<FriendsScreen>
     final s = theme.colorScheme;
     final stacked = _stackActions(context);
     final rooms = prefs.recentRooms;
+    final generation = prefs.accountGeneration;
     final data = _repo.data;
     final watching = data?.watching ?? const <Friend>[];
     return ListView(
@@ -260,7 +264,7 @@ class _FriendsScreenState extends State<FriendsScreen>
           _FriendRow(
             friend: f,
             onJoin: switch (f.presence) {
-              Watching(:final partyId) => () => _join(partyId),
+              Watching(:final partyId) => () => _join(partyId, generation),
               Offline() => null,
             },
             onRemove: () => _confirmRemove(f),
@@ -306,7 +310,10 @@ class _FriendsScreenState extends State<FriendsScreen>
             mono: true,
             ring: s.secondary,
             actions: [
-              _SmallFilled(label: 'Join', onPressed: () => _join(r.code)),
+              _SmallFilled(
+                label: 'Join',
+                onPressed: () => _join(r.code, generation),
+              ),
             ],
           ),
         const SizedBox(height: SyncRoom.section),

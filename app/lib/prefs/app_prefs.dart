@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -21,12 +23,6 @@ class AppPrefs extends ChangeNotifier {
         .where((id) => StreamingApp.byId(id) != null)
         .toSet();
     _joinMuted = _store.getBool(_kJoinMuted) ?? false;
-    final codes = _store.getStringList(_kRecentCodes) ?? const [];
-    final titles = _store.getStringList(_kRecentTitles) ?? const [];
-    _recent = [
-      for (var i = 0; i < codes.length && i < titles.length; i++)
-        RecentRoom(code: codes[i], title: titles[i]),
-    ];
   }
 
   static Future<AppPrefs> load() async =>
@@ -36,13 +32,113 @@ class AppPrefs extends ChangeNotifier {
   static const _kJoinMuted = 'join_muted';
   static const _kRecentCodes = 'recent_room_codes';
   static const _kRecentTitles = 'recent_room_titles';
+  static const _kRecentHistory = 'recent_room_history';
   static const maxRecent = 8;
 
   final SharedPreferences _store;
   final PendingCreation pendingCreation;
   late Set<String> _linked;
   late bool _joinMuted;
-  late List<RecentRoom> _recent;
+  List<RecentRoom> _recent = [];
+  bool _accountBound = false;
+  String? _account;
+  Future<void> _historyWrites = Future.value();
+
+  /// Capture before async account work and compare before remembering a room.
+  int get accountGeneration => pendingCreation.generation;
+
+  /// Bind private history and pending creation before rendering or signing out.
+  Future<void> bindAccount(String? account) async {
+    final pending = pendingCreation.bindAccount(account);
+    if (_accountBound && _account == account) {
+      await Future.wait([pending, _waitForHistory()]);
+      return;
+    }
+    final restored = !_accountBound && account != null
+        ? _readHistory(account)
+        : null;
+    final needsCleanup =
+        (restored == null && _store.containsKey(_kRecentHistory)) ||
+        _store.containsKey(_kRecentCodes) ||
+        _store.containsKey(_kRecentTitles);
+    _recent = restored ?? [];
+    _accountBound = true;
+    _account = account;
+    notifyListeners();
+    await Future.wait([
+      pending,
+      if (needsCleanup) _persistHistory() else _waitForHistory(),
+    ]);
+  }
+
+  List<RecentRoom>? _readHistory(String account) {
+    try {
+      final raw = _store.getString(_kRecentHistory);
+      if (raw == null) return null;
+      final value = jsonDecode(raw);
+      if (value is! Map<String, dynamic> ||
+          value['version'] != 1 ||
+          value['account'] != account ||
+          value['rooms'] is! List) {
+        return null;
+      }
+      final rooms = <RecentRoom>[];
+      for (final room in value['rooms'] as List) {
+        if (room is! Map<String, dynamic> ||
+            room['code'] is! String ||
+            (room['code'] as String).isEmpty ||
+            room['title'] is! String) {
+          return null;
+        }
+        if (rooms.any((r) => r.code == room['code'])) return null;
+        rooms.add(RecentRoom(code: room['code'], title: room['title']));
+        if (rooms.length > maxRecent) return null;
+      }
+      return rooms;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _persistHistory() {
+    final account = _account;
+    final generation = accountGeneration;
+    // One owner-tagged record keeps codes and titles together. Serialize writes
+    // so an older remember cannot finish after account cleanup and restore it.
+    final record = account == null || _recent.isEmpty
+        ? null
+        : jsonEncode({
+            'version': 1,
+            'account': account,
+            'rooms': [
+              for (final room in _recent)
+                {'code': room.code, 'title': room.title},
+            ],
+          });
+    _historyWrites = _historyWrites.then((_) async {
+      if (generation != accountGeneration) return;
+      try {
+        if (record == null) {
+          await _store.remove(_kRecentHistory);
+        } else {
+          await _store.setString(_kRecentHistory, record);
+        }
+        // Unowned legacy history must never be inherited by a new account.
+        for (final key in [_kRecentCodes, _kRecentTitles]) {
+          if (_store.containsKey(key)) await _store.remove(key);
+        }
+      } catch (_) {
+        // Local history persistence is best effort; visible state is already
+        // cleared and future restoration still requires the matching owner.
+      }
+    });
+    return _waitForHistory();
+  }
+
+  // Keep the ordered cleanup queued even if the platform stalls. A local
+  // history write must not keep room creation or sign-out waiting forever.
+  Future<void> _waitForHistory() =>
+      _historyWrites.timeout(const Duration(seconds: 1), onTimeout: () {});
 
   /// Whether [app] appears in the saved list. YouTube is always included.
   bool isLinked(StreamingApp app) => app.playsInApp || _linked.contains(app.id);
@@ -69,17 +165,13 @@ class AppPrefs extends ChangeNotifier {
   List<RecentRoom> get recentRooms => List.unmodifiable(_recent);
 
   Future<void> rememberRoom(String code, String title) async {
+    if (_accountBound && _account == null) return;
     _recent = [
       RecentRoom(code: code, title: title),
       ..._recent.where((r) => r.code != code),
     ].take(maxRecent).toList();
     notifyListeners();
-    await _store.setStringList(_kRecentCodes, [
-      for (final r in _recent) r.code,
-    ]);
-    await _store.setStringList(_kRecentTitles, [
-      for (final r in _recent) r.title,
-    ]);
+    if (_accountBound) await _persistHistory();
   }
 }
 

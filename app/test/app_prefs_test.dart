@@ -20,6 +20,7 @@ void main() {
 
   test('recent rooms: newest first, no duplicates, capped', () async {
     final prefs = await testPrefs();
+    await prefs.bindAccount('alice');
     for (var i = 0; i < AppPrefs.maxRecent + 2; i++) {
       await prefs.rememberRoom('R$i', 'Room $i');
     }
@@ -31,6 +32,7 @@ void main() {
     expect(rooms.where((r) => r.code == 'R5').length, 1);
 
     final again = AppPrefs(await SharedPreferences.getInstance());
+    await again.bindAccount('alice');
     expect(again.recentRooms.map((r) => r.code), rooms.map((r) => r.code));
   });
 

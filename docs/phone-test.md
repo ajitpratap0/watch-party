@@ -195,6 +195,7 @@ a headphones recommendation or push-to-talk for speaker playback.
 | ☐ | Open links and notifications with the app open, backgrounded and closed | Each tap opens one preview for the intended room. Link sharing and code entry also work without push. |
 | ☐ | Copy the entire shared message into **Jump in**. Try the same link in a browser with one trailing slash. | The app previews the intended room and the web page shows the same code. Pasting two invites together opens neither room. |
 | ☐ | With the app closed, tap room A's notification then room B's link | Room B remains visible. After returning home, room A's invite still works. |
+| ☐ | Join a room, restart the app, then sign out and use another account on the same phone | The room survives the restart. After switching accounts, its title and code disappear from Home and Friends. A fresh invite opens normally. |
 | ☐ | Sign out and switch accounts while device registration is pending, offline and after reconnecting | New invites reach the intended account. Record previous-account delivery without saving device tokens. |
 | ☐ | Fill eight seats and join from a second device on one account | That account shares its seat. A ninth account sees the full-room message until a seat opens and it retries. |
 | ☐ | With eight people on voice, mute a listener and switch its network | Listener hears each of the other seven once, stays muted and can leave. Recheck after a speaker leaves and another reconnects. |

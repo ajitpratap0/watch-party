@@ -31,6 +31,16 @@ Future<AppPrefs> testPrefs([Map<String, Object> values = const {}]) async {
   return AppPrefs.load();
 }
 
+/// Recent rooms owned by a signed-in account, in the supplied display order.
+Future<AppPrefs> testRecentRooms(Map<String, String> rooms) async {
+  final prefs = await testPrefs();
+  await prefs.bindAccount('account-a');
+  for (final room in rooms.entries.toList().reversed) {
+    await prefs.rememberRoom(room.key, room.value);
+  }
+  return prefs;
+}
+
 /// Wraps [child] like the app does: SyncRoom dark theme and prefs.
 Widget app(AppPrefs prefs, Widget child) => PrefsScope(
   prefs: prefs,

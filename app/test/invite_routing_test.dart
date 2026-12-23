@@ -447,6 +447,7 @@ void main() {
     inviteMessage('K7Q2MXAB', title: 'Watch ABCDEFGH with us'),
     inviteMessage('K7Q2MXAB', title: 'Movie on SyncRoom: Friday'),
     inviteMessage('K7Q2MXAB', title: 'Watch “Night” on SyncRoom: Friday'),
+    inviteMessage('K7Q2MXAB', title: 'Movie” on SyncRoom: https://example.com'),
   ]) {
     testWidgets('manual entry resolves only the room code from $value', (
       tester,
@@ -488,6 +489,14 @@ void main() {
     'Unrelated text $inviteBase/j/ABCDEFGH',
     '${inviteMessage('ABCDEFGH')} ${inviteMessage('K7Q2MXAB')}',
     '${inviteMessage('ABCDEFGH', title: 'First')} ${inviteMessage('K7Q2MXAB', title: 'Second')}',
+    '${inviteMessage('ABCDEFGH', title: 'First')}${inviteMessage('K7Q2MXAB', title: 'Second')}',
+    'Join “First” on SyncRoom: https://example.com/j/ABCDEFGH ${inviteMessage('K7Q2MXAB', title: 'Second')}',
+    '${inviteMessage('ABCDEFGH', title: 'First')} extra text',
+    '$inviteBase/j/ABCDEFGH extra text',
+    inviteMessage(
+      'K7Q2MXAB',
+      title: 'Movie” on SyncRoom: $inviteBase/j/ABCDEFGH',
+    ),
   ]) {
     testWidgets('invalid manual entry stays local for $value', (tester) async {
       var requests = 0;
@@ -508,6 +517,74 @@ void main() {
       expect(find.byType(JoinPartyScreen), findsNothing);
       expect(tester.takeException(), isNull);
     });
+  }
+
+  testWidgets('a switch before the first preview frame hides the old room', (
+    tester,
+  ) async {
+    final (links, observer) = await mount(
+      tester,
+      (_) async => party('ABCDEFGH'),
+    );
+    final prefs = PrefsScope.of(tester.element(find.text('Enter code')));
+    await prefs.bindAccount('alice');
+    links.open('ABCDEFGH');
+    await tester.idle();
+    expect(observer.previews, 1);
+    await prefs.bindAccount('bob');
+    await tester.pumpAndSettle();
+    expect(find.text('Join watch room'), findsNothing);
+    expect(find.textContaining('ABCDEFGH'), findsNothing);
+    expect(
+      find.text('Your account changed. Reopen the invite to join.'),
+      findsOneWidget,
+    );
+  });
+
+  for (final manual in [false, true]) {
+    testWidgets(
+      'account change cancels a pending ${manual ? 'manual' : 'link'} invite',
+      (tester) async {
+        final response = Completer<http.Response>();
+        var requests = 0;
+        final (links, observer) = await mount(tester, (_) {
+          requests++;
+          return requests == 1
+              ? response.future
+              : Future.value(party('K7Q2MXAB'));
+        });
+        final prefs = PrefsScope.of(tester.element(find.text('Enter code')));
+        await prefs.bindAccount('alice');
+        if (manual) {
+          await tester.tap(find.text('Enter code'));
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(TextField), 'ABCDEFGH');
+          await tester.testTextInput.receiveAction(TextInputAction.go);
+        } else {
+          links.open('ABCDEFGH');
+        }
+        await tester.pump();
+        expect(requests, 1);
+        await prefs.bindAccount('bob');
+        response.complete(party('ABCDEFGH'));
+        await tester.pumpAndSettle();
+        expect(observer.previews, 0);
+        expect(find.byType(JoinPartyScreen), findsNothing);
+        expect(find.text('ABCDEFGH'), findsNothing);
+        if (manual) {
+          await tester.tap(find.text('Close'));
+          await tester.pumpAndSettle();
+        }
+        links.open('K7Q2MXAB');
+        await tester.pumpAndSettle();
+        expect(requests, 2);
+        expect(
+          tester.widget<JoinPartyScreen>(find.byType(JoinPartyScreen)).party.id,
+          'K7Q2MXAB',
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets('a covered code sheet can be submitted after returning', (
