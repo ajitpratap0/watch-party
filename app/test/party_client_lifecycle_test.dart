@@ -142,6 +142,64 @@ void main() {
     },
   );
 
+  check('a failed reconnect cannot replay its buffered room data', (
+    tester,
+  ) async {
+    final failedHandshake = Completer<void>();
+    client = PartyClient(
+      uri: () async => Uri.parse('ws://test'),
+      connect: (_) {
+        final channel = _Channel(
+          handshake: channels.length == 1 ? failedHandshake : null,
+        );
+        channels.add(channel);
+        return channel;
+      },
+    );
+    final messages = <ServerMessage>[];
+    final sub = client.messages.listen(messages.add);
+    client.start();
+    await tester.pump();
+    channels.first.welcome();
+    await tester.pump();
+    expect(messages, hasLength(1));
+
+    unawaited(channels.first.incoming.close());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(channels, hasLength(2));
+    final failed = channels.last;
+    // These arrive while ready is pending and must not reach the room after
+    // this handshake times out, even if ready later completes successfully.
+    failed.welcome();
+    failed.send({'t': 'pong', 'c': 0, 's': 9000});
+    failed.send({'t': 'err', 'code': 'room_full', 'msg': 'Stale rejection'});
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(channels, hasLength(3));
+    channels.last.welcome();
+    await tester.pump();
+    expect(messages, hasLength(2));
+    failedHandshake.complete();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(messages.every((message) => message is Welcome), isTrue);
+    expect(messages, hasLength(2));
+    expect(client.clock.hasEstimate, isFalse);
+    expect(client.roomFull, isFalse);
+    expect(client.currentStatus, ConnectionStatus.connected);
+    expect(failed.sink.closes, 1);
+    client.send(Outgoing.chat('rejoined'));
+    expect(failed.sink.sent, isEmpty);
+    expect(
+      channels.last.sink.sent,
+      contains(jsonEncode(Outgoing.chat('rejoined'))),
+    );
+    unawaited(sub.cancel());
+    await tester.pump();
+  });
+
   check('a synchronous connection failure retries', (tester) async {
     var attempts = 0;
     client = PartyClient(
@@ -353,6 +411,42 @@ void main() {
     expect(channels, isEmpty);
     expect(client.currentStatus, ConnectionStatus.closed);
   });
+
+  check(
+    'a reconnect rejected by close code stops retrying and sending controls',
+    (tester) async {
+      client = PartyClient(
+        uri: () async => Uri.parse('ws://test'),
+        connect: open,
+      );
+      final messages = <ServerMessage>[];
+      final sub = client.messages.listen(messages.add);
+      client.start();
+      await tester.pump();
+      channels.first.welcome();
+      await tester.pump();
+      unawaited(channels.first.incoming.close());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(channels, hasLength(2));
+      channels.last.closeCode = roomFullCloseCode;
+      unawaited(channels.last.incoming.close());
+      await tester.pump();
+
+      expect(client.roomFull, isTrue);
+      expect(client.currentStatus, ConnectionStatus.closed);
+      client.send(Outgoing.play(90));
+      await tester.pump(const Duration(seconds: 40));
+      expect(channels, hasLength(2));
+      expect(messages, hasLength(1));
+      expect(
+        channels.last.sink.sent,
+        isNot(contains(jsonEncode(Outgoing.play(90)))),
+      );
+      unawaited(sub.cancel());
+      await tester.pump();
+    },
+  );
 
   check('a room-full response is terminal even without a socket close', (
     tester,
