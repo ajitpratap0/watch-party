@@ -49,6 +49,7 @@ class _Player implements YoutubePlayerController {
   double position = 0;
   Completer<void>? seeking;
   Completer<void>? loading;
+  Completer<void>? cueing;
   Completer<void>? playback;
   @override
   YoutubePlayerValue value = YoutubePlayerValue(
@@ -70,6 +71,7 @@ class _Player implements YoutubePlayerController {
   }) async {
     calls.add('cue:$videoId');
     targets.add((videoId, startSeconds));
+    await cueing?.future;
   }
 
   @override
@@ -183,6 +185,168 @@ void main() {
     );
     expect(player.reads, greaterThan(0));
     client.sent.clear();
+  }
+
+  for (final operation in [
+    'load',
+    'cue',
+    'seek',
+    'play',
+    'pause',
+    'companion',
+  ]) {
+    for (final failure in [false, true]) {
+      testWidgets(
+        'native $operation stays pending until ${failure ? 'failure' : 'completion'}',
+        (tester) async {
+          final command = Completer<void>();
+          try {
+            sync.dispose();
+            sync = PlayerSync(session, player, now: tester.binding.clock.now);
+            expect(sync.commandPending.value, isFalse);
+            if (operation != 'load' && operation != 'cue') {
+              update(state('dQw4w9WgXcQ', 1, playing: operation == 'pause'));
+              await tester.runAsync(() => pumpEventQueue());
+              await tester.pump();
+              player.calls.clear();
+            }
+            final notifications = <bool>[];
+            sync.commandPending.addListener(
+              () => notifications.add(sync.commandPending.value),
+            );
+            switch (operation) {
+              case 'load':
+                player.loading = command;
+              case 'cue':
+                player.cueing = command;
+              case 'seek':
+                player.seeking = command;
+                player.position = 10;
+              case 'play':
+              case 'pause':
+              case 'companion':
+                player.playback = command;
+            }
+            player.value = YoutubePlayerValue(
+              playerState: operation == 'pause'
+                  ? PlayerState.playing
+                  : PlayerState.paused,
+            );
+            update(
+              state(
+                operation == 'companion' ? 'nf:80100172' : 'dQw4w9WgXcQ',
+                2,
+                playing: operation == 'load' || operation == 'play',
+              ),
+            );
+            await tester.runAsync(() => pumpEventQueue());
+            await tester.pump();
+            expect(sync.commandPending.value, isTrue);
+            expect(notifications.last, isTrue);
+            final calls = List<String>.of(player.calls);
+            expect(calls, isNotEmpty);
+
+            // A stalled command keeps its place in the controller queue.
+            update(state('aqz-KE-bpKQ', 3));
+            await tester.pump(const Duration(seconds: 21));
+            expect(sync.commandPending.value, isTrue);
+            expect(player.calls, calls);
+            expect(client.sent, isEmpty);
+
+            player.loading = null;
+            player.cueing = null;
+            player.seeking = null;
+            player.playback = null;
+            player.position = 0;
+            player.value = YoutubePlayerValue(playerState: PlayerState.paused);
+            if (failure) {
+              command.completeError(PlatformException(code: 'unavailable'));
+            } else {
+              command.complete();
+            }
+            await tester.pump();
+            await tester.runAsync(() => pumpEventQueue());
+            await tester.pump();
+            expect(sync.commandPending.value, isFalse);
+            expect(notifications.last, isFalse);
+            expect(player.calls.last, 'cue:aqz-KE-bpKQ');
+            expect(client.sent, isEmpty);
+            expect(tester.takeException(), isNull);
+          } finally {
+            sync.dispose();
+            if (!command.isCompleted) command.complete();
+          }
+        },
+      );
+    }
+  }
+
+  testWidgets('a position read does not expose a pending native command', (
+    tester,
+  ) async {
+    final reading = Completer<double>();
+    try {
+      sync.dispose();
+      sync = PlayerSync(session, player, now: tester.binding.clock.now);
+      player.reading = reading;
+      update(state('dQw4w9WgXcQ', 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(sync.commandPending.value, isFalse);
+      expect(player.calls, isEmpty);
+      await tester.pump(const Duration(seconds: 6));
+      expect(sync.commandPending.value, isFalse);
+    } finally {
+      sync.dispose();
+      reading.complete(0);
+    }
+  });
+
+  for (final failure in [false, true]) {
+    testWidgets(
+      'disposed native command ${failure ? 'failure' : 'completion'} cannot affect a replacement sync',
+      (tester) async {
+        final command = Completer<void>();
+        final retired = player;
+        try {
+          sync.dispose();
+          sync = PlayerSync(session, player, now: tester.binding.clock.now);
+          player.seeking = command;
+          update(state('dQw4w9WgXcQ', 1));
+          await tester.runAsync(() => pumpEventQueue());
+          await tester.pump();
+          update(state('dQw4w9WgXcQ', 2, playing: true));
+          await tester.runAsync(() => pumpEventQueue());
+          await tester.pump();
+          expect(player.calls.last, 'seek');
+          final pending = sync.commandPending;
+          final notifications = <bool>[];
+          pending.addListener(() => notifications.add(pending.value));
+          expect(pending.value, isTrue);
+          sync.dispose();
+          expect(notifications, isEmpty);
+
+          player = _Player();
+          sync = PlayerSync(session, player, now: tester.binding.clock.now);
+          await tester.pump(const Duration(seconds: 1));
+          expect(player.calls, ['load:dQw4w9WgXcQ']);
+          if (failure) {
+            command.completeError(PlatformException(code: 'retired'));
+          } else {
+            command.complete();
+          }
+          await tester.pump();
+          expect(retired.calls, ['cue:dQw4w9WgXcQ', 'seek']);
+          expect(sync.commandPending.value, isFalse);
+          expect(notifications, isEmpty);
+          expect(client.sent, isEmpty);
+          expect(tester.takeException(), isNull);
+        } finally {
+          sync.dispose();
+          if (!command.isCompleted) command.complete();
+          await retired.changes.close();
+        }
+      },
+    );
   }
 
   testWidgets(

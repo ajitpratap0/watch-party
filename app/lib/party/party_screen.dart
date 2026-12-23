@@ -219,13 +219,15 @@ class _PartyScreenState extends State<PartyScreen> {
   }
 
   void _retryPlayer(YoutubePlayerController expected) {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (!mounted ||
+        (lifecycle != null && lifecycle != AppLifecycleState.resumed) ||
         ModalRoute.isCurrentOf(context) == false ||
         !identical(player, expected) ||
         !session.ready ||
         session.state.mediaId == null ||
         isCompanionId(session.state.mediaId) ||
-        !_youtubeInitializing(player)) {
+        (!_youtubeInitializing(player) && !sync.commandPending.value)) {
       return;
     }
     final replacement = _newPlayer();
@@ -303,14 +305,23 @@ class _PartyScreenState extends State<PartyScreen> {
   }
 
   /// "Resync now": jump straight to where the room is.
-  Future<void> _resync() async {
-    _tracker.reset();
-    final current = player;
-    await manualResyncPlayback(
-      session,
-      current,
-      isActive: () => mounted && identical(current, player),
-    );
+  Future<void> _resync(YoutubePlayerController current) async {
+    if (!mounted || !identical(current, player)) return;
+    final accepted = await sync.tryManualResync(() {
+      _tracker.reset();
+      return manualResyncPlayback(
+        session,
+        current,
+        isActive: () => mounted && identical(current, player),
+      );
+    });
+    if (!accepted && mounted && identical(current, player)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Already syncing. Try again in a moment.'),
+        ),
+      );
+    }
   }
 
   void _loadVideo() {
@@ -385,6 +396,7 @@ class _PartyScreenState extends State<PartyScreen> {
       playerRecovery: PlayerRecovery(
         session: session,
         player: current,
+        commandPending: sync.commandPending,
         typing: MediaQuery.viewInsetsOf(context).bottom > 0,
         onRetry: () => _retryPlayer(current),
       ),
@@ -395,7 +407,7 @@ class _PartyScreenState extends State<PartyScreen> {
       videoInput: _videoInput,
       onSend: _sendChat,
       onLoadVideo: _loadVideo,
-      onResync: _resync,
+      onResync: () => _resync(current),
       onStats: _showStats,
       onInvite: _showInvite,
       onPassRemote: _showRemote,
@@ -848,36 +860,49 @@ class PlayerRecovery extends StatefulWidget {
     required this.player,
     required this.typing,
     required this.onRetry,
+    this.commandPending,
   });
   final PartySession session;
   final YoutubePlayerController player;
   final bool typing;
   final VoidCallback onRetry;
 
+  /// Native work still awaiting completion; buffering by itself is not a fault.
+  final ValueListenable<bool>? commandPending;
+
   @override
   State<PlayerRecovery> createState() => _PlayerRecoveryState();
 }
 
-class _PlayerRecoveryState extends State<PlayerRecovery> {
+class _PlayerRecoveryState extends State<PlayerRecovery>
+    with WidgetsBindingObserver {
   Timer? _deadline;
   StreamSubscription<YoutubePlayerValue>? _values;
-  (String, String?)? _title;
+  (String, String?, bool)? _title;
+  bool _foreground = true;
   int _generation = 0;
   bool _timedOut = false;
   bool _routeCurrent = false;
 
   bool get _eligible =>
       !widget.typing &&
+      _foreground &&
       _routeCurrent &&
       widget.session.ready &&
       widget.session.state.mediaId != null &&
       !isCompanionId(widget.session.state.mediaId) &&
-      _youtubeInitializing(widget.player);
+      (_youtubeInitializing(widget.player) ||
+          (widget.commandPending?.value ?? false));
 
   @override
   void initState() {
     super.initState();
+    _foreground =
+        WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
     widget.session.addListener(_watch);
+    widget.commandPending?.addListener(_watch);
     _listen();
   }
 
@@ -885,6 +910,14 @@ class _PlayerRecoveryState extends State<PlayerRecovery> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _routeCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    _watch();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = state == AppLifecycleState.resumed;
+    if (foreground == _foreground) return;
+    _foreground = foreground;
     _watch();
   }
 
@@ -904,8 +937,16 @@ class _PlayerRecoveryState extends State<PlayerRecovery> {
 
   void _watch() {
     final state = widget.session.state;
-    final title = _eligible ? (state.mediaId!, state.mediaTitle) : null;
+    // Initialization owns its deadline even while short commands come and go.
+    final title = _eligible
+        ? (
+            state.mediaId!,
+            state.mediaTitle,
+            _youtubeInitializing(widget.player),
+          )
+        : null;
     if (title == _title) return;
+    final wasTimedOut = _timedOut;
     _reset();
     _title = title;
     if (title != null) {
@@ -915,7 +956,7 @@ class _PlayerRecoveryState extends State<PlayerRecovery> {
         setState(() => _timedOut = true);
       });
     }
-    setState(() {});
+    if (wasTimedOut) setState(() {});
   }
 
   @override
@@ -924,6 +965,11 @@ class _PlayerRecoveryState extends State<PlayerRecovery> {
     if (oldWidget.session != widget.session) {
       oldWidget.session.removeListener(_watch);
       widget.session.addListener(_watch);
+      _reset();
+    }
+    if (oldWidget.commandPending != widget.commandPending) {
+      oldWidget.commandPending?.removeListener(_watch);
+      widget.commandPending?.addListener(_watch);
       _reset();
     }
     if (oldWidget.player != widget.player) {
@@ -937,6 +983,8 @@ class _PlayerRecoveryState extends State<PlayerRecovery> {
   @override
   void dispose() {
     _reset();
+    WidgetsBinding.instance.removeObserver(this);
+    widget.commandPending?.removeListener(_watch);
     widget.session.removeListener(_watch);
     unawaited(_values?.cancel());
     super.dispose();

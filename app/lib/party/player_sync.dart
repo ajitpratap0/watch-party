@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
@@ -35,6 +36,12 @@ class PlayerSync {
 
   /// How far this player has been from the room, for the drift test.
   final stats = DriftStats();
+  final _commandPending = ValueNotifier(false);
+
+  /// Whether a native playback command is still waiting for the renderer.
+  /// Commands remain serialized; the UI can offer a renderer retry if needed.
+  ValueListenable<bool> get commandPending => _commandPending;
+
   (String?, bool)? _run;
   // A role can pass away and back while a player read is pending. Keep
   // that invalidation separate from the drift run preserved on reconnect.
@@ -156,6 +163,31 @@ class PlayerSync {
       // Ignore late answers from an unavailable embedded player.
     }
     return null;
+  }
+
+  Future<void> _command(Future<void> Function() operation) async {
+    _commandPending.value = true;
+    try {
+      // Keep awaiting the original command. Starting a second one on this
+      // renderer could let a late load or seek override newer playback.
+      await operation();
+    } finally {
+      if (!_disposed) _commandPending.value = false;
+    }
+  }
+
+  /// Give a user-requested seek and its optional Play the same exclusive
+  /// access as an automatic correction. Never queue a tap for a later title.
+  Future<bool> tryManualResync(Future<void> Function() resync) async {
+    if (_disposed || _busy) return false;
+    final state = session.state;
+    _busy = true;
+    try {
+      await _command(resync);
+      return true;
+    } finally {
+      _finishCorrection(state);
+    }
   }
 
   /// Stop the room clock at the host's final frame. Treating this as a
@@ -325,7 +357,7 @@ class PlayerSync {
         // Switched from a YouTube video to a companion title: stop the video.
         if (_localMediaId != null) {
           _suppress();
-          await player.pauseVideo();
+          await _command(player.pauseVideo);
           _localMediaId = null;
         }
         return;
@@ -373,12 +405,17 @@ class PlayerSync {
           return;
         case LoadMedia(:final mediaId, :final position, :final playing):
           if (playing) {
-            await player.loadVideoById(
-              videoId: mediaId,
-              startSeconds: position,
+            await _command(
+              () => player.loadVideoById(
+                videoId: mediaId,
+                startSeconds: position,
+              ),
             );
           } else {
-            await player.cueVideoById(videoId: mediaId, startSeconds: position);
+            await _command(
+              () =>
+                  player.cueVideoById(videoId: mediaId, startSeconds: position),
+            );
           }
           // Give the iframe time to settle after the command completes.
           // A slow load must not consume the host input suppression window.
@@ -386,16 +423,20 @@ class PlayerSync {
           _localMediaId = mediaId;
         case SetPlaying(:final playing, :final position):
           if (position != null) {
-            await player.seekTo(seconds: position, allowSeekAhead: true);
+            await _command(
+              () => player.seekTo(seconds: position, allowSeekAhead: true),
+            );
           }
           if (!_current(s, epoch)) {
             _needsCorrect = true;
             return;
           }
-          playing ? await player.playVideo() : await player.pauseVideo();
+          await _command(playing ? player.playVideo : player.pauseVideo);
           _suppress();
         case SeekTo(:final position):
-          await player.seekTo(seconds: position, allowSeekAhead: true);
+          await _command(
+            () => player.seekTo(seconds: position, allowSeekAhead: true),
+          );
           _suppress();
       }
     } on PlatformException {
@@ -405,11 +446,16 @@ class PlayerSync {
     } on TimeoutException {
       _needsCorrect = true;
     } finally {
-      _busy = false;
-      if (!_disposed && (_pendingCorrect || !identical(s, session.state))) {
-        _pendingCorrect = false;
-        unawaited(_correct());
-      }
+      _finishCorrection(s);
+    }
+  }
+
+  void _finishCorrection(PlaybackState previous) {
+    _busy = false;
+    if (!_disposed &&
+        (_pendingCorrect || !identical(previous, session.state))) {
+      _pendingCorrect = false;
+      unawaited(_correct());
     }
   }
 
@@ -434,7 +480,9 @@ class PlayerSync {
   }
 
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
+    _commandPending.dispose();
     _tick.cancel();
     session.removeListener(_trackRun);
     for (final s in _subs) {

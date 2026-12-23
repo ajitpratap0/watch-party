@@ -62,6 +62,7 @@ Without the API override, a local build tries the Android emulator host at
 | ☐ | Background, return, then stop and manually rejoin | Native video plays and pauses at the restored room position |
 | ☐ | Rejoin as host several minutes into a paused video. Join and leave voice, then tap the native Play button once. | The room holds its position before the tap. Video advances from that position without jumping to the start or pausing again. |
 | ☐ | If a real startup stall occurs, use **Retry player** | Renderer reloads, playback recovers and room, chat draft and voice state survive |
+| ☐ | If a seek or **Resync now** gets stuck, close the keyboard and keep the room visible | After 20 seconds, **Retry player** is available. Backgrounding the app restarts the wait on return. Check the picture and both clocks after retrying. |
 
 Keep the stall-recovery item open if the player loads normally. A room clock
 or accessibility label alone cannot prove that a blank native player loaded.

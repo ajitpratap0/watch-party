@@ -54,6 +54,10 @@ class _Player implements YoutubePlayerController {
   int closes = 0;
   double position = 0;
   Future<double>? pendingRead;
+  Future<void>? pendingCue;
+  Future<void>? pendingSeek;
+  int plays = 0;
+  int pauses = 0;
   int failedReads = 0;
   int reads = 0;
 
@@ -79,7 +83,13 @@ class _Player implements YoutubePlayerController {
     double? endSeconds,
   }) async {
     targets.add(('cue', videoId, startSeconds));
+    await pendingCue;
     position = startSeconds ?? 0;
+  }
+
+  void emit(PlayerState state) {
+    value = YoutubePlayerValue(playerState: state);
+    changes.add(value);
   }
 
   @override
@@ -98,13 +108,19 @@ class _Player implements YoutubePlayerController {
     bool allowSeekAhead = false,
   }) async {
     seeks.add(seconds);
+    await pendingSeek;
     position = seconds;
   }
 
   @override
-  Future<void> playVideo() async {}
+  Future<void> playVideo() async {
+    plays++;
+  }
+
   @override
-  Future<void> pauseVideo() async {}
+  Future<void> pauseVideo() async {
+    pauses++;
+  }
 
   @override
   Future<void> close() {
@@ -221,6 +237,204 @@ class _RoomHarness {
 }
 
 void main() {
+  testWidgets(
+    'a stalled manual resync can be retried without overlapping seeks',
+    (tester) async {
+      final first = _Player();
+      final replacement = _Player();
+      final room = _RoomHarness([first, replacement]);
+      await room.mount(tester);
+      first.emit(PlayerState.paused);
+      final pending = Completer<void>();
+      addTearDown(() {
+        if (!pending.isCompleted) pending.complete();
+      });
+      first.pendingSeek = pending.future;
+      final original = tester.widget<RoomView>(find.byType(RoomView));
+      original.chatInput.text = 'Still drafting';
+      original.onResync();
+      await tester.pump();
+      expect(first.seeks, [245.0]);
+      final retry = await room.offer(tester);
+      original.onResync();
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.text('Already syncing. Try again in a moment.'),
+        findsOneWidget,
+      );
+      expect(first.seeks, [245.0]);
+      retry();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(replacement.targets.single, ('cue', 'aqz-KE-bpKQ', 245.0));
+      original.onResync();
+      pending.complete();
+      await tester.pump();
+      expect(replacement.seeks, isEmpty);
+      expect(first.closes, 1);
+      expect(room.created, 2);
+      final current = tester.widget<RoomView>(find.byType(RoomView));
+      expect(current.session, same(original.session));
+      expect(current.chatInput.text, 'Still drafting');
+      expect(room.client.sent, isEmpty);
+      await room.dispose(tester);
+    },
+  );
+
+  testWidgets('after a manual seek fails the latest room update still runs', (
+    tester,
+  ) async {
+    final player = _Player();
+    final room = _RoomHarness([player]);
+    await room.mount(tester);
+    player.emit(PlayerState.paused);
+    final pending = Completer<void>();
+    addTearDown(() {
+      if (!pending.isCompleted) pending.complete();
+    });
+    player.pendingSeek = pending.future;
+    final screen = tester.widget<RoomView>(find.byType(RoomView));
+    screen.onResync();
+    await tester.pump();
+    expect(player.seeks, [245.0]);
+    room.welcome(media: 'dQw4w9WgXcQ', version: 2);
+    await tester.pump();
+    expect(player.targets, hasLength(1));
+    pending.completeError(PlatformException(code: 'unavailable'));
+    await tester.pump();
+    expect(player.targets.last, ('cue', 'dQw4w9WgXcQ', 245.0));
+    await tester.pump(const Duration(seconds: 21));
+    expect(find.text('Retry player'), findsNothing);
+    expect(room.created, 1);
+    await room.dispose(tester);
+  });
+
+  for (final scenario in [
+    ('seek', PlayerState.paused),
+    ('cue', PlayerState.playing),
+    ('cue', PlayerState.buffering),
+  ]) {
+    testWidgets(
+      'manual recovery preserves the room when ${scenario.$1} stalls with native ${scenario.$2.name}',
+      (tester) async {
+        final retired = _Player();
+        final replacement = _Player();
+        final room = _RoomHarness([retired, replacement]);
+        final pending = Completer<void>();
+        addTearDown(() {
+          if (!pending.isCompleted) pending.complete();
+        });
+        await room.mount(tester);
+        final original = tester.widget<RoomView>(find.byType(RoomView));
+        final session = original.session;
+        original.chatInput.text = 'Keep my chat draft';
+        original.videoInput.text = 'Keep my video draft';
+        final renderer = tester.state<_RendererState>(find.byType(_Renderer));
+        retired.emit(scenario.$2);
+        final media = scenario.$1 == 'cue' ? 'dQw4w9WgXcQ' : 'aqz-KE-bpKQ';
+        if (scenario.$1 == 'cue') {
+          retired.pendingCue = pending.future;
+        } else {
+          retired.pendingSeek = pending.future;
+        }
+        final target = PlaybackState(
+          mediaId: media,
+          playing: false,
+          position: 321,
+          refTime: 0,
+          rate: 1,
+          version: 2,
+        );
+        room.client.incoming.add(StateUpdate(target, by: 'other'));
+        await tester.pump();
+        expect(retired.targets.length, scenario.$1 == 'cue' ? 2 : 1);
+        expect(retired.seeks, scenario.$1 == 'seek' ? [321.0] : isEmpty);
+        expect(find.text('Retry player'), findsNothing);
+        // A tap from the previous sync card cannot overtake a native command.
+        original.onResync();
+        await tester.pump(const Duration(seconds: 5));
+        expect(find.text('Retry player'), findsNothing);
+        await tester.pump(const Duration(seconds: 20));
+        final retry = find.widgetWithText(OutlinedButton, 'Retry player');
+        expect(retry, findsOneWidget);
+        // Waiting must never send a second command into the stuck controller.
+        expect(retired.targets.length, scenario.$1 == 'cue' ? 2 : 1);
+        expect(retired.seeks, scenario.$1 == 'seek' ? [321.0] : isEmpty);
+        final staleTap = tester.widget<OutlinedButton>(retry).onPressed!;
+        room.client.sent.clear();
+        await tester.tap(retry);
+        await tester.pump();
+        staleTap();
+        await tester.pump(const Duration(seconds: 1));
+        expect(room.created, 2);
+        expect(retired.closes, 1);
+        expect(renderer.disposed, isTrue);
+        expect(replacement.targets.single, ('cue', media, 321.0));
+        expect(replacement.seeks, isEmpty);
+        expect(find.text('Retry player'), findsNothing);
+        final recovered = tester.widget<RoomView>(find.byType(RoomView));
+        expect(recovered.session, same(session));
+        expect(recovered.session.state, same(target));
+        expect(recovered.chatInput.text, 'Keep my chat draft');
+        expect(recovered.videoInput.text, 'Keep my video draft');
+        expect(room.client.starts, 1);
+        expect(room.client.closes, 0);
+        expect(room.client.sent, isEmpty);
+
+        // Native completion after disposal cannot finish an old play/pause
+        // continuation or alter the recovered room and controller.
+        pending.complete();
+        retired.emit(PlayerState.playing);
+        staleTap();
+        await tester.pump();
+        expect(retired.plays, 0);
+        expect(retired.pauses, 0);
+        expect(retired.targets.length, scenario.$1 == 'cue' ? 2 : 1);
+        expect(retired.seeks, scenario.$1 == 'seek' ? [321.0] : isEmpty);
+        expect(retired.changes.hasListener, isFalse);
+        expect(replacement.targets, [('cue', media, 321.0)]);
+        expect(replacement.seeks, isEmpty);
+        expect(room.created, 2);
+        expect(session.state, same(target));
+        expect(room.client.sent, isEmpty);
+        await room.dispose(tester);
+      },
+    );
+  }
+
+  testWidgets('responsive seek and cue never offer manual recovery', (
+    tester,
+  ) async {
+    final player = _Player();
+    final room = _RoomHarness([player]);
+    await room.mount(tester);
+    player.emit(PlayerState.paused);
+    room.client.incoming.add(
+      StateUpdate(
+        PlaybackState(
+          mediaId: 'aqz-KE-bpKQ',
+          playing: false,
+          position: 321,
+          refTime: 0,
+          rate: 1,
+          version: 2,
+        ),
+        by: 'other',
+      ),
+    );
+    await tester.pump();
+    expect(player.seeks, [321.0]);
+    await tester.pump(const Duration(seconds: 25));
+    expect(find.text('Retry player'), findsNothing);
+    room.welcome(media: 'dQw4w9WgXcQ', version: 3);
+    await tester.pump();
+    expect(player.targets.last, ('cue', 'dQw4w9WgXcQ', 245.0));
+    await tester.pump(const Duration(seconds: 25));
+    expect(find.text('Retry player'), findsNothing);
+    expect(room.created, 1);
+    await room.dispose(tester);
+  });
   testWidgets(
     'failed replacement can retry again despite native close errors',
     (tester) async {

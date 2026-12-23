@@ -6,6 +6,22 @@ Completed device runs live here. The newest run appears first. Use the
 [phone checklist](phone-test.md) for repeatable steps and keep missing
 measurements open until a device supplies them.
 
+## POCO playback after #118
+
+On 23 December 2026 (UTC), a solo host played Big Buck Bunny on the
+[installed #115 build](https://github.com/ajitpratap0/watch-party/actions/runs/51366594922).
+[#118](https://github.com/ajitpratap0/watch-party/pull/118) changed tests
+and documentation only. Voice was off in this room.
+
+| Action | Native video and room clock |
+|---|---|
+| Background the app during playback and return | Both showed 00:32 paused. After Play, the picture moved and both paused at 00:47. |
+| Stop the app, reopen it and join from Recent rooms | The room held 00:47. One Play tap brought up that scene, the picture advanced and both clocks paused at 00:54. |
+
+The player loaded normally. This run establishes a baseline for the
+[recovery tests](../app/test/party_player_retry_test.dart). Recovery from
+a real stall still needs a phone run on the updated app.
+
 ## POCO invite and account checks after #115
 
 On 23 December 2026 (UTC), Android verified the invite domain after the
