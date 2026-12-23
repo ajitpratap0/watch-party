@@ -30,6 +30,7 @@ void main() {
   late FakeSession session;
   late _Player player;
   var retries = 0;
+  late ValueNotifier<bool> commandPending;
   const me = Member(id: 'me', name: 'Me');
   void show({
     String? media = 'aqz-KE-bpKQ',
@@ -59,6 +60,7 @@ void main() {
           body: PlayerRecovery(
             session: session,
             player: player,
+            commandPending: commandPending,
             typing: typing,
             onRetry: () => retries++,
           ),
@@ -71,9 +73,11 @@ void main() {
     session = FakeSession();
     player = _Player();
     retries = 0;
+    commandPending = ValueNotifier(false);
     show();
   });
   tearDown(() async {
+    commandPending.dispose();
     session.dispose();
     await player.changes.close();
   });
@@ -241,6 +245,207 @@ void main() {
     expect(find.text('Retry player'), findsNothing);
     await tester.pump(const Duration(seconds: 20));
     expect(find.text('Retry player'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('short commands do not restart sustained initialization', (
+    tester,
+  ) async {
+    await mount(tester);
+    for (var i = 0; i < 4; i++) {
+      commandPending.value = true;
+      await tester.pump(const Duration(seconds: 4));
+      commandPending.value = false;
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.text('Retry player'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('sustained pending command offers retry for a ready player', (
+    tester,
+  ) async {
+    player.emit(PlayerState.playing);
+    await mount(tester);
+    commandPending.value = true;
+    await tester.pump(const Duration(seconds: 19));
+    expect(find.text('Retry player'), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Retry player'), findsOneWidget);
+    await tester.tap(find.text('Retry player'));
+    await tester.pump();
+    expect(retries, 1);
+    expect(find.text('Retry player'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('pending command needs continuous foreground time', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    addTearDown(() {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+    player.emit(PlayerState.playing);
+    commandPending.value = true;
+    await mount(tester);
+    await tester.pump(const Duration(seconds: 19));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 40));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 19));
+    expect(find.text('Retry player'), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Retry player'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('new recovery reason starts a fresh deadline', (tester) async {
+    await mount(tester);
+    await tester.pump(const Duration(seconds: 19));
+    commandPending.value = true;
+    player.emit(PlayerState.playing);
+    await tester.pump(const Duration(seconds: 19));
+    expect(find.text('Retry player'), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Retry player'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('completed command rejects a queued retry and resets deadline', (
+    tester,
+  ) async {
+    player.emit(PlayerState.buffering);
+    await mount(tester);
+    commandPending.value = true;
+    await tester.pump(const Duration(seconds: 20));
+    final tap = tester
+        .widget<OutlinedButton>(find.byType(OutlinedButton))
+        .onPressed!;
+    commandPending.value = false;
+    commandPending.value = true;
+    tap();
+    await tester.pump();
+    expect(retries, 0);
+    expect(find.text('Retry player'), findsNothing);
+    await tester.pump(const Duration(seconds: 19));
+    expect(find.text('Retry player'), findsNothing);
+    commandPending.value = false;
+    await tester.pump(const Duration(seconds: 40));
+    expect(find.text('Retry player'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('replacing pending signal invalidates old commands and taps', (
+    tester,
+  ) async {
+    player.emit(PlayerState.playing);
+    await mount(tester);
+    commandPending.value = true;
+    await tester.pump(const Duration(seconds: 20));
+    final tap = tester
+        .widget<OutlinedButton>(find.byType(OutlinedButton))
+        .onPressed!;
+    final old = commandPending;
+    commandPending = ValueNotifier(true);
+    await mount(tester);
+    tap();
+    old.value = false;
+    await tester.pump();
+    expect(retries, 0);
+    expect(find.text('Retry player'), findsNothing);
+    await tester.pump(const Duration(seconds: 19));
+    expect(find.text('Retry player'), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Retry player'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    old.dispose();
+  });
+
+  for (final lifecycle in [
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+    AppLifecycleState.detached,
+  ]) {
+    testWidgets('$lifecycle interrupts the visible initialization deadline', (
+      tester,
+    ) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      addTearDown(() {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      });
+      await mount(tester);
+      await tester.pump(const Duration(seconds: 19));
+      tester.binding.handleAppLifecycleStateChanged(lifecycle);
+      await tester.pump(const Duration(seconds: 40));
+      expect(find.text('Retry player'), findsNothing);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(find.text('Retry player'), findsNothing);
+      await tester.pump(const Duration(seconds: 19));
+      expect(find.text('Retry player'), findsNothing);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Retry player'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('backgrounding invalidates a queued retry through resume', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    addTearDown(() {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+    await mount(tester);
+    await tester.pump(const Duration(seconds: 20));
+    final tap = tester
+        .widget<OutlinedButton>(find.byType(OutlinedButton))
+        .onPressed!;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tap();
+    expect(retries, 0);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    tap();
+    await tester.pump();
+    expect(retries, 0);
+    expect(find.text('Retry player'), findsNothing);
+    await tester.pump(const Duration(seconds: 20));
+    expect(find.text('Retry player'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('mounting in background waits for a full foreground deadline', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    addTearDown(() {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+    await mount(tester);
+    await tester.pump(const Duration(seconds: 40));
+    expect(find.text('Retry player'), findsNothing);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 19));
+    expect(find.text('Retry player'), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Retry player'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('ordinary buffering never offers initialization retry', (
+    tester,
+  ) async {
+    await mount(tester);
+    await tester.pump(const Duration(seconds: 19));
+    player.emit(PlayerState.buffering);
+    await tester.pump(const Duration(seconds: 40));
+    expect(find.text('Retry player'), findsNothing);
+    expect(retries, 0);
     await tester.pumpWidget(const SizedBox());
   });
 

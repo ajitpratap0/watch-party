@@ -106,7 +106,7 @@ your phone’s microphone indicator.
 | The preview shows the wrong service | Check the room name and ask what’s playing now. The host may have switched titles or services since sharing the link. |
 | The room is full | Wait for a seat. In a new companion room, the creator has a reserved seat until their first visit. |
 | The video loads but falls behind | Try **Resync now** when offered. This catches your player up to the room clock. |
-| YouTube stays on its loading screen | Exit fullscreen, close the keyboard and stay in the connected room. If initialization is still pending after 20 seconds, use **Retry player** to reload the player on your phone. |
+| YouTube won’t start or a playback command gets stuck | Exit fullscreen, close the keyboard and keep the connected room open. After 20 seconds of waiting for startup or a command to finish, **Retry player** lets you reload the video on this phone. Your room and drafts stay open. Ordinary buffering alone won’t show the button. |
 | The microphone won’t connect | Check device permission and whether the host enabled voice. If the hourly limit appears, wait for a slot. The service allows 30 session allocations per account across all rooms in a rolling hour. |
 | You hear your own voice | Try headphones on both phones and compare the result. Report which device and audio route produced the echo. |
 
