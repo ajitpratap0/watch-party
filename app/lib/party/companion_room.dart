@@ -148,11 +148,19 @@ class _CompanionPanelState extends State<CompanionPanel> {
 
   double _mine(double room) => (room + _delta) < 0 ? 0 : room + _delta;
 
-  void _report(double room) => session.reportPosition(_mine(room));
+  void _report(double room) {
+    if (session.ready) session.reportPosition(_mine(room));
+  }
+
+  void _pause(double room) {
+    if (session.ready && session.isHost) session.pause(room);
+  }
 
   void _countdown(double room) {
+    if (!session.ready || !session.isHost) return;
     session.countdown(_mine(room));
-    setState(() => _delta = 0);
+    // A write can fail synchronously or be lost before the server accepts it.
+    // Keep the adjustment until the authoritative playback update rebases it.
   }
 
   @override
@@ -228,19 +236,20 @@ class _CompanionPanelState extends State<CompanionPanel> {
                   ],
                 ),
               ),
-              GlassPillButton(
-                label: 'Open in ${app.name}',
-                icon: Icons.open_in_new,
-                dense: true,
-                onPressed: () => _open(app),
-              ),
             ],
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () => _open(app),
+              child: Text('Open in ${app.name}', textAlign: TextAlign.center),
+            ),
           ),
           const SizedBox(height: SyncRoom.gutterSm),
           Semantics(
             liveRegion: big != null,
-            child: SizedBox(
-              height: 64,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 64),
               child: Center(
                 child: big != null
                     ? Text(
@@ -275,7 +284,7 @@ class _CompanionPanelState extends State<CompanionPanel> {
           _Stepper(
             value: _mine(room),
             onStep: (d) => setState(() => _delta += d),
-            onSend: () => _report(room),
+            onSend: session.ready ? () => _report(room) : null,
           ),
           Padding(
             padding: const EdgeInsets.only(top: 4),
@@ -295,7 +304,9 @@ class _CompanionPanelState extends State<CompanionPanel> {
                   child: PrimaryPill(
                     label: 'Start 3-2-1 from ${formatClock(_mine(room))}',
                     icon: Icons.timer,
-                    onPressed: remaining > 0 ? null : () => _countdown(room),
+                    onPressed: !session.ready || remaining > 0
+                        ? null
+                        : () => _countdown(room),
                   ),
                 ),
                 if (state.playing && remaining == 0) ...[
@@ -303,7 +314,7 @@ class _CompanionPanelState extends State<CompanionPanel> {
                   GlassIconButton(
                     icon: Icons.pause,
                     tooltip: 'Pause room clock',
-                    onPressed: () => session.pause(room),
+                    onPressed: session.ready ? () => _pause(room) : null,
                   ),
                 ],
               ],
@@ -343,13 +354,13 @@ class _Stepper extends StatelessWidget {
   });
   final double value;
   final ValueChanged<int> onStep;
-  final VoidCallback onSend;
+  final VoidCallback? onSend;
 
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
-    Widget step(int d) => SizedBox(
-      width: 40,
+    Widget step(int d) => ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 40),
       child: TextButton(
         style: TextButton.styleFrom(
           padding: EdgeInsets.zero,
@@ -359,22 +370,27 @@ class _Stepper extends StatelessWidget {
         child: Text(d > 0 ? '+$d' : '−${-d}'),
       ),
     );
-    return Row(
+    return Column(
       children: [
-        step(-10),
-        step(-1),
-        Expanded(
-          child: Text(
-            formatClock(value),
-            key: const ValueKey('my-clock'),
-            textAlign: TextAlign.center,
-            style: SyncRoom.monoSmall(s.onSurface).copyWith(fontSize: 18),
-          ),
+        Text(
+          formatClock(value),
+          key: const ValueKey('my-clock'),
+          textAlign: TextAlign.center,
+          style: SyncRoom.monoSmall(s.onSurface).copyWith(fontSize: 18),
         ),
-        step(1),
-        step(10),
-        const SizedBox(width: 4),
-        GlassPillButton(label: 'I’m here', dense: true, onPressed: onSend),
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 4,
+          runSpacing: 4,
+          children: [
+            step(-10),
+            step(-1),
+            step(1),
+            step(10),
+            GlassPillButton(label: 'I’m here', dense: true, onPressed: onSend),
+          ],
+        ),
       ],
     );
   }

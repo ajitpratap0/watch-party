@@ -201,16 +201,23 @@ class ApiClient {
   }
 
   /// One voice signalling call, proxied by the party server to the SFU.
-  /// [op] is ice, session, tracks, renegotiate or close.
+  /// Optional timings belong to this request and contain elapsed ms only.
+  /// Response timing separates sending through headers from reading the body.
+  /// [op] is ice, session, publish, tracks, renegotiate or close.
   Future<Map<String, dynamic>> voice(
     String code,
     String op, [
     Map<String, Object?> body = const {},
+    void Function(int elapsedMs)? onTokenMeasured,
+    void Function(int headersMs, int bodyMs)? onResponseMeasured,
   ]) async {
     final res = await _send(
       'POST',
       '/api/parties/${code.toUpperCase()}/voice/$op',
       body,
+      const {},
+      onTokenMeasured,
+      onResponseMeasured,
     );
     if (res.statusCode >= 300) throw ApiException(res.statusCode, res.body);
     return jsonDecode(res.body) as Map<String, dynamic>;
@@ -236,15 +243,22 @@ class ApiClient {
     String path, [
     Map<String, Object?>? body,
     Map<String, String> headers = const {},
+    void Function(int elapsedMs)? onTokenMeasured,
+    void Function(int headersMs, int bodyMs)? onResponseMeasured,
   ]) async {
     final abort = Completer<void>();
     var expired = false;
 
     Future<http.Response> perform() async {
+      final tokenTimer = onTokenMeasured == null
+          ? null
+          : (Stopwatch()..start());
       final t = await token();
+      tokenTimer?.stop();
       // Future.timeout cannot cancel token lookup. Never let its late result
       // start a mutation after the caller has already received a timeout.
       if (expired) throw ApiTimeoutException();
+      if (tokenTimer != null) onTokenMeasured!(tokenTimer.elapsedMilliseconds);
       final req =
           http.AbortableRequest(
               method,
@@ -255,7 +269,22 @@ class ApiClient {
             ..headers.addAll(headers)
             ..headers.addAll({if (t != null) 'authorization': 'Bearer $t'});
       if (body != null) req.body = jsonEncode(body);
-      return http.Response.fromStream(await _http.send(req));
+      if (onResponseMeasured == null) {
+        return http.Response.fromStream(await _http.send(req));
+      }
+      final timer = Stopwatch()..start();
+      final streamed = await _http.send(req);
+      final headersElapsed = timer.elapsed;
+      final response = await http.Response.fromStream(streamed);
+      timer.stop();
+      // A transport may still finish after the deadline and abort trigger.
+      if (!expired) {
+        onResponseMeasured(
+          headersElapsed.inMilliseconds,
+          (timer.elapsed - headersElapsed).inMilliseconds,
+        );
+      }
+      return response;
     }
 
     return perform().timeout(

@@ -149,6 +149,7 @@ class PushService {
   String? _userId;
   bool _asked = false;
   bool _disposed = false;
+  bool _launchExpired = false;
   int _authGeneration = 0;
   int _tokenVersion = 0;
   final _registeredTokens = <String>{};
@@ -187,7 +188,9 @@ class PushService {
       );
     try {
       final initial = await messaging.initialMessage();
-      if (initial != null) _open(initial);
+      if (_disposed || _launchExpired) return;
+      final code = initial?.joinCode;
+      if (code != null) links.open(code, fromLaunch: true);
     } catch (e) {
       debugPrint('push: no initial message (${e.runtimeType})');
     }
@@ -202,6 +205,8 @@ class PushService {
   /// user and keeps it registered when FCM rotates it.
   Future<void> onAuthChanged(String? userId) async {
     if (_disposed || userId == _userId) return;
+    // First sign-in can complete a cold start. Leaving that account cannot.
+    if (_userId != null) _launchExpired = true;
     _userId = userId;
     _token = null;
     _tokenLookup = null;
@@ -266,6 +271,7 @@ class PushService {
   /// Removes this device from the signed-in account. Call before sign-out,
   /// while the ID token still works.
   Future<void> unregister() {
+    _launchExpired = true;
     final lookup = _userId == null || _registeredTokens.isNotEmpty
         ? null
         : (_tokenLookup ?? Future<String?>.sync(messaging.getToken));
@@ -365,6 +371,14 @@ class PushBanner extends StatefulWidget {
 
 class _PushBannerState extends State<PushBanner> {
   StreamSubscription<PushPayload>? _sub;
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _banner;
+  ScaffoldMessengerState? _bannerMessenger;
+  bool Function()? _bannerVisible;
+  PushPayload? _pending;
+  int _generation = 0;
+  int? _bannerGeneration;
+  bool _closing = false;
+  bool _active = true;
 
   @override
   void initState() {
@@ -375,6 +389,14 @@ class _PushBannerState extends State<PushBanner> {
   @override
   void didUpdateWidget(PushBanner old) {
     super.didUpdateWidget(old);
+    if (old.messages != widget.messages || old.links != widget.links) {
+      _generation++;
+      _pending = null;
+      final generation = _bannerGeneration;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (generation != null) _retireBanner(generation);
+      });
+    }
     if (old.messages != widget.messages) {
       _sub?.cancel();
       _sub = widget.messages.listen(_show);
@@ -382,34 +404,116 @@ class _PushBannerState extends State<PushBanner> {
   }
 
   @override
+  void deactivate() {
+    _active = false;
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _active = true;
+  }
+
+  @override
   void dispose() {
+    _generation++;
+    _pending = null;
     _sub?.cancel();
+    final generation = _bannerGeneration;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (generation != null) _retireBanner(generation);
+    });
     super.dispose();
   }
 
   void _show(PushPayload p) {
-    final code = p.joinCode;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    if (code == null || messenger == null) return;
+    if (p.joinCode == null || messenger == null) return;
+    _generation++;
+    _pending = p;
+    if (_banner != null) {
+      _retireBanner();
+      return;
+    }
+    _showPending(messenger);
+  }
+
+  void _retireBanner([int? generation]) {
+    if (generation != null && generation != _bannerGeneration) return;
+    // A queued invitation must never dismiss somebody else's snackbar.
+    if (_closing ||
+        _bannerMessenger?.mounted != true ||
+        _bannerVisible?.call() != true) {
+      return;
+    }
+    _closing = true;
+    _banner?.close();
+  }
+
+  void _showPending(ScaffoldMessengerState messenger) {
+    final p = _pending!;
+    _pending = null;
+    final generation = _generation;
+    _bannerGeneration = generation;
+    _bannerMessenger = messenger;
+    final code = p.joinCode!;
+    BuildContext? bannerContext;
+    _bannerVisible = () => bannerContext?.mounted == true;
     final text = [
       p.title,
       p.body,
     ].whereType<String>().where((s) => s.isNotEmpty).join('\n');
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            text.isEmpty ? 'You’re invited to a watch party' : text,
-          ),
-          duration: const Duration(seconds: 8),
-          behavior: SnackBarBehavior.floating,
-          action: SnackBarAction(
-            label: 'Join',
-            onPressed: () => widget.links.open(code),
-          ),
+    _banner = messenger.showSnackBar(
+      SnackBar(
+        content: Builder(
+          builder: (context) {
+            bannerContext = context;
+            // It may have waited behind an unrelated message while newer
+            // invitations arrived. Retire it only once it becomes visible.
+            if (!_active || !mounted || generation != _generation) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                _retireBanner(generation);
+              });
+              // Queued banners outlive their account's widget. Never render
+              // the previous account's invitation while retiring its entry.
+              return const SizedBox.shrink();
+            }
+            return Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    text.isEmpty ? 'You’re invited to a watch party' : text,
+                  ),
+                ),
+                SnackBarAction(
+                  label: 'Join',
+                  onPressed: () {
+                    if (_active && mounted && generation == _generation) {
+                      widget.links.open(code);
+                    }
+                  },
+                ),
+              ],
+            );
+          },
         ),
-      );
+        duration: const Duration(seconds: 8),
+        persist: MediaQuery.accessibleNavigationOf(context),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+    _banner!.closed.then((_) {
+      _banner = null;
+      _bannerGeneration = null;
+      _bannerMessenger = null;
+      _bannerVisible = null;
+      _closing = false;
+      if (mounted && _pending != null) {
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        if (messenger != null) _showPending(messenger);
+      }
+    });
   }
 
   @override

@@ -5,11 +5,35 @@ import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/links/invite_links.dart';
 import 'package:watch_party/party/create_party_screen.dart' show InviteSheet;
 import 'package:watch_party/party/join_party_screen.dart';
+import 'package:watch_party/push/push_service.dart';
 
 import 'support/harness.dart';
 
 void main() {
   const host = 'https://watch-party.watchparty-f3678.workers.dev';
+
+  test(
+    'a malformed platform link leaves the next valid invitation usable',
+    () async {
+      final source = StreamController<Uri>();
+      final links = InviteLinks(source.stream);
+      addTearDown(links.dispose);
+      source.add(Uri.parse('$host/j/%FF'));
+      source.add(Uri.parse('$host/j/k7q2mxab'));
+      await source.close();
+      expect(links.take(), 'K7Q2MXAB');
+      expect(links.take(), isNull);
+    },
+  );
+
+  test('a malformed notification URL can still use its valid room ID', () {
+    const invalid = '$host/j/%E2%82';
+    expect(const PushPayload(url: invalid).joinCode, isNull);
+    expect(
+      const PushPayload(url: invalid, partyId: 'k7q2mxab').joinCode,
+      'K7Q2MXAB',
+    );
+  });
 
   group('inviteCodeFrom', () {
     String? code(String url) => inviteCodeFrom(Uri.parse(url));
@@ -41,11 +65,18 @@ void main() {
       expect(code('$host/j/K7Q2MXA0'), isNull); // 0 isn't in the alphabet
       expect(code('$host/j/K7Q2MXAI'), isNull); // nor is I
       expect(code('$host/j/K7Q2%3CAB'), isNull);
+      expect(code('$host/j/%FF'), isNull);
       expect(
         code('ftp://watch-party.watchparty-f3678.workers.dev/j/K7Q2MXAB'),
         isNull,
       );
       expect(code('$host/'), isNull);
+    });
+
+    test('rejects extra separators in the invite route', () {
+      for (final path in ['//j/ABCDEFGH', '/j//ABCDEFGH', '/j/ABCDEFGH//']) {
+        expect(code('$host$path'), isNull, reason: path);
+      }
     });
 
     test('honours a custom base', () {
@@ -88,6 +119,16 @@ void main() {
     expect(invites.take(), 'ABCDEFGH');
     expect(invites.pending.value, isNull);
     expect(invites.take(), isNull);
+  });
+
+  test('a malformed route does not replace a waiting invitation', () async {
+    final source = StreamController<Uri>();
+    final invites = InviteLinks(source.stream);
+    addTearDown(invites.dispose);
+    source.add(Uri.parse('$host/j/ABCDEFGH'));
+    source.add(Uri.parse('$host/j//K7Q2MXAB'));
+    await source.close();
+    expect(invites.take(), 'ABCDEFGH');
   });
 
   group('InviteLinkJoiner', () {

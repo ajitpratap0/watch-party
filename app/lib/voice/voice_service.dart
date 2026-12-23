@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -8,6 +9,119 @@ import '../sync/protocol.dart';
 import 'voice_plan.dart';
 
 enum VoiceStatus { off, joining, live, failed }
+
+/// Worker route durations measured on a separate clock.
+class VoiceIceTimings {
+  const VoiceIceTimings({
+    required this.authMs,
+    required this.lookupMs,
+    required this.roomMs,
+  });
+  final int authMs;
+  final int lookupMs;
+  final int roomMs;
+
+  static VoiceIceTimings? fromJson(Object? value) {
+    if (value is! Map<Object?, Object?>) return null;
+    final values = [
+      for (final key in ['authMs', 'lookupMs', 'roomMs']) value[key],
+    ];
+    if (values.any((v) => v is! int || v < 0 || v > 60000)) return null;
+    return VoiceIceTimings(
+      authMs: values[0] as int,
+      lookupMs: values[1] as int,
+      roomMs: values[2] as int,
+    );
+  }
+}
+
+/// Worker durations included in publication, measured on a separate clock.
+class VoicePublishTimings {
+  const VoicePublishTimings({
+    required this.quotaMs,
+    required this.sessionMs,
+    required this.ownershipMs,
+    required this.tracksMs,
+  });
+  final int quotaMs;
+  final int sessionMs;
+  final int ownershipMs;
+  final int tracksMs;
+
+  static VoicePublishTimings? fromJson(Object? value) {
+    if (value is! Map<Object?, Object?>) return null;
+    final values = [
+      for (final key in ['quota', 'session', 'ownership', 'tracks']) value[key],
+    ];
+    if (values.any((v) => v is! int || v < 0 || v > 60000)) return null;
+    return VoicePublishTimings(
+      quotaMs: values[0] as int,
+      sessionMs: values[1] as int,
+      ownershipMs: values[2] as int,
+      tracksMs: values[3] as int,
+    );
+  }
+}
+
+/// Elapsed stages for the latest confirmed connection, without identifiers.
+class VoiceJoinTimings {
+  const VoiceJoinTimings({
+    required this.setupMs,
+    required this.captureMs,
+    required this.offerMs,
+    required this.publishMs,
+    required this.transportMs,
+    required this.combined,
+    this.audioRoutingMs,
+    this.iceRequestMs,
+    this.iceTokenMs,
+    this.publishTokenMs,
+    this.iceHeadersMs,
+    this.iceBodyMs,
+    this.publishHeadersMs,
+    this.publishBodyMs,
+    this.workerPublish,
+    this.workerIce,
+    this.workerPublishRoute,
+    this.iceGatheringWaitMs,
+    this.iceGatheringTimedOut,
+    this.answerApplicationMs,
+  });
+  final int setupMs;
+  final int captureMs;
+  final int offerMs;
+  final int publishMs;
+  final int transportMs;
+  final bool combined;
+
+  /// Both start with setup and overlap. They do not add to the total.
+  final int? audioRoutingMs;
+  final int? iceRequestMs;
+
+  /// Token acquisition within the ICE and combined publication requests.
+  final int? iceTokenMs;
+  final int? publishTokenMs;
+
+  /// Request-to-headers and body consumption, excluding token acquisition.
+  /// These overlap the ICE request and publication stages, respectively.
+  final int? iceHeadersMs;
+  final int? iceBodyMs;
+  final int? publishHeadersMs;
+  final int? publishBodyMs;
+  final VoicePublishTimings? workerPublish;
+  final VoiceIceTimings? workerIce;
+
+  /// Route room duration includes the phases in [workerPublish].
+  final VoiceIceTimings? workerPublishRoute;
+
+  /// Initial candidate wait inside offer, excluding local description work.
+  final int? iceGatheringWaitMs;
+  final bool? iceGatheringTimedOut;
+
+  /// Native application of the initial answer, included in publication.
+  final int? answerApplicationMs;
+  int get totalMs => setupMs + captureMs + offerMs + publishMs + transportMs;
+}
 
 /// Voice in a party, independent of the provider behind it. Cloudflare
 /// Realtime is the day-one implementation; LiveKit would be another.
@@ -39,6 +153,11 @@ abstract class VoiceService {
 /// Sends a voice presence message over the party socket.
 typedef Announce = void Function(Map<String, Object?> message);
 
+typedef _MicrophoneOffer = ({
+  RTCSessionDescription description,
+  List<RTCRtpTransceiver>? transceivers,
+});
+
 /// Audio-only voice over Cloudflare Realtime's SFU, with one peer connection:
 /// our mic is pushed as track "mic", everyone else's mics are pulled into the
 /// same connection. The party server proxies every SFU call.
@@ -55,12 +174,56 @@ class CloudflareVoice implements VoiceService {
 
   static const trackName = 'mic';
 
+  // The WebView owns playback focus. A second GAIN request on first mic
+  // capture pauses the host video and propagates the pause to the room.
+  // Retain WebRTC's communication routing and speaker/Bluetooth policy.
+  static final androidAudioConfiguration = AndroidAudioConfiguration(
+    manageAudioFocus: false,
+    androidAudioMode: AndroidAudioMode.inCommunication,
+    androidAudioFocusMode: AndroidAudioFocusMode.gain,
+    androidAudioStreamType: AndroidAudioStreamType.voiceCall,
+    androidAudioAttributesUsageType:
+        AndroidAudioAttributesUsageType.voiceCommunication,
+    androidAudioAttributesContentType: AndroidAudioAttributesContentType.speech,
+  );
+
   @override
   final ValueNotifier<VoiceStatus> status = ValueNotifier(VoiceStatus.off);
   @override
   final ValueNotifier<bool> muted = ValueNotifier(false);
   @override
   int? lastJoinMs;
+  VoiceJoinTimings? _lastJoinTimings;
+  VoiceJoinTimings? get lastJoinTimings => _lastJoinTimings;
+  bool _hourlyLimitReached = false;
+
+  /// The latest failed attempt was rejected by the hourly voice quota.
+  bool get hourlyLimitReached =>
+      status.value == VoiceStatus.failed && _hourlyLimitReached;
+  DateTime? _hourlyRetryAt;
+
+  /// Earliest estimated retry from a validated quota response.
+  DateTime? get hourlyRetryAt => hourlyLimitReached ? _hourlyRetryAt : null;
+
+  void _recordQuotaFailure(Object error, {required bool active}) {
+    _hourlyLimitReached =
+        active && error is ApiException && error.status == 429;
+    _hourlyRetryAt = null;
+    if (!_hourlyLimitReached || error is! ApiException) return;
+    try {
+      final body = jsonDecode(error.body);
+      if (body is! Map<String, dynamic> || body['error'] != 'rate_limited') {
+        return;
+      }
+      final seconds = body['retryAfterSeconds'];
+      if (seconds is int && seconds >= 1 && seconds <= 3600) {
+        _hourlyRetryAt = DateTime.now().add(Duration(seconds: seconds));
+      }
+    } on FormatException {
+      // Older Workers and invalid metadata retain the generic quota message.
+    }
+  }
+
   Stopwatch? _recovery;
   @override
   bool get recovering => _recovery != null;
@@ -69,6 +232,7 @@ class CloudflareVoice implements VoiceService {
 
   RTCPeerConnection? _pc;
   MediaStream? _mic;
+  Future<void>? _micRelease;
   String? _sessionId;
   List<VoicePeer> _peers = const [];
   bool _wantsVoice = false;
@@ -110,12 +274,63 @@ class CloudflareVoice implements VoiceService {
       lastRecoveryMs = null;
     }
     lastJoinMs = null;
+    _lastJoinTimings = null;
+    _hourlyLimitReached = false;
+    _hourlyRetryAt = null;
     status.value = VoiceStatus.joining;
     try {
-      await _configureAudio();
+      // Routing and ICE configuration are independent. Await both before
+      // acquiring the microphone, including when either operation fails.
+      late Map<String, dynamic> ice;
+      var audioRoutingMs = 0;
+      var iceRequestMs = 0;
+      int? iceTokenMs;
+      int? publishTokenMs;
+      int? iceHeadersMs;
+      int? iceBodyMs;
+      int? publishHeadersMs;
+      int? publishBodyMs;
+      final setupStarted = Stopwatch()..start();
+      await Future.wait<void>([
+        _configureAudio().then((_) {
+          audioRoutingMs = setupStarted.elapsedMilliseconds;
+        }),
+        api
+            .voice(
+              code,
+              'ice',
+              const {},
+              (elapsed) {
+                iceTokenMs = elapsed;
+              },
+              (headersMs, bodyMs) {
+                iceHeadersMs = headersMs;
+                iceBodyMs = bodyMs;
+              },
+            )
+            .then((result) {
+              ice = result;
+              iceRequestMs = setupStarted.elapsedMilliseconds;
+            }),
+      ]);
+      setupStarted.stop();
       if (!_active(intent)) return;
-      final ice = await api.voice(code, 'ice');
-      if (!_active(intent)) return;
+      final setupDone = started.elapsedMilliseconds;
+      final workerIce = VoiceIceTimings.fromJson(ice['iceTimingMs']);
+      var captureDone = setupDone;
+      var offerDone = setupDone;
+      var publishDone = setupDone;
+      final publishTogether = ice['supportsPublish'] == true;
+      VoicePublishTimings? workerPublish;
+      VoiceIceTimings? workerPublishRoute;
+      int? gatheringWaitMs;
+      bool? gatheringTimedOut;
+      int? answerApplicationMs;
+      void gathered(int elapsed, bool timedOut) {
+        gatheringWaitMs = elapsed;
+        gatheringTimedOut = timedOut;
+      }
+
       final pc = await createPeerConnection({
         'iceServers': ice['iceServers'],
         'bundlePolicy': 'max-bundle',
@@ -129,7 +344,32 @@ class CloudflareVoice implements VoiceService {
         if (!connected || !signallingDone || failed || !identical(_pc, pc)) {
           return;
         }
-        lastJoinMs ??= started.elapsedMilliseconds;
+        if (lastJoinMs == null) {
+          final total = started.elapsedMilliseconds;
+          lastJoinMs = total;
+          _lastJoinTimings = VoiceJoinTimings(
+            setupMs: setupDone,
+            captureMs: captureDone - setupDone,
+            offerMs: offerDone - captureDone,
+            publishMs: publishDone - offerDone,
+            transportMs: total - publishDone,
+            combined: publishTogether,
+            audioRoutingMs: audioRoutingMs,
+            iceRequestMs: iceRequestMs,
+            iceTokenMs: iceTokenMs,
+            publishTokenMs: publishTokenMs,
+            iceHeadersMs: iceHeadersMs,
+            iceBodyMs: iceBodyMs,
+            publishHeadersMs: publishHeadersMs,
+            publishBodyMs: publishBodyMs,
+            workerPublish: workerPublish,
+            workerIce: workerIce,
+            workerPublishRoute: workerPublishRoute,
+            iceGatheringWaitMs: gatheringWaitMs,
+            iceGatheringTimedOut: gatheringTimedOut,
+            answerApplicationMs: answerApplicationMs,
+          );
+        }
         started.stop();
         if (_recovery case final timer?) {
           lastRecoveryMs = timer.elapsedMilliseconds;
@@ -153,7 +393,23 @@ class CloudflareVoice implements VoiceService {
           started.stop();
         }
         if (s == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+          final announced = status.value == VoiceStatus.live;
+          _wantsVoice = false;
+          _intent++;
+          _mic?.getAudioTracks().forEach((track) => track.enabled = false);
+          lastJoinMs = null;
+          _lastJoinTimings = null;
+          lastRecoveryMs = null;
           _recovery = null;
+          // Begin releasing capture even while a signalling request is pending.
+          final cleanup = _teardown().catchError((Object e) {
+            debugPrint('voice: cleanup failed (${e.runtimeType})');
+          });
+          // A manual retry must wait for native cleanup to finish.
+          unawaited(_serial(() => cleanup));
+          // Register the barrier before callbacks can request another join.
+          status.value = VoiceStatus.failed;
+          if (announced) announce(Outgoing.voiceLeave());
         }
         measureConnection();
         if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
@@ -188,34 +444,111 @@ class CloudflareVoice implements VoiceService {
         ),
       );
 
-      _sessionId = (await api.voice(code, 'session'))['sessionId'] as String;
       if (!_active(intent)) {
         await _teardown();
         return;
       }
-      final offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
+      // Older Workers allocate while gathering. A capable Worker allocates
+      // and publishes in one request after permission and offer creation.
+      captureDone = started.elapsedMilliseconds;
+      late _MicrophoneOffer? offer;
+      if (publishTogether) {
+        offer = await _microphoneOffer(
+          pc,
+          intent,
+          gathered,
+          readTransceivers: tx.mid.isEmpty,
+        );
+      } else {
+        await Future.wait<void>([
+          api.voice(code, 'session').then((res) {
+            _sessionId = res['sessionId'] as String;
+          }),
+          _microphoneOffer(
+            pc,
+            intent,
+            gathered,
+            readTransceivers: tx.mid.isEmpty,
+          ).then((local) {
+            offer = local;
+          }),
+        ]);
+      }
+      final microphoneOffer = offer;
+      if (!_active(intent) || microphoneOffer == null) {
+        await _teardown();
+        return;
+      }
+      // Native addTransceiver returns a snapshot. Its MID can still be
+      // empty even after setLocalDescription assigned one to the sender.
+      var mid = tx.mid;
+      if (mid.isEmpty) {
+        mid = microphoneOffer.transceivers!
+            .singleWhere((t) => t.sender.track?.id == track.id)
+            .mid;
+      }
+      if (mid.isEmpty) throw StateError('Microphone has no assigned media ID');
       if (!_active(intent)) {
         await _teardown();
         return;
       }
-      final res = await api.voice(code, 'tracks', {
-        'sessionId': _sessionId,
-        'sessionDescription': {'type': 'offer', 'sdp': offer.sdp},
-        'tracks': [
-          {'location': 'local', 'mid': tx.mid, 'trackName': trackName},
-        ],
-      });
+      offerDone = started.elapsedMilliseconds;
+      final res = await api.voice(
+        code,
+        publishTogether ? 'publish' : 'tracks',
+        {
+          if (!publishTogether) 'sessionId': _sessionId,
+          'sessionDescription': {
+            'type': 'offer',
+            'sdp': microphoneOffer.description.sdp,
+          },
+          'tracks': [
+            {'location': 'local', 'mid': mid, 'trackName': trackName},
+          ],
+        },
+        publishTogether
+            ? (elapsed) {
+                publishTokenMs = elapsed;
+              }
+            : null,
+        publishTogether
+            ? (headersMs, bodyMs) {
+                publishHeadersMs = headersMs;
+                publishBodyMs = bodyMs;
+              }
+            : null,
+      );
+      if (!_active(intent)) {
+        await _teardown();
+        return;
+      }
+      _checkSignalling(res);
+      if (publishTogether) {
+        workerPublish = VoicePublishTimings.fromJson(res['publishTimingMs']);
+        workerPublishRoute = VoiceIceTimings.fromJson(
+          res['publishRouteTimingMs'],
+        );
+        final session = res['sessionId'];
+        if (session is! String ||
+            !RegExp(r'^[A-Za-z0-9_-]{1,256}$').hasMatch(session)) {
+          throw StateError('Voice session is unavailable');
+        }
+        _sessionId = session;
+      }
       final answer = res['sessionDescription'] as Map<String, dynamic>;
+      final applyingAnswer = Stopwatch()..start();
       await pc.setRemoteDescription(
         RTCSessionDescription(answer['sdp'] as String, 'answer'),
       );
+      applyingAnswer.stop();
+      answerApplicationMs = applyingAnswer.elapsedMilliseconds;
 
       if (!_active(intent)) {
         await _teardown();
         return;
       }
 
+      publishDone = started.elapsedMilliseconds;
       signallingDone = true;
       measureConnection();
       status.value = VoiceStatus.live;
@@ -223,7 +556,12 @@ class CloudflareVoice implements VoiceService {
       await _syncPulls();
     } catch (e) {
       started.stop();
+      _recordQuotaFailure(e, active: _active(intent));
+      if (_active(intent) && status.value == VoiceStatus.live) {
+        announce(Outgoing.voiceLeave());
+      }
       lastJoinMs = null;
+      _lastJoinTimings = null;
       _recovery = null;
       status.value = VoiceStatus.failed;
       await _teardown();
@@ -231,12 +569,73 @@ class CloudflareVoice implements VoiceService {
     }
   });
 
+  Future<_MicrophoneOffer?> _microphoneOffer(
+    RTCPeerConnection pc,
+    int intent,
+    void Function(int, bool) recordGathering, {
+    required bool readTransceivers,
+  }) async {
+    final gathered = Completer<void>();
+    pc.onIceGatheringState = (state) {
+      if (state == RTCIceGatheringState.RTCIceGatheringStateComplete &&
+          !gathered.isCompleted) {
+        gathered.complete();
+      }
+    };
+    try {
+      final offer = await pc.createOffer();
+      if (!_active(intent)) return null;
+      await pc.setLocalDescription(offer);
+      if (!_active(intent)) return null;
+      Future<void> waitForGathering() async {
+        // Send the current SDP including gathered candidates. A blocked
+        // STUN address must not hold up the join indefinitely.
+        var timedOut = false;
+        final waiting = Stopwatch()..start();
+        if (pc.iceGatheringState !=
+            RTCIceGatheringState.RTCIceGatheringStateComplete) {
+          await gathered.future.timeout(
+            const Duration(milliseconds: 500),
+            onTimeout: () {
+              timedOut = true;
+            },
+          );
+        }
+        waiting.stop();
+        recordGathering(waiting.elapsedMilliseconds, timedOut);
+      }
+
+      // setLocalDescription assigns the sender's MID. Read the native
+      // snapshot during gathering, joining both futures even on failure.
+      List<RTCRtpTransceiver>? transceivers;
+      await Future.wait<void>([
+        waitForGathering(),
+        if (readTransceivers)
+          pc.getTransceivers().then((value) {
+            transceivers = value;
+          }),
+      ]);
+      if (!_active(intent)) return null;
+      final local = await pc.getLocalDescription();
+      if (local == null || local.type != 'offer' || (local.sdp ?? '').isEmpty) {
+        throw StateError('Missing local microphone offer');
+      }
+      return (description: local, transceivers: transceivers);
+    } finally {
+      pc.onIceGatheringState = null;
+    }
+  }
+
   @override
   Future<void> leave() {
     _wantsVoice = false;
+    _hourlyLimitReached = false;
+    _hourlyRetryAt = null;
     _recovery = null;
     _intent++;
-    _mic?.getAudioTracks().forEach((t) => t.enabled = false);
+    // A pending publish or pull can hold the signalling queue for seconds.
+    // Start stopping capture now. Teardown waits for this same release.
+    _stopCapture();
     return _serial(() async {
       if (status.value == VoiceStatus.off) return;
       announce(Outgoing.voiceLeave());
@@ -257,7 +656,29 @@ class CloudflareVoice implements VoiceService {
   @override
   void updatePeers(List<VoicePeer> peers) {
     _peers = peers;
-    if (status.value == VoiceStatus.live) unawaited(_serial(_syncPulls));
+    if (status.value != VoiceStatus.live) return;
+    final intent = _intent;
+    unawaited(
+      _serial(() async {
+        if (!_active(intent) || status.value != VoiceStatus.live) return;
+        try {
+          await _syncPulls();
+        } catch (e) {
+          // Peer updates are fire-and-forget. A failed negotiation must release
+          // capture and expose manual retry instead of leaving a silent live call.
+          debugPrint('voice: peer update failed (${e.runtimeType})');
+          if (!_active(intent)) return;
+          announce(Outgoing.voiceLeave());
+          _recordQuotaFailure(e, active: true);
+          lastJoinMs = null;
+          _lastJoinTimings = null;
+          lastRecoveryMs = null;
+          _recovery = null;
+          await _teardown();
+          status.value = VoiceStatus.failed;
+        }
+      }),
+    );
   }
 
   /// After a socket reconnect the server has forgotten us; say it again.
@@ -277,9 +698,20 @@ class CloudflareVoice implements VoiceService {
     );
   }
 
+  // The signalling proxy can return an HTTP success with a rejected operation
+  // or track. Keep provider details out of exceptions shown by the app.
+  static void _checkSignalling(Map<String, dynamic> result) {
+    final tracks = result['tracks'] as List?;
+    if (result['errorCode'] != null ||
+        (tracks != null && tracks.any((t) => t['errorCode'] != null))) {
+      throw StateError('Voice signalling failed');
+    }
+  }
+
   Future<void> _syncPulls() async {
     final pc = _pc;
     if (pc == null) return;
+    final intent = _intent;
     final plan = planPulls(
       pulling: _pulling.keys,
       peers: _peers,
@@ -289,19 +721,25 @@ class CloudflareVoice implements VoiceService {
 
     if (plan.close.isNotEmpty) {
       final mids = [for (final k in plan.close) _pulling.remove(k)!];
-      for (final t in await pc.getTransceivers()) {
+      final transceivers = await pc.getTransceivers();
+      if (!_active(intent)) return;
+      for (final t in transceivers) {
         if (mids.contains(t.mid)) {
           await t.setDirection(TransceiverDirection.Inactive);
+          if (!_active(intent)) return;
         }
       }
       final offer = await pc.createOffer();
+      if (!_active(intent)) return;
       await pc.setLocalDescription(offer);
+      if (!_active(intent)) return;
       final res = await api.voice(code, 'close', {
         'sessionId': _sessionId,
         'mids': mids,
         'force': false,
         'sessionDescription': {'type': 'offer', 'sdp': offer.sdp},
       });
+      if (!_active(intent)) return;
       final answer = res['sessionDescription'] as Map<String, dynamic>?;
       if (answer != null) {
         await pc.setRemoteDescription(
@@ -310,11 +748,15 @@ class CloudflareVoice implements VoiceService {
       }
     }
 
-    if (plan.pull.isNotEmpty) {
+    var pending = plan.pull;
+    // A track can disappear between the roster event and the SFU response.
+    // Retry just the missing, still-advertised tracks once.
+    for (var attempt = 0; attempt < 2 && pending.isNotEmpty; attempt++) {
+      if (!_active(intent)) return;
       final res = await api.voice(code, 'tracks', {
         'sessionId': _sessionId,
         'tracks': [
-          for (final p in plan.pull)
+          for (final p in pending)
             {
               'location': 'remote',
               'sessionId': p.sessionId,
@@ -322,23 +764,44 @@ class CloudflareVoice implements VoiceService {
             },
         ],
       });
+      // A late pull must not start another negotiation after cancellation.
+      if (!_active(intent)) return;
+      if (res['errorCode'] != null) throw StateError('Voice pull failed');
+      final received = <String, String>{};
       for (final t in (res['tracks'] as List? ?? const [])) {
         final m = t as Map<String, dynamic>;
-        if (m['errorCode'] != null || m['mid'] == null) continue;
-        _pulling['${m['sessionId']}/${m['trackName']}'] = m['mid'] as String;
+        final mid = m['mid'];
+        if (m['errorCode'] != null || mid is! String || mid.isEmpty) continue;
+        final key = '${m['sessionId']}/${m['trackName']}';
+        if (pending.any((p) => p.key == key)) received[key] = mid;
       }
       if (res['requiresImmediateRenegotiation'] == true) {
         final offer = res['sessionDescription'] as Map<String, dynamic>;
         await pc.setRemoteDescription(
           RTCSessionDescription(offer['sdp'] as String, 'offer'),
         );
+        if (!_active(intent)) return;
         final answer = await pc.createAnswer();
+        if (!_active(intent)) return;
         await pc.setLocalDescription(answer);
-        await api.voice(code, 'renegotiate', {
+        if (!_active(intent)) return;
+        final result = await api.voice(code, 'renegotiate', {
           'sessionId': _sessionId,
           'sessionDescription': {'type': 'answer', 'sdp': answer.sdp},
         });
+        _checkSignalling(result);
       }
+      if (!_active(intent)) return;
+      _pulling.addAll(received);
+      final wanted = _peers.map((p) => p.key).toSet();
+      pending = [
+        for (final p in pending)
+          if (wanted.contains(p.key) && !_pulling.containsKey(p.key)) p,
+      ];
+    }
+    // Keep working audio if only a subset of the room failed to subscribe.
+    if (pending.isNotEmpty && !_peers.any((p) => _pulling.containsKey(p.key))) {
+      throw StateError('No remote microphone could be subscribed');
     }
   }
 
@@ -370,10 +833,39 @@ class CloudflareVoice implements VoiceService {
         preferSpeakerOutput: true,
       );
     } else if (WebRTC.platformIsAndroid) {
-      await Helper.setAndroidAudioConfiguration(
-        AndroidAudioConfiguration.communication,
-      );
+      await Helper.setAndroidAudioConfiguration(androidAudioConfiguration);
       await Helper.setSpeakerphoneOnButPreferBluetooth();
+    }
+  }
+
+  void _stopCapture() {
+    final mic = _mic;
+    if (mic == null) return;
+    _mic = null;
+    _micRelease = _releaseCapture(mic);
+  }
+
+  Future<void> _releaseCapture(MediaStream mic) async {
+    // Silence capture before awaiting native release, including join failures.
+    for (final t in mic.getTracks()) {
+      try {
+        if (t.enabled) t.enabled = false;
+      } catch (e) {
+        debugPrint('voice: track disable failed (${e.runtimeType})');
+      }
+    }
+    for (final t in mic.getTracks()) {
+      try {
+        await t.stop();
+      } catch (e) {
+        // One native failure must not prevent releasing the other tracks.
+        debugPrint('voice: track cleanup failed (${e.runtimeType})');
+      }
+    }
+    try {
+      await mic.dispose();
+    } catch (e) {
+      debugPrint('voice: stream cleanup failed (${e.runtimeType})');
     }
   }
 
@@ -382,15 +874,14 @@ class CloudflareVoice implements VoiceService {
     _pc = null;
     _pulling.clear();
     _sessionId = null;
-    final mic = _mic;
-    _mic = null;
-    if (mic != null) {
-      for (final t in mic.getTracks()) {
-        await t.stop();
-      }
-      await mic.dispose();
+    _stopCapture();
+    await _micRelease;
+    _micRelease = null;
+    try {
+      await pc?.close();
+    } catch (e) {
+      debugPrint('voice: peer cleanup failed (${e.runtimeType})');
     }
-    await pc?.close();
   }
 
   @override

@@ -25,7 +25,7 @@ class AppsScreen extends StatelessWidget {
         SyncRoom.pageMargin,
         SyncRoom.gutterLg,
         SyncRoom.pageMargin,
-        120,
+        SyncRoom.gutterXl,
       ),
       children: [
         SectionHeader(
@@ -52,14 +52,13 @@ class AppsScreen extends StatelessWidget {
             subtitle: app.playsInApp
                 ? 'Ready • plays inside SyncRoom'
                 : 'Saved • play in your own app',
-            linked: true,
             trailing: app.playsInApp
                 ? Icon(Icons.check_circle, color: s.secondary, size: 20)
                 : PopupMenuButton<void>(
                     tooltip: 'Options',
                     icon: Icon(
-                      Icons.check_circle,
-                      color: s.secondary,
+                      Icons.more_horiz,
+                      color: s.onSurfaceVariant,
                       size: 20,
                     ),
                     itemBuilder: (_) => [
@@ -77,7 +76,6 @@ class AppsScreen extends StatelessWidget {
             _AppRow(
               app: app,
               subtitle: app.blurb,
-              linked: false,
               trailing: GlassPillButton(
                 label: 'Save',
                 onPressed: () => prefs.setLinked(app, true),
@@ -100,12 +98,10 @@ class _AppRow extends StatelessWidget {
   const _AppRow({
     required this.app,
     required this.subtitle,
-    required this.linked,
     required this.trailing,
   });
   final StreamingApp app;
   final String subtitle;
-  final bool linked;
   final Widget trailing;
 
   @override
@@ -115,6 +111,7 @@ class _AppRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: SyncRoom.gutterSm),
       child: GlassCard(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         child: Row(
           children: [
             AppBadge(app),
@@ -124,10 +121,11 @@ class _AppRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(app.name, style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 4),
                   Text(
                     subtitle,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: linked ? s.secondary : s.onSurfaceVariant,
+                      color: app.playsInApp ? s.secondary : s.onSurfaceVariant,
                     ),
                   ),
                 ],

@@ -99,6 +99,9 @@ class WatchPartyApp extends StatelessWidget {
       prefs: prefs,
       child: MaterialApp(
         title: 'Watch Party',
+        navigatorObservers: [
+          if (inviteLinks case final links?) links.navigatorObserver,
+        ],
         // SyncRoom is dark across all screens; the light theme is kept ready.
         theme: SyncRoom.light(),
         darkTheme: SyncRoom.dark(),

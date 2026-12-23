@@ -442,23 +442,35 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                     ),
                   ],
                   if (_error != null) HelperText(_error!, color: s.error),
-                  Row(
-                    children: [
-                      GlassPillButton(
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final invite = GlassPillButton(
                         label: 'Invite',
                         icon: Icons.share,
                         onPressed: _busy || !_modesSaved ? null : _invite,
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: PrimaryPill(
-                          label: 'Launch watch room',
-                          icon: Icons.play_arrow,
-                          busy: _busy,
-                          onPressed: _busy || !_modesSaved ? null : _launch,
-                        ),
-                      ),
-                    ],
+                      );
+                      final launch = PrimaryPill(
+                        label: 'Launch watch room',
+                        icon: Icons.play_arrow,
+                        busy: _busy,
+                        onPressed: _busy || !_modesSaved ? null : _launch,
+                      );
+                      final labelSize = MediaQuery.textScalerOf(context)
+                          .scale(14);
+                      if (constraints.maxWidth < 18 * labelSize) {
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [invite, const SizedBox(height: 4), launch],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          invite,
+                          const SizedBox(width: 4),
+                          Expanded(child: launch),
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),
@@ -483,7 +495,7 @@ class _AppGrid extends StatelessWidget {
       crossAxisCount: 3,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: SyncRoom.gutterSm,
+      mainAxisSpacing: SyncRoom.gutterMd,
       crossAxisSpacing: SyncRoom.gutterSm,
       // The badge and single-line name need the same height on narrow phones.
       mainAxisExtent:
@@ -494,10 +506,11 @@ class _AppGrid extends StatelessWidget {
       children: [
         for (final app in StreamingApp.all)
           GlassCard(
+            radius: SyncRoom.radiusXl,
             onTap: onPick == null ? null : () => onPick!(app),
-            color: app == selected ? s.primary.withValues(alpha: 0.15) : null,
+            color: app == selected ? s.primary.withValues(alpha: 0.10) : null,
             borderColor: app == selected
-                ? s.primary.withValues(alpha: 0.7)
+                ? s.primary.withValues(alpha: 0.65)
                 : null,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -607,8 +620,9 @@ class _ModeTile extends StatelessWidget {
       toggled: on,
       enabled: onTap != null,
       child: GlassCard(
+        radius: SyncRoom.radiusXl,
         onTap: onTap,
-        color: on ? s.primary.withValues(alpha: 0.15) : null,
+        color: on ? s.primary.withValues(alpha: 0.10) : null,
         borderColor: on ? s.primary.withValues(alpha: 0.7) : null,
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
         child: Column(

@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +8,10 @@ import 'package:watch_party/apps/companion.dart';
 import 'package:watch_party/apps/streaming_apps.dart';
 import 'package:watch_party/party/companion_room.dart';
 import 'package:watch_party/party/create_party_screen.dart';
+import 'package:watch_party/party/party_session.dart';
+import 'package:watch_party/sync/party_client.dart';
+import 'package:watch_party/ui/glass.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:watch_party/sync/protocol.dart';
 
 import 'support/harness.dart';
@@ -36,7 +42,60 @@ class _RecordingSession extends FakeSession {
   void countdown([double? pos]) => sent.add('countdown $pos');
   @override
   void reportPosition(double pos) => sent.add('at $pos');
+  @override
+  void pause(double pos) => sent.add('pause $pos');
   void changed() => notifyListeners();
+}
+
+class _CompanionSink implements WebSocketSink {
+  final sent = <Map<String, dynamic>>[];
+  bool fail = false;
+  @override
+  void add(Object? data) {
+    if (fail) throw StateError('socket write failed');
+    sent.add(jsonDecode(data! as String) as Map<String, dynamic>);
+  }
+
+  @override
+  Future<void> close([int? closeCode, String? closeReason]) async {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _CompanionChannel implements WebSocketChannel {
+  @override
+  int? closeCode;
+  final incoming = StreamController<dynamic>();
+  @override
+  final _CompanionSink sink = _CompanionSink();
+  @override
+  Stream<dynamic> get stream => incoming.stream;
+  @override
+  Future<void> get ready async {}
+  void welcome({String host = 'me'}) => incoming.add(
+    jsonEncode({
+      't': 'welcome',
+      'you': {'id': 'me', 'name': 'Me'},
+      'host': host,
+      'members': [
+        {'id': 'me', 'name': 'Me'},
+        {'id': 'other', 'name': 'Other'},
+      ],
+      'state': {
+        'mediaId': 'nf:80100172',
+        'mediaTitle': 'Stranger Things',
+        'playing': false,
+        'position': 754,
+        'refTime': 0,
+        'rate': 1,
+        'version': 4,
+      },
+      'voice': [],
+      'now': 0,
+    }),
+  );
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -291,7 +350,162 @@ void main() {
       await tester.pump();
       await tester.tap(find.textContaining('Start 3-2-1'));
       expect(s.sent, ['countdown 744.0']);
+      await tester.pump();
+      expect(find.text('12:24'), findsOneWidget);
+      s.state = _state(position: 744, refTime: countdownMs, version: 5);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('my-clock'))).data,
+        '12:24',
+      );
+      expect(find.text('Get ready'), findsOneWidget);
     });
+
+    testWidgets('offline pause and report controls reject stale callbacks', (
+      tester,
+    ) async {
+      final s = await pumpPanel(tester, state: _state(), now: 10000);
+      final pause = tester
+          .widget<GlassIconButton>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is GlassIconButton &&
+                  widget.tooltip == 'Pause room clock',
+            ),
+          )
+          .onPressed!;
+      final report = tester
+          .widget<GlassPillButton>(
+            find.widgetWithText(GlassPillButton, 'I’m here'),
+          )
+          .onPressed!;
+      s.status = ConnectionStatus.reconnecting;
+      pause();
+      report();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(s.sent, isEmpty);
+      expect(
+        tester
+            .widget<GlassIconButton>(
+              find.byWidgetPredicate(
+                (widget) =>
+                    widget is GlassIconButton &&
+                    widget.tooltip == 'Pause room clock',
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<GlassPillButton>(
+              find.widgetWithText(GlassPillButton, 'I’m here'),
+            )
+            .onPressed,
+        isNull,
+      );
+      // The local stepper remains usable during reconnect.
+      await tester.tap(find.text('−10'));
+      await tester.pump();
+      expect(find.text('12:24'), findsOneWidget);
+    });
+
+    for (final writeFailure in [false, true]) {
+      testWidgets(
+        '${writeFailure ? 'failed write' : 'disconnect'} preserves adjustment until explicit retry after welcome',
+        (tester) async {
+          final channels = <_CompanionChannel>[];
+          final client = PartyClient(
+            uri: () async => Uri.parse('ws://test'),
+            now: () => 0,
+            connect: (_) {
+              final channel = _CompanionChannel();
+              channels.add(channel);
+              return channel;
+            },
+          );
+          final session = PartySession('ABCDEF', client);
+          addTearDown(() async {
+            session.dispose();
+            await client.close();
+            for (final channel in channels) {
+              await channel.incoming.close();
+            }
+          });
+          await tester.pump();
+          channels.single.welcome();
+          await tester.pump();
+          await tester.pumpWidget(
+            app(
+              await testPrefs(),
+              Scaffold(body: CompanionPanel(session: session)),
+            ),
+          );
+          await tester.tap(find.text('−10'));
+          await tester.pump();
+          final countdown = tester
+              .widget<PrimaryPill>(find.byType(PrimaryPill))
+              .onPressed!;
+          if (writeFailure) {
+            channels.first.sink.fail = true;
+          } else {
+            channels.first.incoming.addError(StateError('disconnected'));
+            await tester.pump();
+          }
+          // Also exercise a callback captured before the status rebuild.
+          countdown();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(find.text('12:24'), findsOneWidget);
+          expect(
+            tester.widget<PrimaryPill>(find.byType(PrimaryPill)).onPressed,
+            isNull,
+          );
+          final report = tester.widget<GlassPillButton>(
+            find.widgetWithText(GlassPillButton, 'I’m here'),
+          );
+          expect(report.onPressed, isNull);
+          expect(
+            channels.first.sink.sent.where((m) => m['op'] == 'countdown'),
+            isEmpty,
+          );
+          await tester.pump(const Duration(milliseconds: 600));
+          expect(channels, hasLength(2));
+          // A connected transport still needs the new membership snapshot.
+          countdown();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(
+            tester.widget<PrimaryPill>(find.byType(PrimaryPill)).onPressed,
+            isNull,
+          );
+          channels.last.welcome();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(find.text('12:24'), findsOneWidget);
+          expect(
+            channels.last.sink.sent.where((m) => m['op'] == 'countdown'),
+            isEmpty,
+          );
+          await tester.tap(find.textContaining('Start 3-2-1'));
+          await tester.pump();
+          expect(
+            channels.last.sink.sent
+                .where((m) => m['op'] == 'countdown')
+                .toList(),
+            [Outgoing.countdown(744)],
+          );
+          // Only an authoritative room update should consume the adjustment.
+          expect(find.text('12:24'), findsOneWidget);
+          channels.last.welcome(host: 'other');
+          await tester.pump(const Duration(milliseconds: 250));
+          countdown();
+          expect(
+            channels.last.sink.sent.where((m) => m['op'] == 'countdown'),
+            hasLength(1),
+          );
+          expect(find.textContaining('Start 3-2-1'), findsNothing);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
 
     testWidgets('member reports show as chips', (tester) async {
       final s = await pumpPanel(

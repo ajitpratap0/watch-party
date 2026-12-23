@@ -1,11 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../apps/companion.dart';
 import '../sync/drift.dart';
 import '../sync/drift_stats.dart';
-import '../sync/party_client.dart';
 import '../sync/protocol.dart' show PlaybackState;
 import 'party_session.dart';
 
@@ -36,10 +36,20 @@ class PlayerSync {
   /// How far this player has been from the room, for the drift test.
   final stats = DriftStats();
   (String?, bool)? _run;
+  // A role can pass away and back while a player read is pending. Keep
+  // that invalidation separate from the drift run preserved on reconnect.
+  (bool, String?, bool)? _membership;
+  int _epoch = 0;
 
   // The guest drift target applies to one video. Preserve samples on
   // reconnect, but never mix host readings with a guest's measurements.
   void _trackRun() {
+    final membership = (session.ready, session.hostId, session.isHost);
+    if (_membership != membership) {
+      _membership = membership;
+      _epoch++;
+      _needsCorrect = true;
+    }
     final run = (session.state.mediaId, session.isHost);
     if (_run == run) return;
     _run = run;
@@ -56,8 +66,15 @@ class PlayerSync {
   DateTime _lastHeartbeat = DateTime.fromMillisecondsSinceEpoch(0);
   String? _localMediaId;
   bool _busy = false;
+  bool _hostTickReading = false;
+  // Local playback can reverse before the server echoes a control. Only
+  // playback transitions advance this generation; periodic reads cannot.
+  PlayerState? _hostIntentState;
+  int _hostIntent = 0;
   bool _pendingCorrect = false;
   bool _disposed = false;
+  PlaybackState? _ending;
+  ({PlaybackState state, double position})? _resume;
 
   /// A correction was skipped (no clock yet, e.g. right after a reconnect);
   /// the next tick runs it, for the host too, before anything else.
@@ -75,25 +92,109 @@ class PlayerSync {
 
   bool get _localPlaying => player.value.playerState == PlayerState.playing;
   bool get _localBuffering => player.value.playerState == PlayerState.buffering;
+  bool get _hostPositionReady =>
+      _localPlaying || player.value.playerState == PlayerState.paused;
+
+  // Empty rooms keep their clock running. The iframe only exposes duration
+  // after loading, and a start past the end can report position zero instead
+  // of an ended event. Check the original resume target, never a later tick
+  // of uninterrupted playback (where a live video's duration may grow).
+  bool _handleExpiredResume(PlaybackState state) {
+    final resume = _resume;
+    if (resume == null ||
+        !identical(resume.state, state) ||
+        !state.playing ||
+        _localMediaId != state.mediaId) {
+      return false;
+    }
+    final metadata = player.value.metaData;
+    final end = metadata.duration.inMilliseconds / 1000;
+    if (metadata.videoId != state.mediaId ||
+        end <= 0 ||
+        resume.position <= end) {
+      return false;
+    }
+    if (session.isHost && !_suppressed) {
+      // Avoid sending a pause on every tick while waiting for its echo.
+      _suppress();
+      session.pause(end);
+    }
+    return true;
+  }
 
   // A welcome replaces the playback state, even on a same-role reconnect.
   // Discard a read that crossed a reset, a playback change or a disconnect.
-  (int, PlaybackState)? get _sampleContext =>
-      session.status == ConnectionStatus.connected && session.clockReady
-      ? (stats.generation, session.state)
+  (int, int, PlaybackState)? get _sampleContext =>
+      session.ready && session.clockReady
+      ? (_epoch, stats.generation, session.state)
       : null;
 
-  /// An awaited read still belongs to this host and this playback state.
-  bool _canControl(PlaybackState state, String? host) =>
+  /// An awaited operation still belongs to this connection and playback.
+  bool _current(PlaybackState state, int epoch) =>
       !_disposed &&
+      epoch == _epoch &&
+      session.ready &&
+      session.clockReady &&
+      identical(state, session.state);
+
+  bool _canControl(PlaybackState state, String? host, int epoch) =>
+      _current(state, epoch) &&
       session.isHost &&
       session.hostId == host &&
-      identical(state, session.state) &&
+      !_busy &&
+      !_needsCorrect &&
       !_suppressed;
+
+  // Reads have no player-side effects, so an abandoned answer can safely
+  // expire. Keep commands ordered separately in _correct.
+  Future<double?> _readHostPosition() async {
+    try {
+      return await player.currentTime.timeout(const Duration(seconds: 5));
+    } on PlatformException {
+      // A later host event or tick can retry when the WebView is available.
+    } on TimeoutException {
+      // Ignore late answers from an unavailable embedded player.
+    }
+    return null;
+  }
+
+  /// Stop the room clock at the host's final frame. Treating this as a
+  /// scrub keeps the room playing and can seek past the end on replay.
+  Future<void> _finishPlayback() async {
+    final state = session.state;
+    final host = session.hostId;
+    final epoch = _epoch;
+    final intent = _hostIntent;
+    bool current() =>
+        _canControl(state, host, epoch) &&
+        intent == _hostIntent &&
+        state.playing &&
+        state.mediaId == _localMediaId &&
+        player.value.playerState == PlayerState.ended;
+    if (identical(state, _ending) || !current()) return;
+    _ending = state;
+    try {
+      final end = await _readHostPosition();
+      if (end != null && current()) session.pause(end);
+    } finally {
+      if (identical(state, _ending)) _ending = null;
+    }
+  }
 
   /// Host pressed play/pause on the YouTube controls.
   void _onPlayerValue(YoutubePlayerValue v) async {
+    final s = v.playerState;
+    // A reset or buffering interval can invalidate an in-flight position
+    // read even when the player returns to the same play/pause state.
+    if (s != _hostIntentState) {
+      _hostIntentState = s;
+      _hostIntent++;
+    }
     if (_disposed ||
+        _busy ||
+        _needsCorrect ||
+        !session.ready ||
+        !session.clockReady ||
         !session.isHost ||
         _suppressed ||
         session.state.mediaId == null) {
@@ -102,53 +203,102 @@ class PlayerSync {
     if (_companion) return;
     final state = session.state;
     final host = session.hostId;
-    final s = v.playerState;
+    final epoch = _epoch;
+    final intent = _hostIntent;
+    if (s == PlayerState.ended) {
+      await _finishPlayback();
+      return;
+    }
     final play = s == PlayerState.playing && !state.playing;
     final pause = s == PlayerState.paused && state.playing;
     if (!play && !pause) return;
-    final local = await player.currentTime;
-    if (_canControl(state, host)) {
+    final local = await _readHostPosition();
+    if (local != null &&
+        intent == _hostIntent &&
+        _canControl(state, host, epoch)) {
       play ? session.play(local) : session.pause(local);
     }
   }
 
   Future<void> _onTick() async {
-    // Until the clock is synced, the room position is a guess: comparing
-    // against it would make guests jump and the host report a false seek.
-    if (_disposed || session.state.mediaId == null || !session.clockReady) {
+    // Stopping the retained YouTube player needs no clock estimate.
+    if (_companion) {
+      if (!_busy && _localMediaId != null) await _correct();
       return;
     }
-    if (_companion) return;
+    // A correction may still be reading or seeking after the next tick.
+    // Wait for it before interpreting the old player position as host input.
+    // Until the clock is synced, the room position is a guess: comparing
+    // against it would make guests jump and the host report a false seek.
+    if (_disposed ||
+        _busy ||
+        !session.ready ||
+        session.state.mediaId == null ||
+        !session.clockReady) {
+      return;
+    }
     if (_needsCorrect) {
       // Catch up with the room first. A host who just rejoined must not
       // report a stale or empty player as a seek for everyone.
       await _correct();
       return;
     }
+    if (_handleExpiredResume(session.state)) return;
+    // A periodic seek during a host load would renew suppression forever
+    // when the iframe has not yet reached the requested position.
+    if (session.isHost &&
+        _suppressed &&
+        _localMediaId == session.state.mediaId) {
+      return;
+    }
+    // The end event can arrive inside the suppression window after a seek.
+    // Avoid trying to restart the finished player while that window expires.
+    if (session.isHost &&
+        _localMediaId == session.state.mediaId &&
+        player.value.playerState == PlayerState.ended) {
+      await _finishPlayback();
+      return;
+    }
     if (session.isHost &&
         !_suppressed &&
-        !_localBuffering &&
         _localMediaId == session.state.mediaId) {
-      final reading = _sampleContext;
-      final state = session.state;
-      final host = session.hostId;
-      final local = await player.currentTime;
-      if (!_canControl(state, host)) return;
-      final room = _roomPosition;
-      // A bigger gap is the host scrubbing, not drift; it's reported below.
-      if (reading != null &&
-          reading == _sampleContext &&
-          (local - room).abs() <= hostSeekThreshold) {
-        _record(local, room, corrected: false);
-      }
-      // Host scrubbed the timeline: tell the room.
-      if ((local - _roomPosition).abs() > hostSeekThreshold) {
-        session.seek(local);
-        return;
-      }
-      if (now().difference(_lastHeartbeat) > heartbeatEvery) {
-        _lastHeartbeat = now();
-        session.heartbeat(local, _localPlaying);
+      // A cued iframe can expose zero until the first play, even after
+      // suppression ends. Never turn that placeholder into a room seek.
+      // While buffering, a guest-style correction can race the host's
+      // first play and immediately pause it again.
+      if (_hostTickReading || !_hostPositionReady) return;
+      _hostTickReading = true;
+      try {
+        final reading = _sampleContext;
+        final state = session.state;
+        final host = session.hostId;
+        final epoch = _epoch;
+        final intent = _hostIntent;
+        final local = await _readHostPosition();
+        if (local == null ||
+            intent != _hostIntent ||
+            !_canControl(state, host, epoch) ||
+            !_hostPositionReady) {
+          return;
+        }
+        final room = _roomPosition;
+        // A bigger gap is the host scrubbing, not drift; it's reported below.
+        if (reading != null &&
+            reading == _sampleContext &&
+            (local - room).abs() <= hostSeekThreshold) {
+          _record(local, room, corrected: false);
+        }
+        // Host scrubbed the timeline: tell the room.
+        if ((local - _roomPosition).abs() > hostSeekThreshold) {
+          session.seek(local);
+          return;
+        }
+        if (now().difference(_lastHeartbeat) > heartbeatEvery) {
+          _lastHeartbeat = now();
+          session.heartbeat(local, _localPlaying);
+        }
+      } finally {
+        _hostTickReading = false;
       }
       return;
     }
@@ -165,27 +315,42 @@ class PlayerSync {
     }
     _busy = true;
     final s = session.state;
+    final epoch = _epoch;
     try {
+      if (!session.ready) {
+        _needsCorrect = true;
+        return;
+      }
       if (_companion) {
         // Switched from a YouTube video to a companion title: stop the video.
         if (_localMediaId != null) {
-          _localMediaId = null;
           _suppress();
           await player.pauseVideo();
+          _localMediaId = null;
         }
         return;
       }
       if (!session.clockReady) {
-        // The 1 s tick retries once the first pong has set the clock.
+        // Stopping YouTube for a companion title needs no position clock.
         _needsCorrect = true;
         return;
       }
+      if (_needsCorrect || s.mediaId != _localMediaId) {
+        _resume = (state: s, position: _roomPosition);
+      }
       _needsCorrect = false;
+      if (_handleExpiredResume(s)) return;
       final reading = sample ? _sampleContext : null;
       // Read the player first, then the room, so both describe one moment.
-      final local = await player.currentTime;
+      // An abandoned WebView read must release the correction lock. Bound
+      // only this read: timing out commands could let stale loads or seeks
+      // finish after a newer correction has already run.
+      final local = await player.currentTime.timeout(
+        const Duration(seconds: 5),
+      );
       if (_disposed) return;
-      if (!identical(s, session.state)) {
+      if (!_current(s, epoch)) {
+        _needsCorrect = true;
         _pendingCorrect = true;
         return;
       }
@@ -207,8 +372,6 @@ class PlayerSync {
         case NoCorrection():
           return;
         case LoadMedia(:final mediaId, :final position, :final playing):
-          _suppress(const Duration(seconds: 3));
-          _localMediaId = mediaId;
           if (playing) {
             await player.loadVideoById(
               videoId: mediaId,
@@ -217,17 +380,30 @@ class PlayerSync {
           } else {
             await player.cueVideoById(videoId: mediaId, startSeconds: position);
           }
+          // Give the iframe time to settle after the command completes.
+          // A slow load must not consume the host input suppression window.
+          _suppress(const Duration(seconds: 3));
+          _localMediaId = mediaId;
         case SetPlaying(:final playing, :final position):
-          _suppress();
           if (position != null) {
             await player.seekTo(seconds: position, allowSeekAhead: true);
           }
-          if (_disposed || !identical(s, session.state)) return;
+          if (!_current(s, epoch)) {
+            _needsCorrect = true;
+            return;
+          }
           playing ? await player.playVideo() : await player.pauseVideo();
-        case SeekTo(:final position):
           _suppress();
+        case SeekTo(:final position):
           await player.seekTo(seconds: position, allowSeekAhead: true);
+          _suppress();
       }
+    } on PlatformException {
+      // A WebView can briefly reject calls while initializing. Keep the
+      // existing tick able to load the media after the player becomes ready.
+      _needsCorrect = true;
+    } on TimeoutException {
+      _needsCorrect = true;
     } finally {
       _busy = false;
       if (!_disposed && (_pendingCorrect || !identical(s, session.state))) {

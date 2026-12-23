@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_party/party/party_session.dart';
 import 'package:watch_party/party/player_sync.dart';
@@ -11,8 +12,22 @@ class _Client extends PartyClient {
   _Client() : super(uri: () async => Uri.parse('ws://test'));
   final incoming = StreamController<ServerMessage>.broadcast(sync: true);
   final sent = <Map<String, Object?>>[];
+  final statuses = StreamController<ConnectionStatus>.broadcast(sync: true);
+  ConnectionStatus connection = ConnectionStatus.connected;
+  @override
+  Stream<ConnectionStatus> get status => statuses.stream;
+  @override
+  ConnectionStatus get currentStatus => connection;
+  void connectAs(ConnectionStatus next) {
+    connection = next;
+    if (next != ConnectionStatus.connected) clock.reset();
+    statuses.add(next);
+  }
+
   @override
   Stream<ServerMessage> get messages => incoming.stream;
+  @override
+  int serverNow() => 0;
   @override
   void start() {}
   @override
@@ -20,6 +35,7 @@ class _Client extends PartyClient {
   @override
   Future<void> close() async {
     await incoming.close();
+    await statuses.close();
     await super.close();
   }
 }
@@ -27,8 +43,13 @@ class _Client extends PartyClient {
 class _Player implements YoutubePlayerController {
   final changes = StreamController<YoutubePlayerValue>.broadcast(sync: true);
   final calls = <String>[];
+  final targets = <(String, double?)>[];
   Completer<double>? reading;
+  int reads = 0;
+  double position = 0;
   Completer<void>? seeking;
+  Completer<void>? loading;
+  Completer<void>? playback;
   @override
   YoutubePlayerValue value = YoutubePlayerValue(
     playerState: PlayerState.paused,
@@ -36,29 +57,53 @@ class _Player implements YoutubePlayerController {
   @override
   Stream<YoutubePlayerValue> get stream => changes.stream;
   @override
-  Future<double> get currentTime => reading?.future ?? Future.value(0);
+  Future<double> get currentTime {
+    reads++;
+    return reading?.future ?? Future.value(position);
+  }
+
   @override
   Future<void> cueVideoById({
     required String videoId,
     double? startSeconds,
     double? endSeconds,
-  }) async => calls.add('cue:$videoId');
+  }) async {
+    calls.add('cue:$videoId');
+    targets.add((videoId, startSeconds));
+  }
+
   @override
   Future<void> loadVideoById({
     required String videoId,
     double? startSeconds,
     double? endSeconds,
-  }) async => calls.add('load:$videoId');
+  }) async {
+    calls.add('load:$videoId');
+    targets.add((videoId, startSeconds));
+    await loading?.future;
+  }
+
   @override
-  Future<void> pauseVideo() async => calls.add('pause');
+  Future<void> pauseVideo() async {
+    calls.add('pause');
+    final pending = playback;
+    if (pending != null) await pending.future;
+  }
+
   @override
-  Future<void> playVideo() async => calls.add('play');
+  Future<void> playVideo() async {
+    calls.add('play');
+    final pending = playback;
+    if (pending != null) await pending.future;
+  }
+
   @override
   Future<void> seekTo({
     required double seconds,
     bool allowSeekAhead = false,
   }) async {
     calls.add('seek');
+    targets.add(('seek', seconds));
     await seeking?.future;
   }
 
@@ -85,6 +130,16 @@ void main() {
     client = _Client();
     client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
     session = PartySession('ABCDEFGH', client);
+    client.connectAs(ConnectionStatus.connected);
+    client.incoming.add(
+      const Welcome(
+        you: Member(id: 'guest', name: 'Guest'),
+        host: 'host',
+        state: PlaybackState.empty,
+        members: [],
+        serverNow: 0,
+      ),
+    );
     player = _Player();
     sync = PlayerSync(session, player);
   });
@@ -95,6 +150,232 @@ void main() {
   });
   void update(PlaybackState next) =>
       client.incoming.add(StateUpdate(next, by: 'host'));
+
+  const rejoinWelcome = Welcome(
+    you: Member(id: 'me', name: 'Me'),
+    host: 'me',
+    state: PlaybackState(
+      mediaId: 'dQw4w9WgXcQ',
+      playing: false,
+      position: 100,
+      refTime: 0,
+      rate: 1,
+      version: 2,
+    ),
+    members: [],
+    serverNow: 0,
+  );
+
+  Future<void> readyHost(WidgetTester tester, {bool playing = false}) async {
+    sync.dispose();
+    session.me = const Member(id: 'me', name: 'Me');
+    session.hostId = 'me';
+    session.state = state('dQw4w9WgXcQ', 1, playing: playing);
+    player.value = YoutubePlayerValue(
+      playerState: playing ? PlayerState.playing : PlayerState.paused,
+    );
+    sync = PlayerSync(session, player, now: tester.binding.clock.now);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 4));
+    expect(
+      player.calls,
+      contains(playing ? 'load:dQw4w9WgXcQ' : 'cue:dQw4w9WgXcQ'),
+    );
+    expect(player.reads, greaterThan(0));
+    client.sent.clear();
+  }
+
+  testWidgets(
+    'host tick reads expire without accumulating or reporting late positions',
+    (tester) async {
+      try {
+        await readyHost(tester, playing: true);
+        final abandoned = Completer<double>();
+        player.reading = abandoned;
+        final before = player.reads;
+        await tester.pump(const Duration(seconds: 1));
+        expect(player.reads, before + 1);
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(player.reads, before + 1);
+        expect(client.sent, isEmpty);
+
+        await tester.pump(const Duration(seconds: 1));
+        player.reading = null;
+        abandoned.complete(999);
+        await tester.pump();
+        expect(client.sent, isEmpty);
+        await tester.pump(const Duration(seconds: 1));
+        expect(player.reads, greaterThan(before + 1));
+        player.value = YoutubePlayerValue(playerState: PlayerState.paused);
+        player.changes.add(player.value);
+        await tester.pump();
+        expect(client.sent.single['op'], 'pause');
+        expect(tester.takeException(), isNull);
+      } finally {
+        sync.dispose();
+      }
+    },
+  );
+
+  testWidgets('a pending host tick does not swallow a user playback control', (
+    tester,
+  ) async {
+    try {
+      await readyHost(tester);
+      final pending = Completer<double>();
+      player.reading = pending;
+      await tester.pump(const Duration(seconds: 1));
+      player.reading = null;
+      player.value = YoutubePlayerValue(playerState: PlayerState.playing);
+      player.changes.add(player.value);
+      await tester.pump();
+      expect(client.sent.single['op'], 'play');
+      pending.complete(0);
+      await tester.pump();
+    } finally {
+      sync.dispose();
+    }
+  });
+
+  for (final playing in [true, false]) {
+    testWidgets(
+      'a newer host control supersedes an older tick playing=$playing',
+      (tester) async {
+        try {
+          await readyHost(tester, playing: !playing);
+          final older = Completer<double>();
+          player.reading = older;
+          await tester.pump(const Duration(seconds: 1));
+          player.reading = null;
+          player.value = YoutubePlayerValue(
+            playerState: playing ? PlayerState.playing : PlayerState.paused,
+          );
+          player.changes.add(player.value);
+          await tester.pump();
+          expect(client.sent.single['op'], playing ? 'play' : 'pause');
+          older.complete(999);
+          await tester.pump();
+          expect(client.sent, hasLength(1));
+        } finally {
+          sync.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'reversed host intent discards pending control playing=$playing',
+      (tester) async {
+        try {
+          await readyHost(tester, playing: !playing);
+          final older = Completer<double>();
+          player.reading = older;
+          player.value = YoutubePlayerValue(
+            playerState: playing ? PlayerState.playing : PlayerState.paused,
+          );
+          player.changes.add(player.value);
+          await tester.pump();
+          player.reading = null;
+          player.value = YoutubePlayerValue(
+            playerState: playing ? PlayerState.paused : PlayerState.playing,
+          );
+          player.changes.add(player.value);
+          older.complete(999);
+          await tester.pump();
+          expect(client.sent, isEmpty);
+        } finally {
+          sync.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'periodic ticks preserve pending user intent playing=$playing',
+      (tester) async {
+        try {
+          await readyHost(tester, playing: !playing);
+          final pending = Completer<double>();
+          player.reading = pending;
+          player.value = YoutubePlayerValue(
+            playerState: playing ? PlayerState.playing : PlayerState.paused,
+          );
+          player.changes.add(player.value);
+          await tester.pump();
+          player.reading = null;
+          await tester.pump(const Duration(seconds: 2));
+          expect(client.sent, isEmpty);
+          pending.complete(7);
+          await tester.pump();
+          expect(client.sent.single['op'], playing ? 'play' : 'pause');
+          expect(client.sent.single['pos'], 7);
+        } finally {
+          sync.dispose();
+        }
+      },
+    );
+  }
+
+  for (final action in ['tick', 'play', 'pause', 'ended']) {
+    for (final failure in ['platform', 'timeout', 'deadline']) {
+      testWidgets('host $action recovers after a $failure read failure', (
+        tester,
+      ) async {
+        try {
+          await readyHost(tester, playing: action != 'play');
+          final pending = Completer<double>();
+          player.reading = pending;
+          if (action == 'tick') {
+            await tester.pump(const Duration(seconds: 1));
+          } else {
+            player.value = YoutubePlayerValue(
+              playerState: action == 'play'
+                  ? PlayerState.playing
+                  : action == 'ended'
+                  ? PlayerState.ended
+                  : PlayerState.paused,
+            );
+            player.changes.add(player.value);
+            await tester.pump();
+          }
+          if (failure == 'deadline') {
+            // Only this request stalls; later tick reads have their own answers.
+            player.reading = null;
+            await tester.pump(const Duration(seconds: 5));
+            // An expired end read must also release the end-report guard.
+            pending.complete(999);
+          } else {
+            pending.completeError(
+              failure == 'platform'
+                  ? PlatformException(code: 'player_unavailable')
+                  : TimeoutException('player unavailable'),
+            );
+          }
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          expect(client.sent, isEmpty);
+
+          player.reading = null;
+          if (action == 'tick') {
+            player.position = 7;
+            await tester.pump(const Duration(seconds: 1));
+            expect(client.sent.single['op'], 'seek');
+            expect(client.sent.single['pos'], 7);
+          } else {
+            player.changes.add(player.value);
+            await tester.pump();
+            expect(
+              client.sent.single['op'],
+              action == 'play' ? 'play' : 'pause',
+            );
+            expect(client.sent.single['pos'], 0);
+          }
+        } finally {
+          sync.dispose();
+        }
+      });
+    }
+  }
 
   test(
     'a companion update interrupts an older pending YouTube correction',
@@ -129,18 +410,637 @@ void main() {
     expect(player.calls, isNot(contains('play')));
   });
 
-  test(
-    'a pending host playback read cannot send controls after handover',
-    () async {
-      session.me = const Member(id: 'me', name: 'Me');
-      session.hostId = 'me';
-      session.state = state('dQw4w9WgXcQ', 1);
-      player.reading = Completer<double>();
+  for (final change in [
+    'handover',
+    'disconnect',
+    'clock reset',
+    'handover and back',
+  ]) {
+    testWidgets('a pending host control is discarded after $change', (
+      tester,
+    ) async {
+      try {
+        await readyHost(tester);
+        player.reading = Completer<double>();
+        final before = player.reads;
+        player.changes.add(
+          YoutubePlayerValue(playerState: PlayerState.playing),
+        );
+        expect(player.reads, before + 1);
+        if (change == 'disconnect') {
+          client.connectAs(ConnectionStatus.reconnecting);
+        } else if (change == 'clock reset') {
+          client.clock.reset();
+        } else {
+          client.incoming.add(const MembersUpdate([], host: 'other'));
+          if (change == 'handover and back') {
+            client.incoming.add(const MembersUpdate([], host: 'me'));
+          }
+        }
+        player.reading!.complete(5);
+        await tester.pump();
+        expect(client.sent, isEmpty);
+      } finally {
+        sync.dispose();
+      }
+    });
+  }
+
+  testWidgets('host controls wait for a fresh welcome even with a new clock', (
+    tester,
+  ) async {
+    try {
+      await readyHost(tester);
+      client.connectAs(ConnectionStatus.reconnecting);
+      client.connectAs(ConnectionStatus.connected);
+      client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+      final before = player.reads;
       player.changes.add(YoutubePlayerValue(playerState: PlayerState.playing));
-      session.hostId = 'other';
-      player.reading!.complete(5);
-      await pumpEventQueue();
+      await tester.pump(const Duration(seconds: 1));
+      expect(player.reads, before);
       expect(client.sent, isEmpty);
+    } finally {
+      sync.dispose();
+    }
+  });
+
+  test('a guest read cannot correct after reconnect before welcome', () async {
+    player.reading = Completer<double>();
+    update(state('dQw4w9WgXcQ', 1, playing: true));
+    await pumpEventQueue();
+    client.connectAs(ConnectionStatus.reconnecting);
+    client.connectAs(ConnectionStatus.connected);
+    client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+    player.reading!.complete(0);
+    await pumpEventQueue();
+    expect(player.calls, isEmpty);
+  });
+
+  for (final replacement in ['dQw4w9WgXcQ', 'aqz-KE-bpKQ']) {
+    testWidgets(
+      'guest recovers stalled seek with fresh $replacement position',
+      (tester) async {
+        final seeking = Completer<void>();
+        try {
+          sync.dispose();
+          sync = PlayerSync(session, player, now: tester.binding.clock.now);
+          update(state('dQw4w9WgXcQ', 1));
+          await tester.runAsync(() => pumpEventQueue());
+          await tester.pump();
+          expect(player.calls, ['cue:dQw4w9WgXcQ']);
+          player.calls.clear();
+          player.targets.clear();
+          player.seeking = seeking;
+          update(state('dQw4w9WgXcQ', 2, playing: true));
+          await tester.runAsync(() => pumpEventQueue());
+          await tester.pump();
+          expect(player.calls, ['seek']);
+
+          client.connectAs(ConnectionStatus.reconnecting);
+          client.connectAs(ConnectionStatus.connected);
+          client.incoming.add(
+            Welcome(
+              you: const Member(id: 'guest', name: 'Guest'),
+              host: 'host',
+              state: PlaybackState(
+                mediaId: replacement,
+                playing: false,
+                position: 87,
+                refTime: 0,
+                rate: 1,
+                version: 3,
+              ),
+              members: const [],
+              serverNow: 0,
+            ),
+          );
+          await tester.runAsync(() => pumpEventQueue());
+          await tester.pump();
+          expect(session.clockReady, isFalse);
+          // Native commands stay ordered even beyond the read timeout.
+          await tester.pump(const Duration(seconds: 6));
+          expect(player.calls, ['seek']);
+          seeking.complete();
+          await tester.runAsync(() => pumpEventQueue());
+          await tester.pump();
+          expect(player.calls, ['seek']);
+          expect(client.sent, isEmpty);
+
+          player.seeking = null;
+          client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+          await tester.pump(const Duration(seconds: 1));
+          expect(player.calls, [
+            'seek',
+            replacement == 'dQw4w9WgXcQ' ? 'seek' : 'cue:$replacement',
+          ]);
+          expect(player.targets.last, (
+            replacement == 'dQw4w9WgXcQ' ? 'seek' : replacement,
+            87.0,
+          ));
+          expect(player.calls, isNot(contains('play')));
+          expect(client.sent, isEmpty);
+          expect(tester.takeException(), isNull);
+        } finally {
+          sync.dispose();
+          if (!seeking.isCompleted) seeking.complete();
+        }
+      },
+    );
+  }
+
+  testWidgets('an abandoned read cannot block a fresh welcome indefinitely', (
+    tester,
+  ) async {
+    final abandoned = Completer<double>();
+    try {
+      sync.dispose();
+      sync = PlayerSync(session, player, now: tester.binding.clock.now);
+      player.reading = abandoned;
+      update(state('dQw4w9WgXcQ', 1, playing: true));
+      await tester.pump(const Duration(seconds: 1));
+      expect(player.reads, 1);
+
+      client.connectAs(ConnectionStatus.reconnecting);
+      client.connectAs(ConnectionStatus.connected);
+      client.incoming.add(
+        Welcome(
+          you: const Member(id: 'guest', name: 'Guest'),
+          host: 'host',
+          state: state('aqz-KE-bpKQ', 2),
+          members: const [],
+          serverNow: 0,
+        ),
+      );
+      await tester.pump();
+      expect(session.clockReady, isFalse);
+      expect(player.calls, isEmpty);
+      client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+      player.reading = null;
+
+      // The old read never answers, but the replacement connection recovers.
+      await tester.pump(const Duration(seconds: 4));
+      expect(player.calls, isEmpty);
+      await tester.pump(const Duration(seconds: 1));
+      expect(player.calls, ['cue:aqz-KE-bpKQ']);
+      expect(client.sent, isEmpty);
+
+      // A late answer cannot issue commands for the abandoned playback.
+      abandoned.complete(120);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      expect(player.calls, ['cue:aqz-KE-bpKQ']);
+      expect(client.sent, isEmpty);
+    } finally {
+      sync.dispose();
+      if (!abandoned.isCompleted) abandoned.complete(0);
+    }
+  });
+
+  for (final initial in [
+    PlayerState.unknown,
+    PlayerState.unStarted,
+    PlayerState.cued,
+  ]) {
+    testWidgets('a $initial host cannot rewind a paused room before play', (
+      tester,
+    ) async {
+      sync.dispose();
+      client.incoming.add(rejoinWelcome);
+      player.value = YoutubePlayerValue(playerState: initial);
+      sync = PlayerSync(session, player, now: tester.binding.clock.now);
+      try {
+        // The iframe can expose zero until the first play, long after the
+        // load suppression interval and even the first heartbeat are due.
+        for (var i = 0; i < 35; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(player.calls, ['cue:dQw4w9WgXcQ']);
+        expect(client.sent, isEmpty);
+
+        player.position = 100;
+        player.value = YoutubePlayerValue(playerState: PlayerState.playing);
+        player.changes.add(player.value);
+        await tester.pump();
+        expect(client.sent.single['op'], 'play');
+        expect(client.sent.single['pos'], 100);
+      } finally {
+        sync.dispose();
+      }
+    });
+  }
+
+  testWidgets('a buffering tick cannot pause the first native play', (
+    tester,
+  ) async {
+    final pending = Completer<double>();
+    try {
+      await readyHost(tester);
+      player.value = YoutubePlayerValue(playerState: PlayerState.buffering);
+      player.changes.add(player.value);
+      player.reading = pending;
+      await tester.pump(const Duration(seconds: 1));
+
+      player.reading = null;
+      player.value = YoutubePlayerValue(playerState: PlayerState.playing);
+      player.changes.add(player.value);
+      pending.complete(0);
+      await tester.pump();
+      expect(player.calls, ['cue:dQw4w9WgXcQ']);
+      expect(client.sent.single['op'], 'play');
+    } finally {
+      sync.dispose();
+      if (!pending.isCompleted) pending.complete(0);
+    }
+  });
+
+  testWidgets('a pending host read cannot outlive a return to cued', (
+    tester,
+  ) async {
+    try {
+      await readyHost(tester);
+      final pending = Completer<double>();
+      player.reading = pending;
+      await tester.pump(const Duration(seconds: 1));
+      player.value = YoutubePlayerValue(playerState: PlayerState.cued);
+      player.changes.add(player.value);
+      player.reading = null;
+      pending.complete(50);
+      await tester.pump();
+      expect(client.sent, isEmpty);
+
+      // A real scrub while paused must still reach the room.
+      player.value = YoutubePlayerValue(playerState: PlayerState.paused);
+      player.changes.add(player.value);
+      player.position = 72;
+      await tester.pump(const Duration(seconds: 1));
+      expect(client.sent.single['op'], 'seek');
+      expect(client.sent.single['pos'], 72);
+    } finally {
+      sync.dispose();
+    }
+  });
+
+  for (final playing in [true, false]) {
+    for (final reset in [
+      PlayerState.unknown,
+      PlayerState.cued,
+      PlayerState.unStarted,
+      PlayerState.buffering,
+    ]) {
+      testWidgets(
+        'a pending host ${playing ? 'play' : 'pause'} cannot survive $reset',
+        (tester) async {
+          try {
+            await readyHost(tester, playing: !playing);
+            void emit(PlayerState state) {
+              player.value = YoutubePlayerValue(playerState: state);
+              player.changes.add(player.value);
+            }
+
+            final intent = playing ? PlayerState.playing : PlayerState.paused;
+            final stale = Completer<double>();
+            player.reading = stale;
+            emit(intent);
+            emit(reset);
+            // The renderer recovers before the old position read returns.
+            player.reading = null;
+            player.position = 73;
+            emit(intent);
+            await tester.pump();
+            stale.complete(0);
+            await tester.pump();
+
+            expect(client.sent, hasLength(1));
+            expect(client.sent.single['op'], playing ? 'play' : 'pause');
+            expect(client.sent.single['pos'], 73);
+          } finally {
+            sync.dispose();
+          }
+        },
+      );
+    }
+  }
+
+  testWidgets('a slow host load settles before it can report a seek', (
+    tester,
+  ) async {
+    final loading = Completer<void>();
+    try {
+      await readyHost(tester, playing: true);
+      player.loading = loading;
+      update(
+        const PlaybackState(
+          mediaId: 'aqz-KE-bpKQ',
+          playing: true,
+          position: 100,
+          refTime: 0,
+          rate: 1,
+          version: 2,
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(session.state.mediaId, 'aqz-KE-bpKQ');
+      expect(player.calls.last, 'load:aqz-KE-bpKQ');
+      await tester.pump(const Duration(seconds: 6));
+      expect(client.sent, isEmpty);
+
+      // The command completes before the iframe exposes its new position.
+      loading.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(client.sent, isEmpty);
+
+      player.position = 100;
+      await tester.pump(const Duration(seconds: 3));
+      expect(client.sent.where((message) => message['op'] == 'seek'), isEmpty);
+      client.sent.clear();
+      player.changes.add(YoutubePlayerValue(playerState: PlayerState.paused));
+      await tester.pump();
+      expect(client.sent.single['op'], 'pause');
+    } finally {
+      sync.dispose();
+      if (!loading.isCompleted) loading.complete();
+    }
+  });
+
+  testWidgets('a host handover during a load cannot send late controls', (
+    tester,
+  ) async {
+    final loading = Completer<void>();
+    try {
+      await readyHost(tester, playing: true);
+      player.loading = loading;
+      update(
+        const PlaybackState(
+          mediaId: 'aqz-KE-bpKQ',
+          playing: true,
+          position: 100,
+          refTime: 0,
+          rate: 1,
+          version: 2,
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(player.calls.last, 'load:aqz-KE-bpKQ');
+      await tester.pump(const Duration(seconds: 6));
+      client.incoming.add(const MembersUpdate([], host: 'other'));
+      expect(session.isHost, isFalse);
+
+      loading.complete();
+      player.position = 100;
+      await tester.pump();
+      player.changes.add(YoutubePlayerValue(playerState: PlayerState.paused));
+      await tester.pump(const Duration(seconds: 4));
+      expect(client.sent, isEmpty);
+      expect(player.calls.where((call) => call == 'seek'), isEmpty);
+    } finally {
+      sync.dispose();
+      if (!loading.isCompleted) loading.complete();
+    }
+  });
+
+  for (final (operation, delaySeek) in [
+    ('play', true),
+    ('pause', true),
+    ('seek', true),
+    ('play', false),
+    ('pause', false),
+  ]) {
+    testWidgets(
+      'a host $operation settles after a slow ${delaySeek ? 'seek' : 'command'}',
+      (tester) async {
+        final command = Completer<void>();
+        try {
+          final playing = operation != 'pause';
+          await readyHost(tester, playing: operation != 'play');
+          player.seeking = delaySeek ? command : null;
+          player.playback = delaySeek ? null : command;
+          update(
+            PlaybackState(
+              mediaId: 'dQw4w9WgXcQ',
+              playing: playing,
+              position: 100,
+              refTime: 0,
+              rate: 1,
+              version: 2,
+            ),
+          );
+          // setUp creates the session stream outside the widget test clock.
+          await tester.runAsync(() => pumpEventQueue());
+          await tester.pump();
+          expect(player.calls.last, delaySeek ? 'seek' : operation);
+          await tester.pump(const Duration(seconds: 6));
+          expect(client.sent, isEmpty);
+
+          command.complete();
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          expect(client.sent, isEmpty);
+
+          player.position = 100;
+          player.value = YoutubePlayerValue(
+            playerState: playing ? PlayerState.playing : PlayerState.paused,
+          );
+          await tester.pump(const Duration(seconds: 2));
+          expect(
+            client.sent.where((message) => message['op'] == 'seek'),
+            isEmpty,
+          );
+          client.sent.clear();
+          player.changes.add(
+            YoutubePlayerValue(
+              playerState: playing ? PlayerState.paused : PlayerState.playing,
+            ),
+          );
+          await tester.pump();
+          expect(client.sent.single['op'], playing ? 'pause' : 'play');
+        } finally {
+          sync.dispose();
+          if (!command.isCompleted) command.complete();
+        }
+      },
+    );
+  }
+
+  testWidgets('a slow load stays ordered before a newer title correction', (
+    tester,
+  ) async {
+    final loading = Completer<void>();
+    try {
+      sync.dispose();
+      sync = PlayerSync(session, player, now: tester.binding.clock.now);
+      player.loading = loading;
+      update(state('dQw4w9WgXcQ', 1, playing: true));
+      await tester.pump(const Duration(seconds: 1));
+      expect(player.calls, ['load:dQw4w9WgXcQ']);
+
+      update(state('aqz-KE-bpKQ', 2));
+      await tester.pump(const Duration(seconds: 6));
+      expect(player.calls, ['load:dQw4w9WgXcQ']);
+
+      loading.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      expect(player.calls, ['load:dQw4w9WgXcQ', 'cue:aqz-KE-bpKQ']);
+      expect(client.sent, isEmpty);
+    } finally {
+      sync.dispose();
+      if (!loading.isCompleted) loading.complete();
+    }
+  });
+
+  for (final change in ['disconnect', 'handover']) {
+    test('$change during a correction seek prevents late playback', () async {
+      update(state('dQw4w9WgXcQ', 1));
+      await pumpEventQueue();
+      player.calls.clear();
+      player.seeking = Completer<void>();
+      update(state('dQw4w9WgXcQ', 2, playing: true));
+      await pumpEventQueue();
+      expect(player.calls, ['seek']);
+      if (change == 'disconnect') {
+        client.connectAs(ConnectionStatus.reconnecting);
+      } else {
+        client.incoming.add(const MembersUpdate([], host: 'guest'));
+      }
+      player.seeking!.complete();
+      await pumpEventQueue();
+      expect(player.calls, ['seek']);
+    });
+  }
+
+  for (final change in ['disconnect', 'clock reset', 'handover and back']) {
+    testWidgets('a pending host tick is discarded after $change', (
+      tester,
+    ) async {
+      try {
+        await readyHost(tester);
+        final before = player.reads;
+        player.reading = Completer<double>();
+        await tester.pump(const Duration(seconds: 1));
+        expect(player.reads, before + 1);
+        if (change == 'disconnect') {
+          client.connectAs(ConnectionStatus.reconnecting);
+        } else if (change == 'clock reset') {
+          client.clock.reset();
+        } else {
+          client.incoming.add(const MembersUpdate([], host: 'other'));
+          client.incoming.add(const MembersUpdate([], host: 'me'));
+        }
+        player.reading!.complete(20);
+        await tester.pump();
+        expect(client.sent, isEmpty);
+      } finally {
+        sync.dispose();
+      }
+    });
+  }
+
+  testWidgets('rejoined host catches up after the new clock before reporting', (
+    tester,
+  ) async {
+    try {
+      await readyHost(tester);
+      player.calls.clear();
+      client.connectAs(ConnectionStatus.reconnecting);
+      client.connectAs(ConnectionStatus.connected);
+      client.incoming.add(rejoinWelcome);
+      await tester.pump();
+      expect(player.calls, isEmpty);
+      client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+      player.changes.add(YoutubePlayerValue(playerState: PlayerState.playing));
+      await tester.pump();
+      expect(client.sent, isEmpty);
+      await tester.pump(const Duration(seconds: 1));
+      expect(player.calls, ['seek']);
+      expect(client.sent, isEmpty);
+    } finally {
+      sync.dispose();
+    }
+  });
+
+  for (final source in ['tick', 'playback event']) {
+    testWidgets('an overdue rejoin correction blocks host $source reports', (
+      tester,
+    ) async {
+      final delayed = Completer<double>();
+      try {
+        await readyHost(tester);
+        client.connectAs(ConnectionStatus.reconnecting);
+        client.connectAs(ConnectionStatus.connected);
+        client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+        player.reading = delayed;
+        final before = player.reads;
+        client.incoming.add(rejoinWelcome);
+        await tester.pump(const Duration(seconds: 1));
+        expect(player.reads, before + 1);
+        // Leave the correction pending while later player reads respond.
+        player.reading = null;
+        if (source == 'tick') {
+          await tester.pump(const Duration(seconds: 2));
+        } else {
+          player.changes.add(
+            YoutubePlayerValue(playerState: PlayerState.playing),
+          );
+          await tester.pump();
+        }
+        expect(client.sent, isEmpty);
+        delayed.complete(100);
+        await tester.pump();
+        player.changes.add(
+          YoutubePlayerValue(playerState: PlayerState.playing),
+        );
+        await tester.pump();
+        expect(client.sent.single['op'], 'play');
+      } finally {
+        sync.dispose();
+        if (!delayed.isCompleted) delayed.complete(100);
+      }
+    });
+  }
+
+  for (final playing in [true, false]) {
+    testWidgets('a ready host can still ${playing ? 'play' : 'pause'}', (
+      tester,
+    ) async {
+      try {
+        await readyHost(tester, playing: !playing);
+        final before = player.reads;
+        player.changes.add(
+          YoutubePlayerValue(
+            playerState: playing ? PlayerState.playing : PlayerState.paused,
+          ),
+        );
+        expect(player.reads, before + 1);
+        await tester.pump();
+        expect(client.sent.single['op'], playing ? 'play' : 'pause');
+      } finally {
+        sync.dispose();
+      }
+    });
+  }
+
+  test(
+    'a companion welcome stops YouTube before the new clock is ready',
+    () async {
+      update(state('dQw4w9WgXcQ', 1, playing: true));
+      await pumpEventQueue();
+      expect(player.calls, ['load:dQw4w9WgXcQ']);
+      player.calls.clear();
+      client.connectAs(ConnectionStatus.reconnecting);
+      client.connectAs(ConnectionStatus.connected);
+      client.incoming.add(
+        Welcome(
+          you: const Member(id: 'guest', name: 'Guest'),
+          host: 'host',
+          state: state('nf:80100172', 2, playing: true),
+          members: const [],
+          serverNow: 0,
+        ),
+      );
+      await pumpEventQueue();
+      expect(session.clockReady, isFalse);
+      expect(player.calls, ['pause']);
     },
   );
 

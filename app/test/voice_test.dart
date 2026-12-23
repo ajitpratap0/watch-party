@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:watch_party/sync/protocol.dart';
 import 'package:watch_party/voice/voice_plan.dart';
+import 'package:watch_party/voice/voice_service.dart';
 
 VoicePeer peer(String session, {String user = 'u', bool muted = false}) =>
     VoicePeer(
@@ -12,6 +14,16 @@ VoicePeer peer(String session, {String user = 'u', bool muted = false}) =>
     );
 
 void main() {
+  test(
+    'Android room voice keeps communication routing without taking media focus',
+    () {
+      expect(CloudflareVoice.androidAudioConfiguration.toMap(), {
+        ...AndroidAudioConfiguration.communication.toMap(),
+        'manageAudioFocus': false,
+      });
+    },
+  );
+
   group('planPulls', () {
     test('pulls new peers, never our own session', () {
       final plan = planPulls(

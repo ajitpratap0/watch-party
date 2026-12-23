@@ -41,6 +41,7 @@ class AppShell extends StatelessWidget {
         final user = snap.data;
         if (user == null) return WelcomeScreen(auth: auth, api: api);
         final shell = SignedInShell(
+          key: ValueKey(user.uid),
           userName: user.displayName ?? '',
           isGuest: user.isAnonymous,
           api: api,
@@ -55,6 +56,7 @@ class AppShell extends StatelessWidget {
         if (links == null) return shell;
         final messages = pushMessages;
         return InviteLinkJoiner(
+          key: ValueKey(user.uid),
           links: links,
           api: api,
           child: messages == null
@@ -96,18 +98,22 @@ class _SignedInShellState extends State<SignedInShell> {
   Widget build(BuildContext context) {
     final tabs = [
       HomeScreen(
+        active: _tab == 0,
         api: widget.api,
         userName: widget.userName,
         isGuest: widget.isGuest,
         onManageApps: () => setState(() => _tab = 2),
         onLinkGoogle: widget.onLinkGoogle,
       ),
-      FriendsScreen(api: widget.api, userName: widget.userName),
+      FriendsScreen(
+        active: _tab == 1,
+        api: widget.api,
+        userName: widget.userName,
+      ),
       const AppsScreen(),
     ];
     return Scaffold(
-      backgroundColor: Colors.transparent,
-      extendBody: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       body: AmbientBackdrop(
         child: Column(
           children: [
@@ -166,9 +172,11 @@ class _Brand extends StatelessWidget {
           child: Icon(Icons.smart_display, size: 18, color: s.onPrimary),
         ),
         const SizedBox(width: SyncRoom.gutterSm),
-        Text(
-          'SyncRoom',
-          style: theme.textTheme.titleLarge?.copyWith(letterSpacing: -0.45),
+        Flexible(
+          child: Text(
+            'SyncRoom',
+            style: theme.textTheme.titleLarge?.copyWith(letterSpacing: -0.45),
+          ),
         ),
       ],
     );
@@ -188,10 +196,13 @@ class _ProfileButton extends StatelessWidget {
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: onTap,
-        child: InitialsAvatar(
-          name: name,
-          size: 36,
-          ring: s.primary.withValues(alpha: 0.4),
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: InitialsAvatar(
+            name: name,
+            size: 36,
+            ring: s.primary.withValues(alpha: 0.4),
+          ),
         ),
       ),
     );
@@ -224,16 +235,25 @@ class _NavItem extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Flex(
+              direction: MediaQuery.textScalerOf(context).scale(12) > 16
+                  ? Axis.vertical
+                  : Axis.horizontal,
+              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 16, color: fg),
+                Icon(icon, size: 20, color: fg),
                 const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: theme.textTheme.labelMedium?.copyWith(color: fg),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(color: fg),
+                  ),
                 ),
               ],
             ),

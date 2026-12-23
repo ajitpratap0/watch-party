@@ -104,6 +104,20 @@ describe("/j/:code landing page", () => {
     expect(href).toContain(`S.browser_fallback_url=${encodeURIComponent(`${BASE}/j/K7Q2MXAB?noapp=1`)};end`);
   });
 
+  it("accepts one trailing slash and keeps the canonical Android fallback", async () => {
+    const res = await get("/j/K7Q2MXAB/", { "user-agent": ANDROID_UA });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain(`<meta property="og:url" content="${BASE}/j/K7Q2MXAB">`);
+    expect(html).toContain(`href="${escapeHtml(androidIntentUrl(new URL(`${BASE}/j/K7Q2MXAB`), `${BASE}/j/K7Q2MXAB?noapp=1`))}"`);
+    const fallback = await get("/j/K7Q2MXAB/?noapp=1", { "user-agent": ANDROID_UA });
+    expect(fallback.status).toBe(200);
+    const fallbackHtml = await fallback.text();
+    expect(fallbackHtml).not.toContain("intent://");
+    expect(fallbackHtml).toContain("Don’t have SyncRoom yet?");
+    expect((await get("/j/K7Q2MXAB//")).status).toBe(404);
+  });
+
   it("shows the get-the-app note instead of the button after the fallback", async () => {
     const html = await (await get("/j/K7Q2MXAB?noapp=1", { "user-agent": ANDROID_UA })).text();
     expect(html).not.toContain("intent://");

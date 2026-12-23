@@ -1,17 +1,68 @@
-# SyncRoom release roadmap
+# Release roadmap
 
-**Current milestone — Phase 0, playback and voice on real phones.**
-The immediate decision is whether friends can finish a watch session on
-different networks without losing sync or interrupting the conversation.
-Run the [phone test](phone-test.md) before making that call.
+[Project overview](../README.md) · [Phone checklist](phone-test.md) · [Device results](device-results.md)
 
-## 1. Establish a reliable baseline
+**Can friends on different networks finish a watch party without losing
+the scene or the conversation?** The next run needs a guest phone on a
+second network. Check playback, handover and reconnects from both sides.
+
+Voice join latency is **paused**. [PR #111](https://github.com/ajitpratap0/watch-party/pull/111)
+records the last measurements. The two-second release target remains open.
+
+## Next work in priority order
+
+| Priority | Work | Next concrete action | Completion evidence |
+|---|---|---|---|
+| 1 | Establish guest playback and audible voice | Use an Android phone and an iPhone, one in India and one abroad. Run the [playback, voice and echo checks](phone-test.md). | Per-phone reports, timed controls and recovery, plus listening observations for mute, speech delay and echo. |
+| 2 | Keep the guest in sync after a disconnect | While the guest is offline, switch titles and seek while paused. Reconnect the guest and press Play as host. | The new title, position and host match on both phones. Playback resumes from that position and missed chat stays out of the transcript. |
+| 3 | Verify recovery from a real player stall | Reproduce a startup stall with normal controls, then use **Retry player**. Separately repeat background return and process restart. | Native video resumes at the room position. In-room retry keeps the session and unsent input. A restart allows manual rejoin. Record crash evidence if it fails. |
+| 4 | Finish signed-device invite and account flows | Configure association and test signed Android and iOS builds, links, push, account switching and microphone permission recovery. | Intended room opens once in each app state. Notifications reach the correct account and permission recovery works. |
+| 5 | Exercise a full private beta room | Run eight-person voice, shared-account seating, host transfer and real chat delivery failures. | Listener hears each speaker once after reconnect, mute and leave remain reliable, and delivery observations match both phones. |
+| 6 | Cut a release candidate | Pin the release revision, run the documented gates and repeat device smoke checks against its Worker. | All acceptance gates below have linked evidence on the release revision. |
+
+Keep before-and-after reports for failures reproduced on the same devices.
+For drift, inspect sample gaps, ping and correction history together. For
+echo, try headphones and assess push-to-talk if speaker playback leaks.
+Review the voice provider after measurements identify a transport or audio
+limitation. Video bubbles and a provider migration remain outside this milestone.
+The app supports guest and Google sign-in. Sign in with Apple is still
+unimplemented. Review iOS account requirements before distribution.
+
+## Phase 0 acceptance gates
+
+Use the newest entry in [device results](device-results.md) for the current
+measurements. Earlier runs retain their tested builds and limits there.
+A solo host measurement cannot close a guest or listening gate.
+
+| Gate | Required result | Evidence still needed |
+|---|---|---|
+| Playback drift | Ten-minute YouTube run including India and another country. Each guest p95 absolute drift below 250 ms, with adequate sample span and gaps inspected. | Guest reports from the paired run. |
+| Controls and handover | Start, pause, seek and resume follow within 1 s. Wi-Fi to mobile playback recovery within 5 s. Deliberate host departure transfers control. | Timed observations on both networks. |
+| Voice | Android and iPhone joins under 2 s. Audible recovery within 5 s of network switch. Mute and leave work and speech is intelligible both ways. | Join target remains unmet in completed POCO runs. iPhone, listening and handover checks remain open. |
+| Audio routing and echo | Speaker and headphone checks on both platforms, with listener observations and recorded audio routes. | Two-way listening results. |
+| Player recovery | A real startup stall recovers with **Retry player** while the room and unsent input survive. | A native stall and successful recovery. Keep this gate open until both are observed. |
+
+Phase 0 closes when every row has device evidence meeting its target.
+Repeat a missed target on the same devices before selecting the next code change.
+
+## Private beta journeys
+
+| Journey | Verified locally | Still to verify or build |
+|---|---|---|
+| Resume playback | [Player tests](../app/test/player_sync_race_test.dart) cover a late host position arriving after buffering and a guest seek that finishes after reconnect. [Session tests](../app/test/session_reconnect_test.dart) check that the guest follows the new host and ignores older playback updates. | Rejoin a paused room several minutes into a video. Tap Play once, check the picture and both clocks, then repeat after a title change while the guest is offline. |
+| Create and return | Manual retries with the same account and settings recover the original room after a lost response, including after a preferences reload. Parallel retries consume one quota slot. Migration 0007 preserves existing rooms. | Switch networks during creation on a phone. Reopen the app within 15 minutes and verify the restored settings and original code. |
+| Invite and join | [Routing tests](../app/test/invite_routing_test.dart) cover repeated taps and late lookups after joining a different room. [Registration tests](../app/integration_server_test/push_ownership_e2e_test.dart) verify that late cleanup by the previous account preserves a reassigned device. | Verify links and push delivery on Android and iOS with the app open, backgrounded and closed. Check account switching when registration finishes late or cleanup is offline. |
+| Fill a room | [Ten clients shared eight seats](../app/integration_server_test/handover_e2e_test.dart). Handover changed control on both devices of each affected account. Leaving on one device preserved the other device's control. A [ninth account](../app/integration_server_test/membership_e2e_test.dart) joined when a seat opened. | Repeat handover and departure on physical devices. Verify voice recovery with eight people. |
+| Send chat during a disconnect | [Local socket tests](../app/integration_server_test/chat_reconnect_e2e_test.dart) cover a lost sender echo and messages lost before and after a socket write. When the Worker never received the message, an explicit resend produced one copy on each side. | Cut the network on a phone. Check both transcripts before deciding whether to resend. A missing echo alone does not establish that delivery failed. |
+| Watch in another app | The Flutter client and local Worker shared a countdown and guest position. A new episode clears old reports and offsets. Malformed Netflix and Prime Video links fall back to title search. | Open each service on both platforms, check title search and confirm that guests know when to press play. |
+
+## Regression tests to repeat
 
 The [MVP](https://github.com/ajitpratap0/watch-party/pull/16) includes YouTube
 sync, companion countdowns, chat, reactions, friend presence, invite links,
 push requests and a voice prototype. Check the app and Worker revisions
-before testing and use the [integration tracker](https://github.com/ajitpratap0/watch-party/issues/13)
-for merge order.
+before testing. The [integration tracker](https://github.com/ajitpratap0/watch-party/issues/13)
+records the original merge order.
 
 | Work | Pull request | How to verify |
 |---|---|---|
@@ -20,39 +71,29 @@ for merge order.
 | Phone diagnostics and slow requests | [#21](https://github.com/ajitpratap0/watch-party/pull/21) | Compare the screen and copied report, including voice-only sessions. Stall a request and confirm the UI recovers without resending it. |
 | Reconnects, drafts and presence | [#22](https://github.com/ajitpratap0/watch-party/pull/22) | Drop the host connection, reconnect during the grace period and send the preserved draft. A departed guest cannot invite using stale presence. |
 
-### Evidence needed to complete Phase 0
+## Release candidate checklist
 
-| Test | Acceptance criteria | Status |
-|---|---|---|
-| Playback | Ten-minute YouTube session including India and another country. Each guest's p95 absolute drift is below 250 ms. Inspect gaps before interpreting the result. | Awaiting guest reports |
-| Controls and network changes | Start, pause, seek and resume follow within 1 s. Playback recovers within 5 s of a Wi-Fi to mobile switch. Deliberate host departure transfers control. | Awaiting timed observations |
-| Voice | Android and iPhone join in under 2 s and recover within 5 s of the network switch. Verify mute, leave and intelligible audio in both directions. | Awaiting phone tests |
-| Echo and routing | Compare speaker and headphone results on both platforms. Record device, audio route and how much echo each listener hears. | Awaiting listening tests |
-
-If a run misses a target, reproduce it on the same devices and keep
-before-and-after reports. For large drift, check sample gaps, ping and
-corrections together. For echo, try headphones first and assess push-to-talk
-if speaker playback still leaks. Review the voice provider only after the
-results identify a transport or audio limitation.
-
-## 2. Finish the private beta journey
-
-| Journey | Verified locally | Still to verify or build |
-|---|---|---|
-| Create and return | Manual retries with the same account and settings recover the original room after a lost response, including after a preferences reload. Parallel retries consume one quota slot. Migration 0007 preserves existing rooms. | Switch networks during creation on a phone. Reopen the app within 15 minutes and verify the restored settings and original code. |
-| Invite and join | Invite routing tests cover repeated taps. Sign-out attempts to remove device registrations even when a response was lost. | Verify links and push delivery on Android and iOS with the app open, backgrounded and closed. Check account switching when a registration finishes late or cleanup is offline. |
-| Stay together | Eight clients joined. A ninth could enter when a seat opened. Extra devices shared a seat and host role. In a forced disconnect, offline chat sends and missed broadcasts were not replayed. After reconnect, each participant saw the manual resend once. | Verify voice recovery with eight people. Check messages already in flight at the moment of network loss. |
-| Watch in another app | The Flutter client and local Worker shared a countdown and guest position. A new episode clears old reports and offsets. Malformed Netflix and Prime Video links fall back to title search. | Open each service on both platforms, check title search and confirm that guests know when to press play. |
-
-## 3. Prepare a release candidate
-
-- Verify guest and Google sign-in on signed device builds, Android signing
+- [ ] All Phase 0 gates and private beta device journeys have evidence on
+  the candidate app and Worker revisions.
+- [ ] Guest and Google sign-in work on signed builds. Confirm Android signing
   fingerprints, iOS account requirements and the App Check rollout plan.
-- Verify Android and iOS link association, FCM and APNs delivery, microphone
-  permission denial and recovery. Record results without storing credentials.
-- Exercise migrations against a disposable database. Require the documented
-  app, Worker, end-to-end and native build checks on the release revision.
-  Confirm the app points to the intended Worker and repeat the phone checks.
+- [ ] Android App Links and iOS Universal Links are configured and verified with the approved
+  signing fingerprint, app identifier and invite path. Follow
+  [invite deployment](deployment.md#invite-links) and test open and closed apps.
+  Check the [latest association results](device-results.md) before testing. If
+  either list is empty, use the room code while you finish that platform’s setup.
+- [ ] FCM and APNs deliver to the intended account. Microphone permission
+  denial and recovery work. Save results without credentials or device tokens.
+- [ ] Run `npm test` from `server/` on the release revision. The
+  [D1 upgrade test](../server/test/migration-upgrade.test.ts) fills a disposable
+  database through 0006, applies 0007 and checks existing data, compatibility
+  with clients omitting creation keys and key uniqueness per host.
+- [ ] Pass app, Worker, end-to-end and native build gates documented in
+  [development](development.md). Use the [Flutter guide](../app/README.md) for
+  app commands and [architecture](architecture.md) when investigating failures.
+- [ ] Confirm the installed app calls the intended Worker, then repeat
+  playback, join, leave and invite smoke checks on both platforms.
 
-Keep camera bubbles and any voice-provider migration separate from this
-milestone. Neither is needed to collect the first playback and audio results.
+A release candidate is ready when every box has passing evidence and open
+issues no longer contradict the acceptance gates. Keep any remaining scope
+explicit in release notes.

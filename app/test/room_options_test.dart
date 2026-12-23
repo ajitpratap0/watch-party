@@ -71,18 +71,36 @@ class _Voice extends CloudflareVoice {
   int reannouncements = 0;
   int leaves = 0;
   bool? mutedAtJoin;
+  Completer<void>? joinResult;
+  Completer<void>? leaveResult;
+  int joins = 0;
+
+  @override
+  bool hourlyLimitReached = false;
+
+  @override
+  DateTime? hourlyRetryAt;
 
   @override
   void reannounce() => reannouncements++;
   @override
   Future<void> leave() async {
     leaves++;
+    await leaveResult?.future;
     status.value = VoiceStatus.off;
   }
 
   @override
   Future<void> join() async {
+    joins++;
     mutedAtJoin = muted.value;
+    if (joinResult != null) {
+      status.value = VoiceStatus.joining;
+      await joinResult!.future;
+      return;
+    }
+    hourlyLimitReached = true;
+    status.value = VoiceStatus.failed;
     throw ApiException(429, 'private server detail');
   }
 }
@@ -97,6 +115,7 @@ void main() {
     session = PartySession('ABCDEFGH', client)..voice = voice;
   });
   tearDown(() async {
+    voice.leaveResult = null;
     session.dispose();
     await voice.dispose();
   });
@@ -243,6 +262,56 @@ void main() {
     },
   );
 
+  testWidgets('hourly limit remains visible after the toast expires', (
+    tester,
+  ) async {
+    client.welcome();
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await mount(tester);
+    tester.view.physicalSize = const Size(360, 800) * 3;
+    await tester.pump();
+    await tester.tap(find.text('Join voice'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.text('HOURLY LIMIT'), findsOneWidget);
+    expect(
+      find.byTooltip(
+        'You’ve reached the hourly voice limit. Try joining again later.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Join voice'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('quota estimate uses localized time after the toast expires', (
+    tester,
+  ) async {
+    client.welcome();
+    voice.hourlyRetryAt = DateTime(2026, 12, 19, 21, 5, 1);
+    await mount(tester);
+    await tester.tap(find.text('Join voice'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pump(const Duration(milliseconds: 500));
+    final context = tester.element(find.text('HOURLY LIMIT'));
+    final time = MaterialLocalizations.of(context).formatTimeOfDay(
+      const TimeOfDay(hour: 21, minute: 6),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
+    expect(
+      find.byTooltip(
+        'You’ve reached the hourly voice limit. Estimated retry after $time.',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('join muted applies before the microphone can be published', (
     tester,
   ) async {
@@ -252,6 +321,56 @@ void main() {
     await tester.pump();
     expect(voice.mutedAtJoin, isTrue);
   });
+
+  testWidgets(
+    'joining voice exposes progress and an accessible cancel action',
+    (tester) async {
+      client.welcome();
+      await mount(tester);
+      final reactionPosition = tester.getTopLeft(find.text('React'));
+      voice.status.value = VoiceStatus.joining;
+      await tester.pump();
+      expect(tester.getTopLeft(find.text('React')), reactionPosition);
+      expect(find.bySemanticsLabel('Connecting to voice'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Join voice'), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      expect(voice.leaves, 1);
+      expect(find.text('Join voice'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(tester.getTopLeft(find.text('React')), reactionPosition);
+      voice.status.value = VoiceStatus.live;
+      await tester.pump();
+      expect(tester.getTopLeft(find.text('React')), reactionPosition);
+    },
+  );
+
+  for (final size in [const Size(320, 568), const Size(873, 393)]) {
+    for (final scale in [1.0, 1.5, 2.0]) {
+      testWidgets('voice progress fits ${size.width} dp at text $scale', (
+        tester,
+      ) async {
+        client.welcome();
+        voice.status.value = VoiceStatus.joining;
+        await mount(tester);
+        tester.view.physicalSize = size * 3;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await tester.ensureVisible(find.text('Cancel'));
+        await tester.pump();
+        expect(find.text('Cancel').hitTestable(), findsOneWidget);
+        final target = find.ancestor(
+          of: find.text('Cancel'),
+          matching: find.byType(TextButton),
+        );
+        expect(tester.getSize(target).height, greaterThanOrEqualTo(48));
+      });
+    }
+  }
 
   testWidgets('voice quota failure explains when to retry without raw errors', (
     tester,
@@ -265,4 +384,35 @@ void main() {
     expect(find.textContaining('hourly voice limit'), findsOneWidget);
     expect(find.textContaining('private server detail'), findsNothing);
   });
+
+  testWidgets(
+    'cancelled join suppresses late failure and blocks duplicate taps',
+    (tester) async {
+      client.welcome();
+      voice.joinResult = Completer<void>();
+      voice.leaveResult = Completer<void>();
+      addTearDown(() {
+        if (!voice.joinResult!.isCompleted) voice.joinResult!.complete();
+        final leaving = voice.leaveResult;
+        if (leaving != null && !leaving.isCompleted) leaving.complete();
+      });
+      await mount(tester);
+      await tester.tap(find.text('Join voice'));
+      await tester.tap(find.text('Join voice'), warnIfMissed: false);
+      await tester.pump();
+      expect(voice.joins, 1);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      expect(find.text('Cancelling…'), findsOneWidget);
+      voice.joinResult!.completeError(
+        ApiException(503, 'private server detail'),
+      );
+      await tester.pump();
+      expect(find.textContaining('Voice didn’t connect'), findsNothing);
+      voice.leaveResult!.complete();
+      await tester.pump();
+      expect(find.text('Join voice'), findsOneWidget);
+      expect(find.textContaining('private server detail'), findsNothing);
+    },
+  );
 }

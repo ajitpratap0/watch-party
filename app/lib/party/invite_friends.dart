@@ -80,6 +80,7 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
           widget.code.toUpperCase();
 
   Future<void> _send() async {
+    if (_busy) return;
     final ids = _selected.toList();
     if (ids.isEmpty) return;
     setState(() {

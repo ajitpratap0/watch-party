@@ -25,7 +25,7 @@ import type { Env } from "./env";
 import { Sfu, SfuError, parseSessionDescription, parseTracks } from "./sfu";
 import { presenceJoin, presenceLeave, presenceSafely } from "./presence";
 import { roomOptions, type RoomOptions } from "./room-options";
-import { reserveVoiceSession } from "./voice-session-limit";
+import { reserveVoiceSession, voiceRetryAfterSeconds } from "./voice-session-limit";
 
 /** Header the Worker sets after verifying the session; never trusted from clients. */
 export const USER_HEADER = "x-wp-user";
@@ -52,7 +52,7 @@ const MSG_PER_SEC = 10;
 const AT_BURST = 3;
 const AT_PER_SEC = 0.5;
 
-export type VoiceOp = "ice" | "session" | "tracks" | "renegotiate" | "close";
+export type VoiceOp = "ice" | "session" | "publish" | "tracks" | "renegotiate" | "close";
 export interface VoiceResult {
   status: number;
   body: Record<string, unknown>;
@@ -201,7 +201,52 @@ export class PartyRoom extends Server<Env> {
     const sfu = this.sfu();
     if (!sfu) return { status: 503, body: { error: "voice_unavailable" } };
     try {
-      if (op === "ice") return { status: 200, body: { iceServers: await sfu.iceServers() } };
+      if (op === "ice") return { status: 200, body: { iceServers: await sfu.iceServers(), supportsPublish: true } };
+      if (op === "publish") {
+        const offer = parseSessionDescription(body?.sessionDescription);
+        const tracks = parseTracks(body?.tracks);
+        if (!offer || offer.type !== "offer" || !tracks || tracks.length !== 1 ||
+            tracks[0].location !== "local" || tracks[0].trackName !== "mic" ||
+            Object.hasOwn(body, "sessionId")) {
+          return { status: 400, body: { error: "bad_publication" } };
+        }
+        const started = performance.now();
+        let reserved: boolean;
+        try {
+          reserved = await reserveVoiceSession(this.env.DB, userId);
+        } catch {
+          return { status: 503, body: { error: "voice_unavailable" } };
+        }
+        if (!reserved) {
+          const retryAfterSeconds = await voiceRetryAfterSeconds(this.env.DB, userId);
+          return { status: 429, body: { error: "rate_limited", ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }) } };
+        }
+        const reservedAt = performance.now();
+        const created = await sfu.newSession();
+        const allocatedAt = performance.now();
+        const sessionId = created?.sessionId;
+        if (typeof sessionId !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(sessionId)) {
+          return { status: 502, body: { error: "sfu_error" } };
+        }
+        // Membership or room settings may change during allocation.
+        if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
+        if (!this.options.voiceOn) return { status: 403, body: { error: "voice_disabled" } };
+        await this.ctx.storage.put(SFU_KEY(sessionId), userId);
+        if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
+        const ownedAt = performance.now();
+        const result = await sfu.newTracks(sessionId, { sessionDescription: offer, tracks });
+        const publishedAt = performance.now();
+        if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
+        // Elapsed phases only. Reserve this field after spreading upstream data
+        // so the media service cannot substitute its own measurements.
+        const publishTimingMs = {
+          quota: Math.floor(reservedAt - started),
+          session: Math.floor(allocatedAt - reservedAt),
+          ownership: Math.floor(ownedAt - allocatedAt),
+          tracks: Math.floor(publishedAt - ownedAt),
+        };
+        return { status: 200, body: { ...result, sessionId, publishTimingMs } };
+      }
       if (op === "session") {
         let reserved: boolean;
         try {
@@ -209,9 +254,16 @@ export class PartyRoom extends Server<Env> {
         } catch {
           return { status: 503, body: { error: "voice_unavailable" } };
         }
-        if (!reserved) return { status: 429, body: { error: "rate_limited" } };
+        if (!reserved) {
+          const retryAfterSeconds = await voiceRetryAfterSeconds(this.env.DB, userId);
+          return { status: 429, body: { error: "rate_limited", ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }) } };
+        }
         const { sessionId } = await sfu.newSession();
+        // Match combined publication when membership ends during allocation.
+        if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
+        if (!this.options.voiceOn) return { status: 403, body: { error: "voice_disabled" } };
         await this.ctx.storage.put(SFU_KEY(sessionId), userId);
+        if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
         return { status: 201, body: { sessionId } };
       }
       const sessionId = body?.sessionId;
@@ -230,7 +282,9 @@ export class PartyRoom extends Server<Env> {
               return { status: 403, body: { error: "unknown_session" } };
             }
           }
-          return { status: 200, body: (await sfu.newTracks(sessionId, { sessionDescription: sdp, tracks })) };
+          const result = await sfu.newTracks(sessionId, { sessionDescription: sdp, tracks });
+          if (!this.presentUserIds().includes(userId)) return { status: 403, body: { error: "not_in_party" } };
+          return { status: 200, body: result };
         }
         case "renegotiate":
           if (!sdp) return { status: 400, body: { error: "answer_required" } };
@@ -249,7 +303,7 @@ export class PartyRoom extends Server<Env> {
         }
       }
     } catch (e) {
-      if (e instanceof SfuError) return { status: 502, body: { error: "sfu_error", detail: e.message } };
+      if (e instanceof SfuError) return { status: 502, body: { error: "sfu_error" } };
       throw e;
     }
     return { status: 404, body: { error: "unknown_op" } };

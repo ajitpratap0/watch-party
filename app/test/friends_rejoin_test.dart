@@ -1,0 +1,352 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/api/api_client.dart';
+import 'package:watch_party/friends/friends_screen.dart';
+import 'package:watch_party/party/join_party_screen.dart';
+import 'package:watch_party/shell/app_shell.dart';
+
+import 'support/harness.dart';
+
+class _Observer extends NavigatorObserver {
+  int previews = 0;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is JoinPartyRoute) previews++;
+  }
+}
+
+http.Response _party(String code) => http.Response(
+  jsonEncode({'id': code, 'title': code, 'hostUserId': 'host'}),
+  200,
+);
+
+ApiClient _api(
+  Future<http.Response> Function(http.Request) respond, {
+  bool watching = false,
+}) => ApiClient(
+  base: Uri.parse('http://test'),
+  token: () async => 'test',
+  httpClient: MockClient((request) {
+    if (request.url.path == '/api/voice') {
+      return Future.value(http.Response('{"enabled":false}', 200));
+    }
+    if (request.url.path == '/api/friends') {
+      return Future.value(
+        http.Response(
+          jsonEncode({
+            'code': 'TESTER',
+            'friends': [
+              if (watching)
+                {
+                  'id': 'friend',
+                  'name': 'Friend',
+                  'presence': {
+                    'state': 'watching',
+                    'partyId': 'ABCDEFGH',
+                    'partyTitle': 'Live room',
+                    'since': 0,
+                  },
+                },
+            ],
+          }),
+          200,
+        ),
+      );
+    }
+    return respond(request);
+  }),
+);
+
+const _recent = {
+  'recent_room_codes': ['ABCDEFGH', 'K7Q2MXAB'],
+  'recent_room_titles': ['Recent A', 'Recent B'],
+};
+
+Finder _join(int index) => find.widgetWithText(FilledButton, 'Join').at(index);
+
+void main() {
+  Future<void> prepare(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+  }
+
+  Future<_Observer> mount(WidgetTester tester, ApiClient api) async {
+    await prepare(tester);
+    final observer = _Observer();
+    await tester.pumpWidget(
+      app(
+        await testPrefs(_recent),
+        Navigator(
+          observers: [observer],
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (_) => Scaffold(
+              body: FriendsScreen(api: api, userName: 'Tester'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return observer;
+  }
+
+  testWidgets('duplicate room taps look up once and allow return', (
+    tester,
+  ) async {
+    final response = Completer<http.Response>();
+    var requests = 0;
+    final observer = await mount(
+      tester,
+      _api((_) async {
+        requests++;
+        return requests == 1 ? response.future : _party('ABCDEFGH');
+      }),
+    );
+    await tester.tap(_join(0));
+    await tester.tap(_join(0));
+    await tester.pump();
+    expect(requests, 1);
+    response.complete(_party('ABCDEFGH'));
+    await tester.pumpAndSettle();
+    expect(observer.previews, 1);
+    Navigator.of(tester.element(find.byType(JoinPartyScreen))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(_join(0));
+    await tester.pumpAndSettle();
+    expect(requests, 2);
+    expect(observer.previews, 2);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('friend presence and recent history share one pending lookup', (
+    tester,
+  ) async {
+    final response = Completer<http.Response>();
+    var requests = 0;
+    final observer = await mount(
+      tester,
+      _api((_) {
+        requests++;
+        return response.future;
+      }, watching: true),
+    );
+    // The live friend's room is also the first recent room.
+    await tester.tap(_join(0));
+    await tester.tap(_join(1));
+    await tester.pump();
+    expect(requests, 1);
+    response.complete(_party('ABCDEFGH'));
+    await tester.pumpAndSettle();
+    expect(observer.previews, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final fails in [false, true]) {
+    testWidgets(
+      'an older room ${fails ? 'error' : 'response'} cannot cover the latest selection',
+      (tester) async {
+        final old = Completer<http.Response>();
+        final observer = await mount(
+          tester,
+          _api(
+            (request) async => request.url.path.endsWith('ABCDEFGH')
+                ? old.future
+                : _party('K7Q2MXAB'),
+          ),
+        );
+        await tester.tap(_join(0));
+        await tester.pump();
+        await tester.tap(_join(1));
+        await tester.pumpAndSettle();
+        old.complete(
+          fails ? http.Response('missing', 404) : _party('ABCDEFGH'),
+        );
+        await tester.pumpAndSettle();
+        expect(observer.previews, 1);
+        expect(
+          tester.widget<JoinPartyScreen>(find.byType(JoinPartyScreen)).party.id,
+          'K7Q2MXAB',
+        );
+        expect(find.textContaining('No room with that code'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'a covered room ${fails ? 'error' : 'response'} stays cancelled after return',
+      (tester) async {
+        final response = Completer<http.Response>();
+        var requests = 0;
+        final observer = await mount(
+          tester,
+          _api((_) async {
+            requests++;
+            return requests == 1 ? response.future : _party('ABCDEFGH');
+          }),
+        );
+        await tester.tap(_join(0));
+        await tester.pump();
+        final navigator = Navigator.of(
+          tester.element(find.byType(FriendsScreen)),
+        );
+        unawaited(
+          navigator.push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: Text('Another page')),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        navigator.pop();
+        await tester.pumpAndSettle();
+        response.complete(
+          fails ? http.Response('missing', 404) : _party('ABCDEFGH'),
+        );
+        await tester.pumpAndSettle();
+        expect(observer.previews, 0);
+        expect(find.textContaining('No room with that code'), findsNothing);
+        await tester.tap(_join(0));
+        await tester.pumpAndSettle();
+        expect(observer.previews, 1);
+        expect(requests, 2);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final returnToFriends in [false, true]) {
+    testWidgets(
+      'leaving Friends cancels its lookup${returnToFriends ? ' even after returning' : ''}',
+      (tester) async {
+        await prepare(tester);
+        final response = Completer<http.Response>();
+        var requests = 0;
+        await tester.pumpWidget(
+          app(
+            await testPrefs(_recent),
+            SignedInShell(
+              initialTab: 1,
+              userName: 'Tester',
+              isGuest: false,
+              api: _api((_) async {
+                requests++;
+                return requests == 1 ? response.future : _party('ABCDEFGH');
+              }),
+              onProfile: () {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(_join(0));
+        await tester.pump();
+        await tester.tap(find.text('Apps'));
+        await tester.pumpAndSettle();
+        if (returnToFriends) {
+          await tester.tap(find.text('Friends'));
+          await tester.pumpAndSettle();
+        }
+        response.complete(_party('ABCDEFGH'));
+        await tester.pumpAndSettle();
+        expect(find.byType(JoinPartyScreen), findsNothing);
+        if (!returnToFriends) {
+          await tester.tap(find.text('Friends'));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(_join(0));
+        await tester.pumpAndSettle();
+        expect(requests, 2);
+        expect(find.byType(JoinPartyScreen), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('a failed lookup can be explicitly retried', (tester) async {
+    var requests = 0;
+    final observer = await mount(
+      tester,
+      _api((_) async {
+        requests++;
+        return requests == 1
+            ? http.Response('missing', 404)
+            : _party('ABCDEFGH');
+      }),
+    );
+    await tester.tap(_join(0));
+    await tester.pumpAndSettle();
+    expect(find.text('No room with that code'), findsOneWidget);
+    await tester.tap(_join(0));
+    await tester.pumpAndSettle();
+    expect(requests, 2);
+    expect(observer.previews, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an account remount discards the previous lookup', (
+    tester,
+  ) async {
+    await prepare(tester);
+    final response = Completer<http.Response>();
+    final api = _api((_) => response.future);
+    final prefs = await testPrefs(_recent);
+    Widget shell(String account) => app(
+      prefs,
+      Scaffold(
+        body: FriendsScreen(
+          key: ValueKey(account),
+          api: api,
+          userName: account,
+        ),
+      ),
+    );
+    await tester.pumpWidget(shell('First account'));
+    await tester.pumpAndSettle();
+    await tester.tap(_join(0));
+    await tester.pump();
+    await tester.pumpWidget(shell('Next account'));
+    response.complete(_party('ABCDEFGH'));
+    await tester.pumpAndSettle();
+    expect(find.byType(JoinPartyScreen), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('replacing the API cancels a lookup and allows a new selection', (
+    tester,
+  ) async {
+    await prepare(tester);
+    final response = Completer<http.Response>();
+    final oldApi = _api((_) => response.future);
+    final newApi = _api((_) async => _party('K7Q2MXAB'));
+    final prefs = await testPrefs(_recent);
+    Widget shell(ApiClient api) => app(
+      prefs,
+      Scaffold(
+        body: FriendsScreen(api: api, userName: 'Tester'),
+      ),
+    );
+    await tester.pumpWidget(shell(oldApi));
+    await tester.pumpAndSettle();
+    await tester.tap(_join(0));
+    await tester.pump();
+    await tester.pumpWidget(shell(newApi));
+    await tester.tap(_join(1));
+    await tester.pumpAndSettle();
+    response.complete(_party('ABCDEFGH'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<JoinPartyScreen>(find.byType(JoinPartyScreen)).party.id,
+      'K7Q2MXAB',
+    );
+    expect(find.byType(JoinPartyScreen, skipOffstage: false), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

@@ -66,6 +66,207 @@ describe("voice", () => {
     expect(await (await api("/api/voice")).json()).toEqual({ enabled: true });
   });
 
+  it("publishes the first mic with one owned session reservation", async () => {
+    const code = await newParty(alice);
+    const socket = await join(code, alice);
+    await socket.next("welcome");
+    const listener = await join(code, bob);
+    await listener.next("welcome");
+    const sfu = await withFakeSfu(code);
+    await env.DB.prepare("DELETE FROM voice_session_log WHERE user_id = ?").bind("alice").run();
+    try {
+      const ice = await (await voice(code, "ice", alice)).json<{ supportsPublish: boolean }>();
+      expect(ice.supportsPublish).toBe(true);
+      const reply = await voice(code, "publish", alice, {
+        sessionDescription: { type: "offer", sdp: "v=0 offer" },
+        tracks: [{ location: "local", mid: "0", trackName: "mic" }],
+      });
+      expect(reply.status).toBe(200);
+      expect(await reply.json()).toMatchObject({ sessionId: "sess-1", sessionDescription: { type: "answer" } });
+      expect(sfu.calls.map(c => c.path)).toEqual(["/sessions/new", "/sessions/sess-1/tracks/new"]);
+      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM voice_session_log WHERE user_id = 'alice'").first<{ n: number }>();
+      expect(count?.n).toBe(1);
+      const denied = await voice(code, "tracks", bob, {
+        sessionId: "sess-1", tracks: [{ location: "local", mid: "0", trackName: "mic" }],
+      });
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toEqual({ error: "not_your_session" });
+      socket.send({ t: "voice", sessionId: "sess-1", track: "mic", muted: false });
+      expect((await listener.next("voice")).peers).toEqual([
+        expect.objectContaining({ userId: "alice", sessionId: "sess-1", track: "mic" }),
+      ]);
+      const own = await (await voice(code, "session", bob)).json<{ sessionId: string }>();
+      const pull = await voice(code, "tracks", bob, {
+        sessionId: own.sessionId,
+        tracks: [{ location: "remote", sessionId: "sess-1", trackName: "mic" }],
+      });
+      expect(pull.status).toBe(200);
+      expect(await pull.json()).toMatchObject({ sessionDescription: { type: "offer" } });
+    } finally {
+      listener.ws.close();
+      socket.ws.close();
+    }
+  });
+
+  it("rejects malformed initial publication before quota or allocation", async () => {
+    const code = await newParty(alice);
+    const socket = await join(code, alice);
+    await socket.next("welcome");
+    const sfu = await withFakeSfu(code);
+    await env.DB.prepare("DELETE FROM voice_session_log WHERE user_id = ?").bind("alice").run();
+    const offer = { type: "offer", sdp: "v=0 offer" };
+    const mic = { location: "local", mid: "0", trackName: "mic" };
+    try {
+      for (const body of [{}, { sessionDescription: offer, tracks: [mic], sessionId: "injected" },
+        { sessionDescription: { ...offer, type: "answer" }, tracks: [mic] },
+        { sessionDescription: offer, tracks: [mic, mic] },
+        { sessionDescription: offer, tracks: [{ location: "remote", sessionId: "x", trackName: "mic" }] },
+        { sessionDescription: offer, tracks: [{ ...mic, trackName: "camera" }] }]) {
+        expect((await voice(code, "publish", alice, body)).status).toBe(400);
+      }
+      expect(sfu.calls).toHaveLength(0);
+      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM voice_session_log WHERE user_id = 'alice'").first<{ n: number }>();
+      expect(count?.n).toBe(0);
+    } finally { socket.ws.close(); }
+  });
+
+  it("combined publication preserves admission and hourly quota", async () => {
+    const code = await newParty(alice);
+    const socket = await join(code, alice);
+    await socket.next("welcome");
+    const sfu = await withFakeSfu(code);
+    const body = { sessionDescription: { type: "offer", sdp: "v=0 offer" }, tracks: [{ location: "local", mid: "0", trackName: "mic" }] };
+    try {
+      expect((await voice(code, "publish", eve, body)).status).toBe(403);
+      await env.DB.prepare("DELETE FROM voice_session_log WHERE user_id = ?").bind("alice").run();
+      const { reserveVoiceSession } = await import("../src/voice-session-limit");
+      for (let i = 0; i < 30; i++) await reserveVoiceSession(env.DB, "alice");
+      expect((await voice(code, "publish", alice, body)).status).toBe(429);
+      expect(sfu.calls).toHaveLength(0);
+    } finally { socket.ws.close(); }
+  });
+
+  it("rejects invalid upstream allocation before publication", async () => {
+    const code = await newParty(alice);
+    const socket = await join(code, alice);
+    await socket.next("welcome");
+    await env.DB.prepare("DELETE FROM voice_session_log WHERE user_id = ?").bind("alice").run();
+    let calls = 0;
+    const stub = env.PartyRoom.get(env.PartyRoom.idFromName(code));
+    await runInDurableObject(stub, (room: PartyRoom) => {
+      (room as unknown as { sfuFetch: typeof fetch }).sfuFetch = async () => {
+        calls++;
+        return Response.json({ sessionId: "unsafe/session", secret: "private" });
+      };
+    });
+    try {
+      const response = await voice(code, "publish", alice, { sessionDescription: { type: "offer", sdp: "v=0 offer" }, tracks: [{ location: "local", mid: "0", trackName: "mic" }] });
+      expect(response.status).toBe(502);
+      expect(await response.json()).toEqual({ error: "sfu_error" });
+      expect(calls).toBe(1);
+    } finally { socket.ws.close(); }
+  });
+
+  it("stops publication when membership ends during allocation", async () => {
+    const code = await newParty(alice);
+    const socket = await join(code, alice);
+    await socket.next("welcome");
+    await env.DB.prepare("DELETE FROM voice_session_log WHERE user_id = ?").bind("alice").run();
+    let calls = 0;
+    const stub = env.PartyRoom.get(env.PartyRoom.idFromName(code));
+    await runInDurableObject(stub, (room: PartyRoom) => {
+      const boundary = room as unknown as { sfuFetch: typeof fetch; presentUserIds(): string[] };
+      boundary.sfuFetch = async () => {
+        calls++;
+        boundary.presentUserIds = () => [];
+        return Response.json({ sessionId: "allocated" });
+      };
+    });
+    try {
+      const response = await voice(code, "publish", alice, { sessionDescription: { type: "offer", sdp: "v=0 offer" }, tracks: [{ location: "local", mid: "0", trackName: "mic" }] });
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ error: "not_in_party" });
+      expect(calls).toBe(1);
+    } finally { socket.ws.close(); }
+  });
+
+  it("does not allocate for voice-disabled rooms", async () => {
+    const created = await api("/api/parties", alice, { method: "POST", body: JSON.stringify({ voiceOn: false }) });
+    const { id: code } = await created.json<{ id: string }>();
+    const socket = await join(code, alice);
+    await socket.next("welcome");
+    const sfu = await withFakeSfu(code);
+    try {
+      expect((await voice(code, "publish", alice, { sessionDescription: { type: "offer", sdp: "v=0 offer" }, tracks: [{ location: "local", mid: "0", trackName: "mic" }] })).status).toBe(403);
+      expect(sfu.calls).toHaveLength(0);
+    } finally { socket.ws.close(); }
+  });
+
+  it("keeps failed allocations charged and hides upstream details", async () => {
+    const code = await newParty(alice);
+    const socket = await join(code, alice);
+    await socket.next("welcome");
+    await env.DB.prepare("DELETE FROM voice_session_log WHERE user_id = ?").bind("alice").run();
+    let calls = 0;
+    const stub = env.PartyRoom.get(env.PartyRoom.idFromName(code));
+    await runInDurableObject(stub, (room: PartyRoom) => {
+      (room as unknown as { sfuFetch: typeof fetch }).sfuFetch = async () => {
+        calls++;
+        return Response.json({ errorDescription: "private upstream details" }, { status: 503 });
+      };
+    });
+    try {
+      const response = await voice(code, "publish", alice, { sessionDescription: { type: "offer", sdp: "v=0 offer" }, tracks: [{ location: "local", mid: "0", trackName: "mic" }] });
+      expect(response.status).toBe(502);
+      expect(await response.json()).toEqual({ error: "sfu_error" });
+      expect(calls).toBe(1);
+      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM voice_session_log WHERE user_id = 'alice'").first<{ n: number }>();
+      expect(count?.n).toBe(1);
+    } finally { socket.ws.close(); }
+  });
+
+  for (const op of ["session", "tracks", "renegotiate", "close"]) {
+    it(`hides upstream details for legacy ${op} and permits a manual retry`, async () => {
+      const code = await newParty(alice);
+      const socket = await join(code, alice);
+      await socket.next("welcome");
+      await env.DB.prepare("DELETE FROM voice_session_log WHERE user_id = ?").bind("alice").run();
+      const sfu = await withFakeSfu(code);
+      const { sessionId } = await (await voice(code, "session", alice)).json<{ sessionId: string }>();
+      const body = {
+        sessionId,
+        sessionDescription: { type: op === "renegotiate" ? "answer" : "offer", sdp: "v=0 fake" },
+        tracks: [{ location: "local", mid: "0", trackName: "mic" }],
+        mids: ["0"],
+      };
+      let failedCalls = 0;
+      const stub = env.PartyRoom.get(env.PartyRoom.idFromName(code));
+      await runInDurableObject(stub, (room: PartyRoom) => {
+        (room as unknown as { sfuFetch: typeof fetch }).sfuFetch = async () => {
+          failedCalls++;
+          return Response.json({ errorDescription: "private upstream diagnostics" }, { status: 503 });
+        };
+      });
+      try {
+        const response = await voice(code, op, alice, body);
+        expect(response.status).toBe(502);
+        expect(await response.json()).toEqual({ error: "sfu_error" });
+        expect(failedCalls).toBe(1);
+        const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM voice_session_log WHERE user_id = ?")
+          .bind("alice").first<{ n: number }>();
+        expect(count?.n).toBe(op === "session" ? 2 : 1);
+        await runInDurableObject(stub, (room: PartyRoom) => {
+          (room as unknown as { sfuFetch: typeof fetch }).sfuFetch = sfu.fetcher;
+        });
+        const retry = await voice(code, op, alice, body);
+        expect(retry.status).toBe(op === "session" ? 201 : 200);
+        expect(failedCalls).toBe(1);
+      } finally {
+        socket.ws.close();
+      }
+    });
+  }
+
   it("publishes, announces and pulls a mic track through the party server", async () => {
     const code = await newParty(alice);
     const a = await join(code, alice);
