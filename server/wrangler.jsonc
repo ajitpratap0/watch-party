@@ -19,10 +19,9 @@
   "vars": {
     "FIREBASE_PROJECT_ID": "watch-party-f3678",
     "REALTIME_APP_ID": "8e732e494b661fc5d6f52570d9906984",
-    // Invite links (App Links): SHA-256 fingerprints of the Android signing certs,
-    // comma-separated ("AA:BB:..."). Add the debug/upload cert and the Play app
-    // signing cert. Empty serves an empty assetlinks.json (links open the browser).
-    "ANDROID_CERT_SHA256": "",
+    // Android App Links for the CI phone-test signer. Add the Play app signing
+    // certificate separately at release. Remove the test signer after the beta.
+    "ANDROID_CERT_SHA256": "59:3C:8B:D4:21:F4:1B:44:6C:96:64:5E:06:C7:2D:E9:53:71:25:B4:EF:68:35:E8:E3:B2:FF:B2:92:74:B2:42",
     // Invite links (Universal Links): Apple developer team id (10 chars). Empty: no iOS app.
     "APPLE_TEAM_ID": "",
     // Push "<friend> started a watch party" to the host's friends (at most once
