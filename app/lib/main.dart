@@ -35,21 +35,21 @@ Future<void> main() async {
   }
   final auth = AuthService();
   final prefs = await AppPrefs.load();
-  await prefs.pendingCreation.bindAccount(auth.user?.uid);
+  await prefs.bindAccount(auth.user?.uid);
   final api = ApiClient(token: auth.idToken);
   final links = InviteLinks.fromPlatform();
   final push = _pushSupported
       ? PushService(api: api, messaging: FirebasePushMessaging(), links: links)
       : null;
   auth.changes.listen((u) {
-    unawaited(prefs.pendingCreation.bindAccount(u?.uid));
+    unawaited(prefs.bindAccount(u?.uid));
     unawaited(push?.onAuthChanged(u?.uid));
   });
   unawaited(push?.start());
   auth.beforeSignOut = () async {
-    // Invalidate local retries while the current token can still remove push.
+    // Clear private history and retries while the token can still remove push.
     await Future.wait([
-      prefs.pendingCreation.bindAccount(null),
+      prefs.bindAccount(null),
       if (push != null) push.unregister(),
     ]);
   };

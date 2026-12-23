@@ -31,11 +31,16 @@ class JoinPartyScreen extends StatefulWidget {
 
 /// An invite remains open while its preview or the room replacing it is open.
 class JoinPartyRoute extends MaterialPageRoute<void> {
-  JoinPartyRoute({required ApiClient api, required PartyInfo party})
-    : super(
-        builder: (_) => JoinPartyScreen(api: api, party: party),
-      );
+  JoinPartyRoute({
+    required ApiClient api,
+    required PartyInfo party,
+    required this.accountGeneration,
+  }) : super(
+         builder: (_) => JoinPartyScreen(api: api, party: party),
+       );
 
+  // The account may change between pushing this route and its first frame.
+  final int accountGeneration;
   Future<void>? _roomClosed;
 
   Future<void> show(BuildContext context) async {
@@ -46,6 +51,22 @@ class JoinPartyRoute extends MaterialPageRoute<void> {
 
 class _JoinPartyScreenState extends State<JoinPartyScreen> {
   bool _voice = false;
+  AppPrefs? _prefs;
+  int? _accountGeneration;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final prefs = PrefsScope.of(context);
+    _prefs ??= prefs;
+    final route = ModalRoute.of(context);
+    _accountGeneration ??= route is JoinPartyRoute
+        ? route.accountGeneration
+        : prefs.accountGeneration;
+  }
+
+  bool _isCurrentAccount(AppPrefs prefs) =>
+      identical(prefs, _prefs) && prefs.accountGeneration == _accountGeneration;
 
   @override
   void initState() {
@@ -56,7 +77,11 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
   }
 
   void _join() {
+    if (!mounted) return;
     final prefs = PrefsScope.of(context);
+    // Navigator previews can outlive the account shell. Check before saving
+    // history or replacing any route, even if auth changed before a rebuild.
+    if (!_isCurrentAccount(prefs)) return;
     prefs.rememberRoom(widget.party.id, widget.party.title);
     final preview = ModalRoute.of(context);
     final roomClosed = Navigator.of(context).pushReplacement(
@@ -76,6 +101,30 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_isCurrentAccount(PrefsScope.of(context))) {
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        body: AmbientBackdrop(
+          child: Column(
+            children: [
+              const GlassHeader(leading: BackTitle('Join watch party')),
+              Expanded(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(SyncRoom.pageMargin),
+                    child: Text(
+                      'Your account changed. Reopen the invite to join.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final app = widget.service;
     final theme = Theme.of(context);
     final s = theme.colorScheme;

@@ -2,23 +2,43 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
 import '../links/invite_links.dart' show inviteCodeFrom, isPartyCode;
+import '../prefs/app_prefs.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import 'create_party_screen.dart';
 import 'join_party_screen.dart';
 
-// Match the prefix produced by inviteMessage. Stop at the first link so
-// pasting two messages cannot silently select one of their rooms.
+// Match the prefix produced by inviteMessage, stopping at its first URL.
 final _sharePrefix = RegExp(
   r'^Join (?:my watch party|“.+?”) on SyncRoom: (?=https?://)',
   dotAll: true,
 );
+const _titleEnd = '” on SyncRoom: ';
 
 String? _roomCode(String input) {
   final value = input.trim();
   final code = value.toUpperCase();
   if (isPartyCode(code)) return code;
-  final link = value.replaceFirst(_sharePrefix, '');
+  final prefix = _sharePrefix.firstMatch(value);
+  if (prefix == null) return _inviteCode(value);
+  var start = prefix.end;
+  if (value.startsWith('Join “')) {
+    var end = value.indexOf(_titleEnd, start);
+    while (end >= 0) {
+      final embedded = value.substring(start, end);
+      // A URL can be the end of the title itself. Only skip that fragment
+      // when it has no trailing text and cannot name another SyncRoom room.
+      if (embedded.contains(RegExp(r'\s')) || _inviteCode(embedded) != null) {
+        return null;
+      }
+      start = end + _titleEnd.length;
+      end = value.indexOf(_titleEnd, start);
+    }
+  }
+  return _inviteCode(value.substring(start));
+}
+
+String? _inviteCode(String link) {
   if (link.contains(RegExp(r'\s'))) return null;
   try {
     final uri = Uri.tryParse(link);
@@ -52,33 +72,66 @@ abstract final class RoomFlow {
     if (code.trim().isEmpty) return 'Enter a room code first';
     final c = _roomCode(code);
     if (c == null) return 'Enter a valid room code or invite link';
+    final prefs = PrefsScope.of(context);
+    final generation = prefs.accountGeneration;
+    bool current() =>
+        prefs.accountGeneration == generation && isCurrent?.call() != false;
     final PartyInfo? party;
     try {
       party = await api.getParty(c);
     } catch (e) {
-      if (!context.mounted || isCurrent?.call() == false) return null;
+      if (!context.mounted || !current()) return null;
       return 'Couldn’t reach SyncRoom. Check your connection.';
     }
-    if (!context.mounted || isCurrent?.call() == false) return null;
+    if (!context.mounted || !current()) return null;
     if (party == null) return 'No room with that code';
     onOpened?.call();
-    await JoinPartyRoute(api: api, party: party).show(context);
+    await JoinPartyRoute(
+      api: api,
+      party: party,
+      accountGeneration: generation,
+    ).show(context);
     return null;
   }
 
   /// "Jump in": a sheet asking for the room code.
-  static Future<void> askForCode(BuildContext context, ApiClient api) =>
-      showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        builder: (_) => _CodeSheet(api: api, parent: context),
-      );
+  static Future<void> askForCode(BuildContext context, ApiClient api) {
+    final generation = PrefsScope.of(context).accountGeneration;
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) {
+        // The modal outlives the signed-in shell. Discard any text entered
+        // by the previous account without popping a route above this one.
+        if (PrefsScope.of(sheet).accountGeneration != generation) {
+          return SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Account changed. Open Jump in again.'),
+                TextButton(
+                  onPressed: () => Navigator.of(sheet).pop(),
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
+          );
+        }
+        return _CodeSheet(api: api, parent: context, generation: generation);
+      },
+    );
+  }
 }
 
 class _CodeSheet extends StatefulWidget {
-  const _CodeSheet({required this.api, required this.parent});
+  const _CodeSheet({
+    required this.api,
+    required this.parent,
+    required this.generation,
+  });
   final ApiClient api;
   final BuildContext parent;
+  final int generation;
 
   @override
   State<_CodeSheet> createState() => _CodeSheetState();
@@ -107,7 +160,9 @@ class _CodeSheetState extends State<_CodeSheet> {
   }
 
   Future<void> _go() async {
-    if (_busy) return;
+    if (_busy || !mounted) return;
+    final prefs = PrefsScope.of(context);
+    if (prefs.accountGeneration != widget.generation) return;
     if (_code.text.trim().isEmpty) {
       setState(() => _error = 'Enter a room code first');
       return;
@@ -133,7 +188,11 @@ class _CodeSheetState extends State<_CodeSheet> {
     } catch (_) {
       error = 'Couldn’t reach SyncRoom. Check your connection.';
     }
-    if (!mounted || request != _request) return;
+    if (!mounted ||
+        request != _request ||
+        prefs.accountGeneration != widget.generation) {
+      return;
+    }
     if (route?.isCurrent != true) {
       setState(() => _busy = false);
       return;
@@ -147,7 +206,11 @@ class _CodeSheetState extends State<_CodeSheet> {
     }
     navigator.pop();
     if (!widget.parent.mounted) return;
-    await JoinPartyRoute(api: widget.api, party: party!).show(widget.parent);
+    await JoinPartyRoute(
+      api: widget.api,
+      party: party!,
+      accountGeneration: widget.generation,
+    ).show(widget.parent);
   }
 
   @override

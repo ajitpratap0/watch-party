@@ -63,10 +63,7 @@ ApiClient _api(
   }),
 );
 
-const _recent = {
-  'recent_room_codes': ['ABCDEFGH', 'K7Q2MXAB'],
-  'recent_room_titles': ['Recent A', 'Recent B'],
-};
+const _recent = {'ABCDEFGH': 'Recent A', 'K7Q2MXAB': 'Recent B'};
 
 Finder _join(int index) => find.widgetWithText(FilledButton, 'Join').at(index);
 
@@ -84,7 +81,7 @@ void main() {
     final observer = _Observer();
     await tester.pumpWidget(
       app(
-        await testPrefs(_recent),
+        await testRecentRooms(_recent),
         Navigator(
           observers: [observer],
           onGenerateRoute: (_) => MaterialPageRoute<void>(
@@ -98,6 +95,49 @@ void main() {
     await tester.pumpAndSettle();
     return observer;
   }
+
+  testWidgets('Friends shows and rejoins only the current account history', (
+    tester,
+  ) async {
+    await prepare(tester);
+    final prefs = await testRecentRooms({'ABCDEFGH': 'Account A room'});
+    final paths = <String>[];
+    final api = _api((request) async {
+      paths.add(request.url.path);
+      return _party('K7Q2MXAB');
+    });
+    await tester.pumpWidget(
+      app(
+        prefs,
+        Scaffold(
+          body: FriendsScreen(api: api, userName: 'Tester'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Account A room'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Join'), findsOneWidget);
+    await prefs.bindAccount('account-b');
+    // A tap on the old frame must not issue a request as account B.
+    await tester.tap(_join(0));
+    expect(paths, isEmpty);
+    await tester.pumpAndSettle();
+    expect(find.text('Account A room'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Join'), findsNothing);
+    expect(paths, isEmpty);
+
+    await prefs.rememberRoom('K7Q2MXAB', 'Account B room');
+    await tester.pumpAndSettle();
+    expect(find.text('Account A room'), findsNothing);
+    await tester.tap(_join(0));
+    await tester.pumpAndSettle();
+    expect(paths, ['/api/parties/K7Q2MXAB']);
+    expect(
+      tester.widget<JoinPartyScreen>(find.byType(JoinPartyScreen)).party.id,
+      'K7Q2MXAB',
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('duplicate room taps look up once and allow return', (
     tester,
@@ -232,7 +272,7 @@ void main() {
         var requests = 0;
         await tester.pumpWidget(
           app(
-            await testPrefs(_recent),
+            await testRecentRooms(_recent),
             SignedInShell(
               initialTab: 1,
               userName: 'Tester',
@@ -297,7 +337,7 @@ void main() {
     await prepare(tester);
     final response = Completer<http.Response>();
     final api = _api((_) => response.future);
-    final prefs = await testPrefs(_recent);
+    final prefs = await testRecentRooms(_recent);
     Widget shell(String account) => app(
       prefs,
       Scaffold(
@@ -326,7 +366,7 @@ void main() {
     final response = Completer<http.Response>();
     final oldApi = _api((_) => response.future);
     final newApi = _api((_) async => _party('K7Q2MXAB'));
-    final prefs = await testPrefs(_recent);
+    final prefs = await testRecentRooms(_recent);
     Widget shell(ApiClient api) => app(
       prefs,
       Scaffold(

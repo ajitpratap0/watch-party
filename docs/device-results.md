@@ -6,6 +6,22 @@ Completed device runs live here. The newest run appears first. Use the
 [phone checklist](phone-test.md) for repeatable steps and keep missing
 measurements open until a device supplies them.
 
+## Android invite verification before deploying #39
+
+On 23 December 2026 (UTC), the POCO reported `1024` for the invite domain.
+Both production association files had zero entries. The phone still had
+the [#113 main build](https://github.com/ajitpratap0/watch-party/actions/runs/50680523096).
+
+The installed app and the [#114 CI APK](https://github.com/ajitpratap0/watch-party/actions/runs/50681232515)
+matched the public signing certificate in [#39](https://github.com/ajitpratap0/watch-party/pull/39).
+We checked the CI archive digest and verified the APK signature. A local Worker
+on the merged code returned one Android association for that certificate and
+`app.watchparty.watch_party`.
+
+The live domain still needs verification after deployment. Tap a fresh invite
+with the app closed and again while it’s open. Check that each tap opens
+one preview for the intended room.
+
 ## POCO retest after #110
 
 **All nine comparison calls connected. The updated APK took 3.597 s at the median.**

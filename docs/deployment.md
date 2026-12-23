@@ -248,11 +248,14 @@ app.
 
 ### Android App Links
 
-Set `ANDROID_CERT_SHA256` in `server/wrangler.jsonc` to the SHA-256
-fingerprints for the certificates signing the builds you distribute. Separate
-multiple fingerprints with commas. Include the Play app signing certificate
-when distributing through Play, and the appropriate debug or phone-test
-certificate for those builds.
+The checked-in `ANDROID_CERT_SHA256` in `server/wrangler.jsonc` identifies
+the CI phone-test signer for the private beta. Deploying this setting lets
+Android verify invite links for builds signed with that certificate and
+the package name below. A debug build signed locally may use a different key.
+
+Before distributing through Play, add the Play app signing certificate’s
+SHA-256 fingerprint. Separate fingerprints with commas while both builds
+need access. Remove the phone-test fingerprint when the beta ends.
 
 After deployment, inspect the association file.
 

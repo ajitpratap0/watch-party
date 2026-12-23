@@ -14,9 +14,9 @@ void main() {
       final semantics = tester.ensureSemantics();
       await tester.pumpWidget(
         app(
-          await testPrefs({
-            'recent_room_codes': ['ABCDEFGH', 'HGFEDCBA'],
-            'recent_room_titles': ['Movie night', 'Movie night'],
+          await testRecentRooms({
+            'ABCDEFGH': 'Movie night',
+            'HGFEDCBA': 'Movie night',
           }),
           Scaffold(
             body: HomeScreen(
@@ -47,10 +47,7 @@ void main() {
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pumpWidget(
         app(
-          await testPrefs({
-            'recent_room_codes': ['ABCDEFGH'],
-            'recent_room_titles': [title],
-          }),
+          await testRecentRooms({'ABCDEFGH': title}),
           Scaffold(
             body: HomeScreen(
               api: fakeApi(),

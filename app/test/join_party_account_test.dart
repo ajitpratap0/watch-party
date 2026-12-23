@@ -1,0 +1,148 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/api/api_client.dart';
+import 'package:watch_party/party/join_party_screen.dart';
+import 'package:watch_party/prefs/app_prefs.dart';
+import 'package:watch_party/ui/glass.dart';
+
+import 'support/harness.dart';
+
+// Exercise Navigator route lifetimes without opening a native video player.
+class _RoomNavigator extends Navigator {
+  const _RoomNavigator({required super.onGenerateRoute});
+
+  @override
+  NavigatorState createState() => _RoomNavigatorState();
+}
+
+class _RoomNavigatorState extends NavigatorState {
+  @override
+  Future<T?> pushReplacement<T extends Object?, TO extends Object?>(
+    Route<T> newRoute, {
+    TO? result,
+  }) => super.pushReplacement<T, TO>(
+    MaterialPageRoute<T>(
+      builder: (_) => const Scaffold(body: Text('Watching')),
+    ),
+    result: result,
+  );
+}
+
+void main() {
+  Future<NavigatorState> mount(WidgetTester tester, AppPrefs prefs) async {
+    await tester.pumpWidget(
+      app(
+        prefs,
+        _RoomNavigator(
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('Home')),
+          ),
+        ),
+      ),
+    );
+    final navigator = tester.state<NavigatorState>(find.byType(_RoomNavigator));
+    unawaited(
+      navigator.push(
+        JoinPartyRoute(
+          accountGeneration: prefs.accountGeneration,
+          api: fakeApi({
+            'GET /api/voice': {'enabled': false},
+          }),
+          party: PartyInfo(
+            id: 'ABCDEFGH',
+            title: 'Invited room',
+            hostUserId: 'host',
+            appId: 'netflix',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return navigator;
+  }
+
+  for (final next in ['B', 'A', 'signed out']) {
+    testWidgets('old preview cannot join after switching to $next', (
+      tester,
+    ) async {
+      final prefs = await testPrefs();
+      await prefs.bindAccount('A');
+      await mount(tester, prefs);
+      final staleJoin = tester
+          .widget<PrimaryPill>(find.byType(PrimaryPill))
+          .onPressed!;
+      // Auth changes synchronously; callbacks must be safe before any rebuild.
+      unawaited(prefs.bindAccount('B'));
+      if (next != 'B') {
+        unawaited(prefs.bindAccount(next == 'A' ? 'A' : null));
+      }
+      staleJoin();
+      expect(prefs.recentRooms, isEmpty);
+      await tester.pumpAndSettle();
+      expect(find.text('Watching'), findsNothing);
+      expect(find.byType(JoinPartyScreen), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.byType(PrimaryPill), findsNothing);
+      expect(find.text('Invited room'), findsNothing);
+      expect(find.textContaining('ABCDEFGH'), findsNothing);
+      expect(find.textContaining('Netflix'), findsNothing);
+      expect(
+        find.text('Your account changed. Reopen the invite to join.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('Home'), findsOneWidget);
+      staleJoin();
+      expect(prefs.recentRooms, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('invalidating a covered preview preserves unrelated routes', (
+    tester,
+  ) async {
+    final prefs = await testPrefs();
+    await prefs.bindAccount('A');
+    final navigator = await mount(tester, prefs);
+    final staleJoin = tester
+        .widget<PrimaryPill>(find.byType(PrimaryPill))
+        .onPressed!;
+    unawaited(
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('Settings')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await prefs.bindAccount('B');
+    staleJoin();
+    expect(prefs.recentRooms, isEmpty);
+    await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsOneWidget);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    staleJoin();
+    expect(prefs.recentRooms, isEmpty);
+    expect(find.byType(JoinPartyScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final bind in [false, true]) {
+    testWidgets('fresh ${bind ? 'account' : 'cold'} preview can still join', (
+      tester,
+    ) async {
+      final prefs = await testPrefs();
+      if (bind) await prefs.bindAccount('B');
+      await mount(tester, prefs);
+      await tester.tap(find.text('Join watch room'));
+      await tester.pumpAndSettle();
+      expect(prefs.recentRooms.single.code, 'ABCDEFGH');
+      expect(find.text('Watching'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+}

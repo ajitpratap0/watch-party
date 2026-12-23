@@ -50,8 +50,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _signOut() async {
-    await _run(widget.auth.signOut);
-    if (mounted && widget.auth.user == null) Navigator.of(context).pop();
+    final prefs = PrefsScope.of(context);
+    final auth = widget.auth;
+    await _run(() async {
+      try {
+        await auth.signOut();
+      } finally {
+        // Sign-out can fail after local history was cleared. Keep tracking
+        // rooms for the account that Firebase still considers signed in.
+        final user = auth.user;
+        if (user != null) await prefs.bindAccount(user.uid);
+      }
+    });
+    if (mounted && auth.user == null) Navigator.of(context).pop();
   }
 
   @override

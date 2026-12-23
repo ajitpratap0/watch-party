@@ -42,6 +42,10 @@ invite message your friend shared. Paste one invite at a time.
 | Friend code | **Friends → Add friend → Send request** to connect with someone |
 | A room you visited earlier | **Home → Recent rooms** to open it again |
 
+Recent rooms stay on this phone while you’re signed in. Signing out or
+switching accounts clears the list. If you switch accounts while opening
+an invite, open it again with the account you want to use.
+
 Accepted friends can see when you’re watching and which room you’re in.
 If a notification never arrives, ask the host to share the room code
 directly.
