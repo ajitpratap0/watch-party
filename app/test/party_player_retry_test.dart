@@ -531,6 +531,135 @@ void main() {
     });
   }
 
+  testWidgets(
+    'a guest reconnects before recovering a stuck seek on the new host title',
+    (tester) async {
+      final retired = _Player();
+      final replacement = _Player();
+      final room = _RoomHarness([retired, replacement]);
+      final pending = Completer<void>();
+      addTearDown(() {
+        if (!pending.isCompleted) pending.complete();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      });
+      await room.mount(tester);
+      room.welcome(host: 'old-host');
+      await tester.pump();
+      retired.emit(PlayerState.paused);
+      final original = tester.widget<RoomView>(find.byType(RoomView));
+      final session = original.session;
+      final renderer = tester.state<_RendererState>(find.byType(_Renderer));
+      expect(session.isHost, isFalse);
+      original.chatInput.text = 'Keep my guest draft';
+      original.videoInput.text = 'Keep my video suggestion';
+      retired.pendingSeek = pending.future;
+      original.onResync();
+      await tester.pump();
+      expect(retired.seeks, [245.0]);
+      final staleTap = await room.offer(tester);
+
+      room.client.statuses.add(ConnectionStatus.reconnecting);
+      await tester.pump();
+      staleTap();
+      await tester.pump(const Duration(seconds: 25));
+      expect(session.ready, isFalse);
+      expect(room.created, 1);
+      expect(find.text('Retry player'), findsNothing);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      room.client.statuses.add(ConnectionStatus.connected);
+      final target = PlaybackState(
+        mediaId: 'dQw4w9WgXcQ',
+        playing: false,
+        position: 87,
+        refTime: 0,
+        rate: 1,
+        version: 1,
+      );
+      room.client.incoming.add(
+        Welcome(
+          you: _RoomHarness.members.single,
+          host: 'new-host',
+          state: target,
+          members: _RoomHarness.members,
+          serverNow: 0,
+        ),
+      );
+      await tester.pump(const Duration(seconds: 25));
+      staleTap();
+      expect(session.ready, isTrue);
+      expect(session.hostId, 'new-host');
+      expect(session.isHost, isFalse);
+      expect(session.state, same(target));
+      expect(room.created, 1);
+      expect(find.text('Retry player'), findsNothing);
+      expect(retired.targets, [('cue', 'aqz-KE-bpKQ', 245.0)]);
+      expect(retired.seeks, [245.0]);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(seconds: 19));
+      expect(find.text('Retry player'), findsNothing);
+      staleTap();
+      expect(room.created, 1);
+      await tester.pump(const Duration(seconds: 1));
+      final retry = find.widgetWithText(OutlinedButton, 'Retry player');
+      expect(retry, findsOneWidget);
+      await tester.tap(retry);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(room.created, 2);
+      expect(renderer.disposed, isTrue);
+      expect(retired.closes, 1);
+      expect(retired.closing.isCompleted, isFalse);
+      expect(replacement.targets, [('cue', 'dQw4w9WgXcQ', 87.0)]);
+      expect(replacement.seeks, isEmpty);
+      final recovered = tester.widget<RoomView>(find.byType(RoomView));
+      expect(recovered.session, same(session));
+      expect(recovered.chatInput.text, 'Keep my guest draft');
+      expect(recovered.videoInput.text, 'Keep my video suggestion');
+      expect(room.client.starts, 1);
+      expect(room.client.closes, 0);
+      expect(room.client.sent, isEmpty);
+
+      pending.complete();
+      retired.emit(PlayerState.playing);
+      staleTap();
+      await tester.pump();
+      expect(retired.changes.hasListener, isFalse);
+      expect(retired.plays, 0);
+      expect(retired.pauses, 0);
+      expect(replacement.targets, [('cue', 'dQw4w9WgXcQ', 87.0)]);
+      expect(session.state, same(target));
+      expect(room.created, 2);
+      expect(room.client.sent, isEmpty);
+
+      replacement.emit(PlayerState.paused);
+      room.client.incoming.add(
+        StateUpdate(
+          PlaybackState(
+            mediaId: target.mediaId,
+            playing: true,
+            position: 87,
+            refTime: 0,
+            rate: 1,
+            version: 2,
+          ),
+          by: 'new-host',
+        ),
+      );
+      await tester.pump();
+      expect(replacement.targets, [('cue', 'dQw4w9WgXcQ', 87.0)]);
+      expect(replacement.plays, 1);
+      expect(replacement.position, 87);
+      expect(session.state.mediaId, 'dQw4w9WgXcQ');
+      expect(session.state.playing, isTrue);
+      expect(room.client.sent, isEmpty);
+      await room.dispose(tester);
+    },
+  );
+
   for (final host in [true, false]) {
     testWidgets(
       'Retry player replaces the renderer and recovers the ${host ? 'host' : 'guest'} without replacing the room',
