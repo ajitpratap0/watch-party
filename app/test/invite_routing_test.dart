@@ -442,6 +442,11 @@ void main() {
     '  k7q2mxab  ',
     '  $inviteBase/j/k7q2mxab  ',
     '${inviteBase.toUpperCase()}/j/k7q2mxab',
+    inviteMessage('K7Q2MXAB'),
+    '  ${inviteMessage('K7Q2MXAB', title: 'Friday night 🍿')}  ',
+    inviteMessage('K7Q2MXAB', title: 'Watch ABCDEFGH with us'),
+    inviteMessage('K7Q2MXAB', title: 'Movie on SyncRoom: Friday'),
+    inviteMessage('K7Q2MXAB', title: 'Watch “Night” on SyncRoom: Friday'),
   ]) {
     testWidgets('manual entry resolves only the room code from $value', (
       tester,
@@ -477,6 +482,12 @@ void main() {
     '$inviteBase/j/ABCDEFGH/extra',
     '$inviteBase/J/ABCDEFGH',
     'https://example.com/J/ABCDEFGH',
+    'Join my watch party on SyncRoom: https://example.com/j/ABCDEFGH',
+    'Join “Movie” on SyncRoom: $inviteBase/j/ABCDEFGH/extra',
+    'Join my watch party on SyncRoom: ABCDEFGH',
+    'Unrelated text $inviteBase/j/ABCDEFGH',
+    '${inviteMessage('ABCDEFGH')} ${inviteMessage('K7Q2MXAB')}',
+    '${inviteMessage('ABCDEFGH', title: 'First')} ${inviteMessage('K7Q2MXAB', title: 'Second')}',
   ]) {
     testWidgets('invalid manual entry stays local for $value', (tester) async {
       var requests = 0;

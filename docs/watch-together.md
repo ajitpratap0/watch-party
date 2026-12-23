@@ -30,13 +30,15 @@ while a seat is available. Treat an invite like a private message.
 ## Join a friend
 
 Open the link and check the title and service on the preview. Tap **Join
-watch room**. If the link opens a web page, copy its eight-character code,
-return to **Home → Jump in** and paste it. You can also paste the full
-invite link there.
+watch room**.
+
+If the link opens in your browser, go to **Home → Jump in** in SyncRoom.
+Paste the eight-character code from the page, the link or the whole
+invite message your friend shared. Paste one invite at a time.
 
 | What you have | Where to use it |
 | --- | --- |
-| Room code or room link | **Home → Jump in** to preview this watch party |
+| Room code, link or SyncRoom invite message | **Home → Jump in** to preview this watch party |
 | Friend code | **Friends → Add friend → Send request** to connect with someone |
 | A room you visited earlier | **Home → Recent rooms** to open it again |
 

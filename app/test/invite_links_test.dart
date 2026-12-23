@@ -73,6 +73,12 @@ void main() {
       expect(code('$host/'), isNull);
     });
 
+    test('rejects extra separators in the invite route', () {
+      for (final path in ['//j/ABCDEFGH', '/j//ABCDEFGH', '/j/ABCDEFGH//']) {
+        expect(code('$host$path'), isNull, reason: path);
+      }
+    });
+
     test('honours a custom base', () {
       final base = Uri.parse('https://links.example');
       expect(
@@ -113,6 +119,16 @@ void main() {
     expect(invites.take(), 'ABCDEFGH');
     expect(invites.pending.value, isNull);
     expect(invites.take(), isNull);
+  });
+
+  test('a malformed route does not replace a waiting invitation', () async {
+    final source = StreamController<Uri>();
+    final invites = InviteLinks(source.stream);
+    addTearDown(invites.dispose);
+    source.add(Uri.parse('$host/j/ABCDEFGH'));
+    source.add(Uri.parse('$host/j//K7Q2MXAB'));
+    await source.close();
+    expect(invites.take(), 'ABCDEFGH');
   });
 
   group('InviteLinkJoiner', () {

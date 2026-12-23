@@ -7,12 +7,21 @@ import '../ui/glass.dart';
 import 'create_party_screen.dart';
 import 'join_party_screen.dart';
 
+// Match the prefix produced by inviteMessage. Stop at the first link so
+// pasting two messages cannot silently select one of their rooms.
+final _sharePrefix = RegExp(
+  r'^Join (?:my watch party|“.+?”) on SyncRoom: (?=https?://)',
+  dotAll: true,
+);
+
 String? _roomCode(String input) {
   final value = input.trim();
   final code = value.toUpperCase();
   if (isPartyCode(code)) return code;
+  final link = value.replaceFirst(_sharePrefix, '');
+  if (link.contains(RegExp(r'\s'))) return null;
   try {
-    final uri = Uri.tryParse(value);
+    final uri = Uri.tryParse(link);
     return uri == null ? null : inviteCodeFrom(uri);
   } on FormatException {
     return null;
@@ -161,7 +170,7 @@ class _CodeSheetState extends State<_CodeSheet> {
               Text('Jump into a room', style: theme.textTheme.titleLarge),
               const SizedBox(height: SyncRoom.gutterSm),
               Text(
-                'Enter the room code or invite link your friend shared.',
+                'Enter a room code or paste the invite your friend shared.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: s.onSurfaceVariant,
                 ),
