@@ -1,0 +1,59 @@
+# Candidate run evidence
+
+[Full phone checklist](phone-test.md) · [Release gates](roadmap.md) · [Recorded runs](device-results.md) · [Signing and links](deployment.md#invite-links)
+
+Copy this form into a private run log. Every dash means **NOT RUN**. Use PASS / FAIL / NOT RUN / INCONCLUSIVE with evidence links. This form supplements the checklist.
+
+## Provenance
+
+- Run ID / UTC start–end / observer aliases: `—`
+- Candidate app commit / version+build / CI run / artifact digest: `—`
+- Worker commit / deployment ID / API and invite origins: `—`
+- Same intended Worker confirmed on both phones / schema through 0007 / CI evidence: `—`
+- Android signer match / signed iOS app ID and capabilities / association evidence: `—`
+
+| Phone alias | Model / OS / WebView | Region / network | Initial role / account type | Installed build evidence |
+|---|---|---|---|---|
+| A | `—` | `—` | `—` | `—` |
+| B | `—` | `—` | `—` | `—` |
+
+## Paired playback and recovery
+
+Keep the host and title unchanged during each ten-minute drift capture. Copy reports before changing either. Record each guest separately. Inspect sample gaps. A low p95 alone cannot close the gate.
+
+| Guest | Duration / sample count / retained span / longest gap | p95 absolute drift, unrounded <250 ms? | Ping / offset / corrections | Report / result |
+|---|---|---|---|---|
+| `—` | `—` | `—` | `—` | `—` |
+
+| Journey | Timed observation / result | Evidence / uncertainty |
+|---|---|---|
+| Start, pause, seek, resume | Each follows within 1 s: `—` | `—` |
+| Wi-Fi → mobile | Native playback returns in sync within 5 s: `—` | `—` |
+| Guest offline → host changes title and seeks while paused → guest returns → first Play | New title, position and host match. Picture advances from restored position: `—` | `—` |
+| Deliberate host departure / handover | New host controls both phones. Check a second device on the same account. `—` | `—` |
+| Background / fullscreen return / restart and manual rejoin | Native picture and room clock agree. Unsent input survives in-room return: `—` | `—` |
+| Genuine startup stall → Retry player | Trigger / wait / recovered picture and position / retained room, draft and voice state `—` | Without a startup stall record NOT RUN. Record command stalls separately. For crashes include OS, WebView, exit reason and mic state in redacted logs. |
+
+## Invitations, ownership and beta journeys
+
+| Journey | Android result / evidence | Signed iOS result / evidence |
+|---|---|---|
+| Signed link with app foreground / background / terminated | `—` / `—` / `—` | `—` / `—` / `—` |
+| Push arrival and tap with app in foreground / background / terminated | `—` / `—` / `—` | `—` / `—` / `—` |
+| Each tap opens intended preview once. Notification A then link B. Code fallback | `—` | `—` |
+| Guest / Google sign-in, signed-out invite, restart and account switch clearing old history | `—` | `—` |
+| Pending registration, offline sign-out, new account, reconnect | Correct recipient / any previous-account delivery: `—` | Correct recipient / any previous-account delivery: `—` |
+| Deny and restore notification and microphone permissions separately | `—` | `—` |
+| Invalid YouTube link stays in setup / invited room survives Back and restart | `—` | `—` |
+| Interrupted creation → reopen within 15 min → recover original room | `—` | `—` |
+| Companion app launch/search, countdown, episode change clears old offsets | `—` | `—` |
+| Eight accounts, shared-account seat, ninth retry. Chat disconnect and uncertain resend | `—` | `—` |
+
+## Decision and unresolved evidence
+
+- Audible voice recovery ≤5 s / mute and leave / two-way intelligibility / speaker and headphone echo / eight-person listening evidence: `—`
+- **Voice join latency stays parked. Its existing <2 s gate remains unmet. This run does not close Phase 0.**
+- Redaction check: no credentials, tokens, private invite URLs/codes, titles, member names or session IDs in shared evidence. Use aliases. Keep approved artifact/signer provenance. Checked by: `—`
+- Failed steps / hypotheses / missing platforms, roles or sampling / contradictions with earlier runs: `—`
+- Scope decision: **NO-GO release candidate** / **limited private beta only** with explicitly approved scope `—`. Passing other rows does not waive the parked or untested gates.
+- Decision owner / UTC date / evidence links / follow-up owner and next action: `—`
