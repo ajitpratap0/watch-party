@@ -377,9 +377,18 @@ class PlayerSync {
       // An abandoned WebView read must release the correction lock. Bound
       // only this read: timing out commands could let stale loads or seeks
       // finish after a newer correction has already run.
-      final local = await player.currentTime.timeout(
-        const Duration(seconds: 5),
-      );
+      double? local;
+      try {
+        local = await player.currentTime.timeout(const Duration(seconds: 5));
+      } on TimeoutException {
+        // Loading a different title does not depend on the old position.
+        // Keep same-title corrections waiting for a trustworthy reading.
+        if (_localMediaId == null ||
+            s.mediaId == null ||
+            s.mediaId == _localMediaId) {
+          rethrow;
+        }
+      }
       if (_disposed) return;
       if (!_current(s, epoch)) {
         _needsCorrect = true;
@@ -387,17 +396,22 @@ class PlayerSync {
         return;
       }
       final room = _roomPosition;
-      final c = policy.decide(
-        roomMediaId: s.mediaId,
-        roomPlaying: s.playing,
-        roomPosition: room,
-        localMediaId: _localMediaId,
-        localPlaying: _localPlaying,
-        localPosition: local,
-        localBuffering: _localBuffering,
-      );
+      final c = local == null
+          ? LoadMedia(s.mediaId!, room, playing: s.playing)
+          : policy.decide(
+              roomMediaId: s.mediaId,
+              roomPlaying: s.playing,
+              roomPosition: room,
+              localMediaId: _localMediaId,
+              localPlaying: _localPlaying,
+              localPosition: local,
+              localBuffering: _localBuffering,
+            );
       // Right after our own seek or load the player is still settling.
-      if (reading != null && reading == _sampleContext && !_suppressed) {
+      if (local != null &&
+          reading != null &&
+          reading == _sampleContext &&
+          !_suppressed) {
         _record(local, room, corrected: c is! NoCorrection);
       }
       switch (c) {

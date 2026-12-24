@@ -26,8 +26,9 @@ class _Client extends PartyClient {
 
   @override
   Stream<ServerMessage> get messages => incoming.stream;
+  int serverTimeMs = 0;
   @override
-  int serverNow() => 0;
+  int serverNow() => serverTimeMs;
   @override
   void start() {}
   @override
@@ -295,6 +296,7 @@ void main() {
       expect(player.calls, isEmpty);
       await tester.pump(const Duration(seconds: 6));
       expect(sync.commandPending.value, isFalse);
+      expect(player.calls, isEmpty);
     } finally {
       sync.dispose();
       reading.complete(0);
@@ -759,6 +761,93 @@ void main() {
       if (!abandoned.isCompleted) abandoned.complete(0);
     }
   });
+
+  for (final (scenario, replacement, playing, disconnect) in [
+    ('keeps the same title', 'dQw4w9WgXcQ', false, false),
+    (
+      'cues the replacement at the paused position',
+      'aqz-KE-bpKQ',
+      false,
+      false,
+    ),
+    (
+      'loads the replacement at the current room time',
+      'aqz-KE-bpKQ',
+      true,
+      false,
+    ),
+    ('waits after a second disconnect', 'aqz-KE-bpKQ', false, true),
+  ]) {
+    testWidgets(
+      'a guest with a timed-out position read after reconnect $scenario',
+      (tester) async {
+        final unavailable = Completer<double>();
+        try {
+          sync.dispose();
+          sync = PlayerSync(session, player, now: tester.binding.clock.now);
+          update(state('dQw4w9WgXcQ', 1));
+          await tester.runAsync(() => pumpEventQueue());
+          await tester.pump();
+          expect(player.calls, ['cue:dQw4w9WgXcQ']);
+          player.calls.clear();
+          player.targets.clear();
+          player.reading = unavailable;
+
+          client.connectAs(ConnectionStatus.reconnecting);
+          client.connectAs(ConnectionStatus.connected);
+          client.incoming.add(
+            Welcome(
+              you: const Member(id: 'guest', name: 'Guest'),
+              host: 'host',
+              state: PlaybackState(
+                mediaId: replacement,
+                playing: playing,
+                position: 87,
+                refTime: 0,
+                rate: 1,
+                version: 2,
+              ),
+              members: const [],
+              serverNow: 0,
+            ),
+          );
+          await tester.runAsync(() => pumpEventQueue());
+          await tester.pump();
+          expect(player.calls, isEmpty);
+          client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+          final before = player.reads;
+          await tester.pump(const Duration(seconds: 1));
+          expect(player.reads, before + 1);
+          expect(sync.commandPending.value, isFalse);
+          await tester.pump(const Duration(seconds: 4));
+          expect(player.calls, isEmpty);
+          if (disconnect) client.connectAs(ConnectionStatus.reconnecting);
+
+          // The old iframe never reports a position, but it can cue a title.
+          client.serverTimeMs = 5000;
+          await tester.pump(const Duration(seconds: 1));
+          final changedTitle = replacement != 'dQw4w9WgXcQ' && !disconnect;
+          final calls = ['${playing ? 'load' : 'cue'}:$replacement'];
+          expect(player.calls, changedTitle ? calls : isEmpty);
+          expect(
+            player.targets,
+            changedTitle ? [(replacement, playing ? 92.0 : 87.0)] : isEmpty,
+          );
+          expect(sync.stats.samples, isEmpty);
+          expect(client.sent, isEmpty);
+
+          // An eventual old answer cannot change the selected title.
+          unavailable.complete(999);
+          await tester.pump();
+          expect(player.calls, changedTitle ? calls : isEmpty);
+          expect(tester.takeException(), isNull);
+        } finally {
+          sync.dispose();
+          if (!unavailable.isCompleted) unavailable.complete(0);
+        }
+      },
+    );
+  }
 
   testWidgets(
     'guest discards old title reads and follows the first play after reconnect',

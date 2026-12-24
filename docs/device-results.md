@@ -6,6 +6,24 @@ Completed device runs live here. The newest run appears first. Use the
 [phone checklist](phone-test.md) for repeatable steps and keep missing
 measurements open until a device supplies them.
 
+## POCO playback after #120
+
+On 23 December 2026 (UTC), a solo host tested Big Buck Bunny on the POCO
+running Android 13 and WebView 161.0.8219.7. The [merged #120 APK](https://github.com/ajitpratap0/watch-party/actions/runs/51384307311)
+replaced #115 in place. The installed APK matched the downloaded build
+and Android reported the same signing certificate.
+
+| Action | Result |
+|---|---|
+| Update and rejoin | Before the update, both clocks paused at 01:08. The room reopened from Recent rooms at 01:08. One Play tap resumed moving video and both clocks paused at 01:21. |
+| Seek while paused | Dragging the timeline moved the video and room clock to 05:22. |
+| Leave the app for 24 seconds during playback | The room and video returned paused at 05:30 with the unsent chat draft intact. No retry prompt appeared. Playback resumed and both clocks paused at 05:42. |
+| Stop the app and rejoin from Recent rooms | The room held 05:42. One Play tap resumed the picture from that scene. Both clocks paused at 05:52. |
+| Enter fullscreen and press Android Back | Room actions disappeared from the accessibility tree in fullscreen. Back restored the inline picture and controls at 05:52. |
+
+The video loaded normally. A real stall followed by **Retry player**
+remains unverified. This run used one phone with voice off.
+
 ## POCO playback after #118
 
 On 23 December 2026 (UTC), a solo host played Big Buck Bunny on the
