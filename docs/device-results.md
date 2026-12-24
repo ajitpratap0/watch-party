@@ -6,6 +6,35 @@ Completed device runs live here. The newest run appears first. Use the
 [phone checklist](phone-test.md) for repeatable steps and keep missing
 measurements open until a device supplies them.
 
+## POCO playback and setup after #122
+
+On 24 December 2026 (UTC), we installed the [main APK after #121 and #122](https://github.com/ajitpratap0/watch-party/actions/runs/51657222650)
+over #120 on a POCO running Android 13 and WebView 161.0.8219.7.
+The installed app matched commit `a1c59c7`'s APK, SHA-256
+`25136ba6b4a5bb6e906dc5d6db563cd458aee77fb67d223f0fe651cf0e059857`.
+Android reported the same signing certificate after the update.
+This was one signed-in host using private test rooms with voice off.
+
+| Check | Observed on the phone |
+|---|---|
+| In-place update | A 19-second YouTube clip was paused at 00:04 before the update. The Recent rooms shortcut reopened at 00:04. One Play tap advanced the picture and both clocks paused at 00:10. |
+| Paused seek | Dragging the timeline back moved the native picture and both clocks to 00:02 without starting playback. |
+| Background and return | After playback resumed, we left for 20 seconds. The room and player returned paused at 00:06 with the unsent draft intact. |
+| Fullscreen and Android Back | Fullscreen hid the room actions from accessibility navigation. Back restored the inline picture at 00:06 and preserved the draft. Playback resumed and both clocks paused at 00:12. |
+| Process restart | After a force-stop and manual rejoin, the room held 00:12. One Play tap advanced the picture and both clocks paused at 00:17. |
+| YouTube setup | A truncated link stayed editable with a correction on both Launch and Invite. Clearing it removed the warning. Invite accepted the blank, then the corrected link showed a preview and Launch opened a room. |
+| Invite before Launch | In Netflix setup, two quick taps opened one sheet. One Back dismissed it and another returned home. Both Home and Friends showed one shortcut. After a force-stop, the Home shortcut still opened the original code, room name and service. Joining worked. The host still needed to share the show. |
+
+The [#120 setup failures](product-roadmap.md#what-happened-on-the-phone)
+did not recur. No message or invitation was sent to another person.
+TalkBack was off. This run did not change accounts or exercise the
+subsequent service selection and pending Join UI changes.
+
+The player loaded normally. **Retry player** still needs a genuine startup
+stall. The [guest replacement test](../app/integration_server_test/guest_playback_e2e_test.dart)
+uses a simulated player. A second physical device is still needed to check
+the guest picture after an offline title change and paused seek.
+
 ## POCO playback after #120
 
 On 23 December 2026 (UTC), a solo host tested Big Buck Bunny on the POCO

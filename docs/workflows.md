@@ -10,17 +10,17 @@ Read the IDs against the [roadmap](product-roadmap.md). This is a dated handoff,
 
 | Queue | Owner | State at handoff | Next action | Stop or unblock condition |
 |---|---|---|---|---|
-| A1 | First session | Local checks passed, device retest due | Verify the grouped entry fix on a matching APK. | Confirm exact build. Never call the baseline a retest. |
-| B1 | Shared session | [#121](https://github.com/ajitpratap0/watch-party/pull/121) is a draft at `440b0f1` | Review the existing diff, stale event coverage and CI. | Return findings on that head. Keep physical verification open. |
+| A1 | First session | [POCO retest passed after #122](device-results.md#poco-playback-and-setup-after-122) for link correction and invited-room recovery. | Repeat with TalkBack and an approved account pair on the next candidate. | Confirm announcement, retained input and separation after an account change. |
+| B1 | Shared session | [#121](https://github.com/ajitpratap0/watch-party/pull/121) merged at `4f69331` | On two phones take the guest offline, replace the title, seek while paused and reconnect. | Compare the guest picture and both clocks before and after the first Play. |
 | C1 | Beta readiness | [Form prepared](candidate-run.md) | Record one app and Worker pair for the next device run. | Unknown Worker, signing identity or digest blocks release attribution. |
 | B2, B3, C2, C4 | Coordinator + beta readiness | Waiting for devices or provisioning | Schedule one paired run after C1. A natural native stall can also be checked on one phone. | Signed iPhone and second network for paired checks. C2 needs authorized signing setup. No real stall leaves B3 open. |
-| A2, A3, A4 | First session | Research ready | Run the [first-use tasks](product-roadmap.md#independent-usability-study) before changing the grid or storing new cues. | A1 first for the retest. A4 follows settled copy. |
+| A2, A3, A4 | First session | Service selection and room lookup feedback have widget coverage. | Check the selected service and pending Join with TalkBack, then run the [first-use tasks](product-roadmap.md#independent-usability-study). | Distinguishing same-name rooms and forgetting local entries remain open. Refresh A4 once copy settles. |
 | B4, B5, B6 | Shared session | B4 ready for a failure reproduction | Reproduce chat rejection and unconfirmed handover. Then review report age. | One writer for room UI. Real capacity run needs participants after B4. |
-| C3, C5 | Beta readiness | C3 ready for a denied-permission test | Exercise the current status flow and registration ownership. | C5 waits for an approved install destination. Delivery claims require C4. |
+| C3, C5 | Beta readiness | A fake messaging client reproduced missing registration after a failed initial lookup and a later permission grant. | Check authorization without prompting. Bound recovery, preserve obsolete-token cleanup and cover token refresh, late completion and account changes. | Test denial and a later grant on a phone. Delivery claims require C4. C5 waits for an approved install destination. |
 | D1, D2, D4 | Trust and lifecycle | Decision needed | Prepare alternatives and acceptance tests. Use the first free agent slot. | Design approval before changes to identity, room access, retention or expiry. |
 | D3 | Coordinator | Independent maintenance | Compare competing app updates and review the server dependency change. | Keep one compatible app line. Request review of each independent dependency boundary. |
 
-**Suggested next round.** Send the shared-session owner to B1, the first-session owner to A2 study preparation and the beta owner to C3. Read-only review can run alongside implementation. While waiting on people, use the same owners for B4 reproduction and A3 pending-state tests. Reserve integration, device interaction and release decisions for the coordinator.
+**Suggested next round.** Reserve the device for A2 and A3 accessibility checks. In parallel, reproduce B4 chat and handover failures locally and validate C3 recovery separately. Run B1 as soon as a second device is available. The coordinator owns integration and release decisions.
 
 ## How to start a session
 
