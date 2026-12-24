@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -96,6 +97,62 @@ void main() {
     return observer;
   }
 
+  testWidgets(
+    'the selected recent room announces lookup progress until failure',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final response = Completer<http.Response>();
+      await mount(tester, _api((_) => response.future));
+      await tester.tap(_join(0));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.bySemanticsLabel('Joining Recent A'), findsOneWidget);
+      expect(find.bySemanticsLabel('Joining Recent B'), findsNothing);
+      final progress = tester
+          .getSemantics(find.bySemanticsLabel('Joining Recent A'))
+          .getSemanticsData();
+      expect(progress.flagsCollection.isLiveRegion, isTrue);
+      expect(progress.hasAction(SemanticsAction.tap), isFalse);
+
+      response.complete(http.Response('missing', 404));
+      await tester.pumpAndSettle();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.bySemanticsLabel('Joining Recent A'), findsNothing);
+      expect(find.text('No room with that code'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    },
+  );
+
+  testWidgets('a narrow phone keeps Join stable with large text', (
+    tester,
+  ) async {
+    final response = Completer<http.Response>();
+    await mount(tester, _api((_) => response.future));
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Recent A'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(_join(0));
+    await tester.pumpAndSettle();
+    final before = tester.getRect(_join(0));
+    expect(before.left, greaterThanOrEqualTo(0));
+    expect(before.right, lessThanOrEqualTo(320));
+    await tester.tap(_join(0));
+    await tester.pump();
+    expect(tester.getRect(_join(0)), before);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    response.complete(http.Response('missing', 404));
+    await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Friends shows and rejoins only the current account history', (
     tester,
   ) async {
@@ -155,9 +212,14 @@ void main() {
     await tester.tap(_join(0));
     await tester.pump();
     expect(requests, 1);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     response.complete(_party('ABCDEFGH'));
     await tester.pumpAndSettle();
     expect(observer.previews, 1);
+    expect(
+      find.byType(CircularProgressIndicator, skipOffstage: false),
+      findsNothing,
+    );
     Navigator.of(tester.element(find.byType(JoinPartyScreen))).pop();
     await tester.pumpAndSettle();
     await tester.tap(_join(0));
@@ -189,6 +251,83 @@ void main() {
     expect(observer.previews, 1);
     expect(tester.takeException(), isNull);
   });
+
+  for (final scale in [1.0, 2.0]) {
+    for (final selected in [0, 1]) {
+      testWidgets(
+        'shared room progress keeps both buttons stable with one announcement '
+        'from ${selected == 0 ? 'the friend' : 'history'} at text $scale',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          try {
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            final response = Completer<http.Response>();
+            var requests = 0;
+            await mount(
+              tester,
+              _api((_) {
+                requests++;
+                return response.future;
+              }, watching: true),
+            );
+            final sizes = [
+              for (var i = 0; i < 3; i++) tester.getSize(_join(i)),
+            ];
+            Rect labelRect(int i) => tester.getRect(
+              find.descendant(of: _join(i), matching: find.text('Join')),
+            );
+            final labels = [for (var i = 0; i < 3; i++) labelRect(i)];
+            await tester.tap(_join(selected));
+            await tester.pump();
+            for (var i = 0; i < 3; i++) {
+              expect(tester.getSize(_join(i)), sizes[i]);
+              expect(labelRect(i), labels[i]);
+              expect(
+                find.descendant(
+                  of: _join(i),
+                  matching: find.byType(CircularProgressIndicator),
+                ),
+                i < 2 ? findsOneWidget : findsNothing,
+              );
+              expect(
+                tester.widget<FilledButton>(_join(i)).onPressed,
+                i < 2 ? isNull : isNotNull,
+              );
+            }
+            final announcements = ['Joining Live room', 'Joining Recent A'];
+            for (var i = 0; i < 2; i++) {
+              final data = tester
+                  .getSemantics(find.bySemanticsLabel(announcements[i]))
+                  .getSemanticsData();
+              expect(data.flagsCollection.isLiveRegion, i == selected);
+              expect(data.hasAction(SemanticsAction.tap), isFalse);
+              expect(data.label, isNot(contains('ABCDEFGH')));
+            }
+            await tester.tap(_join(0));
+            await tester.tap(_join(1));
+            expect(requests, 1);
+
+            response.complete(http.Response('missing', 404));
+            await tester.pumpAndSettle();
+            expect(find.byType(CircularProgressIndicator), findsNothing);
+            for (var i = 0; i < 3; i++) {
+              expect(tester.getSize(_join(i)), sizes[i]);
+              expect(
+                tester.widget<FilledButton>(_join(i)).onPressed,
+                isNotNull,
+              );
+            }
+            expect(tester.takeException(), isNull);
+          } finally {
+            semantics.dispose();
+          }
+        },
+      );
+    }
+  }
 
   for (final fails in [false, true]) {
     testWidgets(
@@ -248,6 +387,7 @@ void main() {
         await tester.pumpAndSettle();
         navigator.pop();
         await tester.pumpAndSettle();
+        expect(find.byType(CircularProgressIndicator), findsNothing);
         response.complete(
           fails ? http.Response('missing', 404) : _party('ABCDEFGH'),
         );
