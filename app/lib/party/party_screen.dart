@@ -1959,6 +1959,8 @@ class _RemoteSheet extends StatefulWidget {
 class _RemoteSheetState extends State<_RemoteSheet> {
   PartySession get session => widget.session;
   String? _target;
+  String? _unconfirmedTarget;
+  int _attempt = 0;
   String? _notice;
   Timer? _deadline;
   StreamSubscription<ServerMessage>? _feedback;
@@ -1984,6 +1986,7 @@ class _RemoteSheetState extends State<_RemoteSheet> {
     if (!mounted || _target == null) return;
     _deadline?.cancel();
     setState(() {
+      _unconfirmedTarget = _target;
       _target = null;
       _notice = 'Transfer not confirmed. Check who holds the remote before trying again.';
     });
@@ -1991,26 +1994,45 @@ class _RemoteSheetState extends State<_RemoteSheet> {
 
   void _changed() {
     final target = _target;
-    if (target == null) return;
+    if (target == null) {
+      if (_unconfirmedTarget != null &&
+          session.ready &&
+          session.hostId == _unconfirmedTarget) {
+        _confirmed(_unconfirmedTarget!, closeSheet: false);
+      }
+      return;
+    }
     if (session.ready && session.hostId == target) {
-      // The session is notifying widgets. Close only after that frame and
-      // recheck the authoritative role if another update arrived meanwhile.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted &&
-            _target == target &&
-            session.ready &&
-            session.hostId == target &&
-            ModalRoute.isCurrentOf(context) == true) {
-          _deadline?.cancel();
-          _target = null;
-          Navigator.of(context).pop();
-        }
-      });
+      _confirmed(target, closeSheet: true);
     } else if (!session.ready ||
         !session.isHost ||
         !session.members.any((m) => m.id == target)) {
       _unconfirmed();
     }
+  }
+
+  void _confirmed(String target, {required bool closeSheet}) {
+    final attempt = _attempt;
+    final currentRoute = ModalRoute.isCurrentOf(context) == true;
+    _deadline?.cancel();
+    setState(() {
+      _target = null;
+      _unconfirmedTarget = null;
+      _notice = null;
+    });
+    // A late result updates the membership display in place. A covering route
+    // must remain open, and an older attempt must not dismiss a newer one.
+    if (!closeSheet || !currentRoute) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          _attempt == attempt &&
+          _target == null &&
+          session.ready &&
+          session.hostId == target &&
+          ModalRoute.isCurrentOf(context) == true) {
+        Navigator.of(context).pop();
+      }
+    });
   }
 
   void _pass(String id) {
@@ -2022,6 +2044,8 @@ class _RemoteSheetState extends State<_RemoteSheet> {
       return;
     }
     setState(() {
+      _attempt++;
+      _unconfirmedTarget = null;
       _target = id;
       _notice = 'Waiting for confirmation…';
     });
