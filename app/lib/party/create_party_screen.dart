@@ -316,11 +316,20 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                       ),
                     ),
                   ),
+                  const HelperText(
+                    'YouTube plays here. For other services, press Play '
+                    'in your own app when the countdown ends.',
+                  ),
+                  const SizedBox(height: SyncRoom.gutterMd),
                   _AppGrid(
                     selected: _app,
                     onPick: _settingsLocked ? null : _pick,
                   ),
-                  if (_settingsLocked)
+                  if (!_settingsLocked)
+                    const HelperText(
+                      'Invite locks the service, room name, voice and chat settings.',
+                    )
+                  else
                     HelperText(
                       _busy
                           ? 'Creating your room. App, name and modes are locked.'
@@ -531,44 +540,59 @@ class _AppGrid extends StatelessWidget {
           MediaQuery.textScalerOf(context).scale(18),
       children: [
         for (final app in StreamingApp.all)
-          GlassCard(
-            radius: SyncRoom.radiusXl,
+          Semantics(
+            container: true,
+            button: true,
+            selected: app == selected,
+            inMutuallyExclusiveGroup: true,
+            enabled: onPick != null,
+            label: app.name,
+            hint: app.playsInApp ? 'Plays here' : 'Countdown in your own app',
             onTap: onPick == null ? null : () => onPick!(app),
-            color: app == selected ? s.primary.withValues(alpha: 0.10) : null,
-            borderColor: app == selected
-                ? s.primary.withValues(alpha: 0.65)
-                : null,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
+            child: ExcludeSemantics(
+              child: GlassCard(
+                radius: SyncRoom.radiusXl,
+                onTap: onPick == null ? null : () => onPick!(app),
+                color: app == selected
+                    ? s.primary.withValues(alpha: 0.10)
+                    : null,
+                borderColor: app == selected
+                    ? s.primary.withValues(alpha: 0.65)
+                    : null,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    AppBadge(app, size: 32),
-                    const Spacer(),
-                    if (app == selected)
-                      Icon(Icons.check_circle, size: 16, color: s.primary)
-                    else if (!app.playsInApp &&
-                        CompanionApp.forAppId(app.id) == null)
-                      Text(
-                        'SOON',
-                        style: SyncRoom.monoSmall(s.onSurfaceVariant)
-                            .copyWith(fontSize: 10),
+                    Row(
+                      children: [
+                        AppBadge(app, size: 32),
+                        const Spacer(),
+                        if (app == selected)
+                          Icon(Icons.check_circle, size: 16, color: s.primary)
+                        else if (!app.playsInApp &&
+                            CompanionApp.forAppId(app.id) == null)
+                          Text(
+                            'SOON',
+                            style: SyncRoom.monoSmall(s.onSurfaceVariant)
+                                .copyWith(fontSize: 10),
+                          ),
+                      ],
+                    ),
+                    Text(
+                      app.shortName ?? app.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color:
+                            app.playsInApp ||
+                                CompanionApp.forAppId(app.id) != null
+                            ? s.onSurface
+                            : s.onSurfaceVariant,
                       ),
+                    ),
                   ],
                 ),
-                Text(
-                  app.shortName ?? app.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color:
-                        app.playsInApp || CompanionApp.forAppId(app.id) != null
-                        ? s.onSurface
-                        : s.onSurfaceVariant,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
       ],

@@ -77,6 +77,13 @@ void main() {
     final name = find.byWidgetPredicate(
       (w) => w is GlassField && w.hint == 'Room name',
     );
+    await tester.scrollUntilVisible(
+      name,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(name.hitTestable(), findsOneWidget);
     await tester.enterText(name, 'Custom room');
     await tester.tap(find.text('Invite'));
     await tester.pumpAndSettle();

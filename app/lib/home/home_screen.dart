@@ -68,7 +68,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     final request = ++_rejoinRequest;
-    _rejoining = r.code;
+    setState(() => _rejoining = r.code);
     bool isCurrent() =>
         mounted &&
         widget.active &&
@@ -86,7 +86,9 @@ class _HomeScreenState extends State<HomeScreen> {
         messenger.showSnackBar(SnackBar(content: Text(error)));
       }
     } finally {
-      if (request == _rejoinRequest) _rejoining = null;
+      if (mounted && request == _rejoinRequest) {
+        setState(() => _rejoining = null);
+      }
     }
   }
 
@@ -139,6 +141,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ? '${index + 1} · ${r.title}'
                         : r.title,
                     roomCode: r.code,
+                    busy: _rejoining == r.code,
                     onTap: () => _rejoin(context, r, generation),
                   ),
               ],
@@ -270,10 +273,12 @@ class _RoomShortcut extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.roomCode,
+    this.busy = false,
   });
   final String label;
   final VoidCallback onTap;
   final String? roomCode;
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -289,8 +294,10 @@ class _RoomShortcut extends StatelessWidget {
       padding: const EdgeInsets.only(right: SyncRoom.gutterSm),
       child: Semantics(
         button: true,
-        label: label,
-        onTap: onTap,
+        enabled: !busy,
+        liveRegion: busy,
+        label: busy ? 'Joining $label' : label,
+        onTap: busy ? null : onTap,
         excludeSemantics: true,
         child: Tooltip(
           message: label,
@@ -308,7 +315,7 @@ class _RoomShortcut extends StatelessWidget {
                 ? s.primary.withValues(alpha: 0.08)
                 : s.surfaceContainer,
             child: InkWell(
-              onTap: onTap,
+              onTap: busy ? null : onTap,
               borderRadius: radius,
               child: SizedBox(
                 width:
@@ -318,11 +325,20 @@ class _RoomShortcut extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   child: Row(
                     children: [
-                      Icon(
-                        code == null ? Icons.add : Icons.movie_outlined,
-                        color: accent,
-                        size: 20,
-                      ),
+                      if (busy)
+                        SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: accent,
+                          ),
+                        )
+                      else
+                        Icon(
+                          code == null ? Icons.add : Icons.movie_outlined,
+                          color: accent,
+                          size: 20,
+                        ),
                       const SizedBox(width: SyncRoom.gutterSm),
                       Expanded(
                         child: Text(

@@ -51,6 +51,7 @@ class _FriendsScreenState extends State<FriendsScreen>
   bool _foreground = true;
   int _joinRequest = 0;
   String? _joining;
+  String? _joiningFriendId;
 
   @override
   void initState() {
@@ -64,6 +65,7 @@ class _FriendsScreenState extends State<FriendsScreen>
     if (ModalRoute.of(context)?.isCurrent == false) {
       _joinRequest++;
       _joining = null;
+      _joiningFriendId = null;
     }
     // Hidden behind another tab (IndexedStack) or a pushed route: stop polling.
     _setVisible(Visibility.of(context) && TickerMode.valuesOf(context).enabled);
@@ -75,6 +77,7 @@ class _FriendsScreenState extends State<FriendsScreen>
     if (old.api != widget.api || (old.active && !widget.active)) {
       _joinRequest++;
       _joining = null;
+      _joiningFriendId = null;
     }
   }
 
@@ -113,7 +116,7 @@ class _FriendsScreenState extends State<FriendsScreen>
   void _toast(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
-  Future<void> _join(String code, int generation) async {
+  Future<void> _join(String code, int generation, {String? friendId}) async {
     if (!mounted || PrefsScope.of(context).accountGeneration != generation) {
       return;
     }
@@ -122,7 +125,10 @@ class _FriendsScreenState extends State<FriendsScreen>
       return;
     }
     final request = ++_joinRequest;
-    _joining = code;
+    setState(() {
+      _joining = code;
+      _joiningFriendId = friendId;
+    });
     bool isCurrent() =>
         mounted &&
         widget.active &&
@@ -140,7 +146,12 @@ class _FriendsScreenState extends State<FriendsScreen>
         messenger.showSnackBar(SnackBar(content: Text(error)));
       }
     } finally {
-      if (request == _joinRequest) _joining = null;
+      if (mounted && request == _joinRequest) {
+        setState(() {
+          _joining = null;
+          _joiningFriendId = null;
+        });
+      }
     }
   }
 
@@ -263,8 +274,17 @@ class _FriendsScreenState extends State<FriendsScreen>
         for (final f in data?.friends ?? const <Friend>[])
           _FriendRow(
             friend: f,
+            joining: switch (f.presence) {
+              Watching(:final partyId) => _joining == partyId,
+              Offline() => false,
+            },
+            announceBusy: _joiningFriendId == f.id,
             onJoin: switch (f.presence) {
-              Watching(:final partyId) => () => _join(partyId, generation),
+              Watching(:final partyId) => () => _join(
+                partyId,
+                generation,
+                friendId: f.id,
+              ),
               Offline() => null,
             },
             onRemove: () => _confirmRemove(f),
@@ -312,6 +332,9 @@ class _FriendsScreenState extends State<FriendsScreen>
             actions: [
               _SmallFilled(
                 label: 'Join',
+                busy: _joining == r.code,
+                busyLabel: 'Joining ${r.title}',
+                announceBusy: _joiningFriendId == null,
                 onPressed: () => _join(r.code, generation),
               ),
             ],
@@ -474,10 +497,18 @@ class _CodeCard extends StatelessWidget {
 }
 
 class _FriendRow extends StatelessWidget {
-  const _FriendRow({required this.friend, this.onJoin, this.onRemove});
+  const _FriendRow({
+    required this.friend,
+    this.onJoin,
+    this.onRemove,
+    this.joining = false,
+    this.announceBusy = false,
+  });
   final Friend friend;
   final VoidCallback? onJoin;
   final VoidCallback? onRemove;
+  final bool joining;
+  final bool announceBusy;
 
   @override
   Widget build(BuildContext context) {
@@ -491,7 +522,16 @@ class _FriendRow extends StatelessWidget {
       onLongPress: onRemove,
       actions: [
         if (onJoin != null)
-          _SmallFilled(label: 'Join', onPressed: onJoin!)
+          _SmallFilled(
+            label: 'Join',
+            onPressed: onJoin!,
+            busy: joining,
+            busyLabel: switch (friend.presence) {
+              Watching(:final partyTitle) => 'Joining $partyTitle',
+              Offline() => 'Joining room',
+            },
+            announceBusy: announceBusy,
+          )
         else if (onRemove != null)
           GlassIconButton(
             size: 48,
@@ -620,20 +660,57 @@ class _FriendPillButton extends StatelessWidget {
 }
 
 class _SmallFilled extends StatelessWidget {
-  const _SmallFilled({required this.label, required this.onPressed});
+  const _SmallFilled({
+    required this.label,
+    required this.onPressed,
+    this.busy = false,
+    this.busyLabel,
+    this.announceBusy = true,
+  });
   final String label;
   final VoidCallback onPressed;
+  final bool busy;
+  final String? busyLabel;
+  final bool announceBusy;
 
   @override
-  Widget build(BuildContext context) => FilledButton(
-    style: FilledButton.styleFrom(
-      minimumSize: const Size(48, 48),
-      visualDensity: VisualDensity.standard,
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-    ),
-    onPressed: onPressed,
-    child: Text(label),
-  );
+  Widget build(BuildContext context) {
+    final button = FilledButton(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        visualDensity: VisualDensity.standard,
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+      ),
+      onPressed: busy ? null : onPressed,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          // Keep the label's layout while the spinner replaces its picture.
+          Opacity(opacity: busy ? 0 : 1, child: Text(label)),
+          if (busy)
+            const Positioned.fill(
+              child: Center(
+                child: SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    return busy
+        ? Semantics(
+            container: true,
+            button: true,
+            enabled: false,
+            liveRegion: announceBusy,
+            label: busyLabel,
+            excludeSemantics: true,
+            child: button,
+          )
+        : button;
+  }
 }
 
 class _AddFriendSheet extends StatefulWidget {

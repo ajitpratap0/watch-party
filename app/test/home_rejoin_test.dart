@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -114,6 +115,7 @@ void main() {
     await tester.tap(find.text('Home'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(CircularProgressIndicator), findsNothing);
     response.complete(_party('ABCDEFGH'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -152,6 +154,34 @@ void main() {
     );
     return observer;
   }
+
+  testWidgets(
+    'the selected recent room announces lookup progress until failure',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final response = Completer<http.Response>();
+      await mount(tester, _api((_) => response.future));
+      await tester.tap(find.text('Recent A'));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.bySemanticsLabel('Joining Recent A'), findsOneWidget);
+      expect(find.bySemanticsLabel('Joining Recent B'), findsNothing);
+      final progress = tester
+          .getSemantics(find.bySemanticsLabel('Joining Recent A'))
+          .getSemanticsData();
+      expect(progress.flagsCollection.isLiveRegion, isTrue);
+      expect(progress.hasAction(SemanticsAction.tap), isFalse);
+      expect(find.textContaining('ABCDEFGH'), findsNothing);
+
+      response.complete(http.Response('missing', 404));
+      await tester.pumpAndSettle();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.bySemanticsLabel('Joining Recent A'), findsNothing);
+      expect(find.text('No room with that code'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    },
+  );
 
   for (final oldFails in [false, true]) {
     testWidgets(
@@ -201,9 +231,14 @@ void main() {
     await tester.tap(find.text('Recent A'));
     await tester.pump();
     expect(requests, 1);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     response.complete(_party('ABCDEFGH'));
     await tester.pumpAndSettle();
     expect(observer.previews, 1);
+    expect(
+      find.byType(CircularProgressIndicator, skipOffstage: false),
+      findsNothing,
+    );
     Navigator.of(tester.element(find.byType(JoinPartyScreen))).pop();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Recent A'));
