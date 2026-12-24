@@ -169,6 +169,12 @@ class _PartyScreenState extends State<PartyScreen> {
   String? _pendingVideo;
   Set<String>? _memberIds;
   final _events = <RoomEvent>[];
+  StreamSubscription<ServerMessage>? _roomFeedback;
+  Timer? _chatDeadline;
+  String? _pendingChat;
+  static const _maxRecoverableChats = 10;
+  // Local to this mounted room; never persisted or automatically resent.
+  final _recoverableChats = <String>[];
 
   @override
   void initState() {
@@ -192,6 +198,7 @@ class _PartyScreenState extends State<PartyScreen> {
     _voiceAvailability = VoiceAvailability(session, widget.api.voiceEnabled)
       ..addListener(_onVoiceAvailability);
     session.addListener(_onSession);
+    _roomFeedback = session.client.messages.listen(_onRoomFeedback);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _checkHealth());
     // First time in a room: a good moment to ask for invite notifications.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -246,6 +253,8 @@ class _PartyScreenState extends State<PartyScreen> {
   @override
   void dispose() {
     _tick.cancel();
+    _chatDeadline?.cancel();
+    unawaited(_roomFeedback?.cancel());
     _voiceAvailability.dispose();
     session.removeListener(_onSession);
     session.voice = null;
@@ -264,6 +273,7 @@ class _PartyScreenState extends State<PartyScreen> {
   }
 
   void _onSession() {
+    if (!session.ready) _chatUnknown();
     // A video picked on the create screen plays once we hold the remote.
     if (_pendingVideo != null &&
         session.ready &&
@@ -339,8 +349,139 @@ class _PartyScreenState extends State<PartyScreen> {
   }
 
   void _sendChat() {
-    session.sendChat(_chatInput.text);
+    if (_recoverableChats.length + (_pendingChat == null ? 0 : 1) >=
+        _maxRecoverableChats) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Review your saved messages before sending another. Your draft is kept.',
+          ),
+        ),
+      );
+      return;
+    }
+    final text = _chatInput.text;
+    // A second submission must not replace text whose outcome is still unknown.
+    _chatUnknown(announce: false);
+    _pendingChat = text;
+    _chatDeadline?.cancel();
+    _chatDeadline = Timer(const Duration(seconds: 10), _chatUnknown);
+    session.sendChat(text);
     if (_roomInputReady(context, session)) _chatInput.clear();
+    if (!session.ready) _chatUnknown();
+  }
+
+  void _chatUnknown({bool announce = true}) {
+    final text = _pendingChat;
+    if (!mounted || text == null) return;
+    _chatDeadline?.cancel();
+    _pendingChat = null;
+    setState(() => _recoverableChats.add(text));
+    if (announce) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Message outcome is not confirmed. Check chat before sending again.',
+          ),
+        ),
+      );
+    }
+  }
+
+  void _onRoomFeedback(ServerMessage message) {
+    if (!mounted) return;
+    switch (message) {
+      case ChatReceived():
+        // This only establishes that matching text is visible in the room.
+        // The protocol cannot attribute a send to one of an account's sockets.
+        if (message.message.from.id != session.me?.id) return;
+        final previous = _recoverableChats.indexWhere(
+          (text) => text.trim() == message.message.text,
+        );
+        if (previous != -1) {
+          setState(() => _recoverableChats.removeAt(previous));
+        } else if (_pendingChat != null &&
+            message.message.text == _pendingChat!.trim()) {
+          _chatDeadline?.cancel();
+          _pendingChat = null;
+        }
+      case ServerError():
+        if (message.code == ErrorCodes.roomFull) return;
+        _chatUnknown(announce: false);
+        final text = switch (message.code) {
+          ErrorCodes.rateLimited =>
+            'Slow down. That room request was rejected.',
+          ErrorCodes.chatDisabled => 'Chat is disabled in this party.',
+          ErrorCodes.tooLong => 'Keep messages to $maxChatLength characters.',
+          ErrorCodes.notHost =>
+            'Only the host can control playback or pass the remote.',
+          ErrorCodes.voiceDisabled => 'Voice is disabled in this party.',
+          _ => 'That room request was rejected. Try again.',
+        };
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(text)));
+      default:
+        break;
+    }
+  }
+
+  void _reviewChat() {
+    if (!mounted) return;
+    final texts = List<String>.of(_recoverableChats);
+    if (texts.isEmpty) return;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Messages to review'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Check chat before sending again. These messages may already be there.',
+              ),
+              if (_chatInput.text.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                const Text(
+                  'Your current draft is kept. Select this text to copy it, or clear the draft before restoring.',
+                ),
+              ],
+              for (final text in texts) ...[
+                const Divider(),
+                SelectableText(text),
+                TextButton(
+                  onPressed: _chatInput.text.isEmpty
+                      ? () {
+                          // The draft may have changed while this dialog was open.
+                          if (!mounted || _chatInput.text.isNotEmpty) return;
+                          _chatInput.text = text;
+                          setState(() => _recoverableChats.remove(text));
+                          Navigator.of(dialogContext).pop();
+                        }
+                      : null,
+                  child: const Text('Restore draft'),
+                ),
+                TextButton(
+                  onPressed: () {
+                    if (!mounted) return;
+                    setState(() => _recoverableChats.remove(text));
+                    Navigator.of(dialogContext).pop();
+                  },
+                  child: const Text('Discard saved text'),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showInvite() => showModalBottomSheet<void>(
@@ -406,6 +547,7 @@ class _PartyScreenState extends State<PartyScreen> {
       chatInput: _chatInput,
       videoInput: _videoInput,
       onSend: _sendChat,
+      onReviewChat: _recoverableChats.isEmpty ? null : _reviewChat,
       onLoadVideo: _loadVideo,
       onResync: () => _resync(current),
       onStats: _showStats,
@@ -435,6 +577,7 @@ class RoomView extends StatelessWidget {
     required this.onStats,
     required this.onInvite,
     required this.onPassRemote,
+    this.onReviewChat,
     this.playerRecovery,
     this.playerController,
   });
@@ -448,6 +591,7 @@ class RoomView extends StatelessWidget {
   final TextEditingController chatInput;
   final TextEditingController videoInput;
   final VoidCallback onSend;
+  final VoidCallback? onReviewChat;
   final VoidCallback onLoadVideo;
   final VoidCallback onResync;
   final VoidCallback onStats;
@@ -650,6 +794,7 @@ class RoomView extends StatelessWidget {
                         child: _ChatDock(
                           controller: chatInput,
                           onSend: () => _submitChat(context),
+                          onReview: onReviewChat,
                         ),
                       ),
                   ],
@@ -1402,97 +1547,113 @@ class _RoomControlsState extends State<_RoomControls> {
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Tooltip(
-                  message: status == VoiceStatus.failed
-                      ? v?.hourlyLimitReached == true
-                            ? _voiceLimitMessage(context, v!)
-                            : 'Voice didn’t connect. Tap Join voice to retry.'
-                      : '',
-                  child: pending
-                      ? Semantics(
-                          liveRegion: true,
-                          label: _cancelling
-                              ? 'Cancelling voice connection'
-                              : 'Connecting to voice',
-                          child: ExcludeSemantics(
-                            child: Row(
-                              children: [
-                                const SizedBox.square(
-                                  dimension: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
+        child: LayoutBuilder(
+          builder: (context, constraints) => Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Tooltip(
+                    message: status == VoiceStatus.failed
+                        ? v?.hourlyLimitReached == true
+                              ? _voiceLimitMessage(context, v!)
+                              : 'Voice didn’t connect. Tap Join voice to retry.'
+                        : '',
+                    child: pending
+                        ? Semantics(
+                            liveRegion: true,
+                            label: _cancelling
+                                ? 'Cancelling voice connection'
+                                : 'Connecting to voice',
+                            child: ExcludeSemantics(
+                              child: Row(
+                                children: [
+                                  const SizedBox.square(
+                                    dimension: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  child: Text(
-                                    _cancelling ? 'Cancelling…' : 'Connecting…',
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      _cancelling
+                                          ? 'Cancelling…'
+                                          : 'Connecting…',
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
+                          )
+                        : StatusPill(
+                            label,
+                            tone: inCall || v == null
+                                ? PillTone.mint
+                                : PillTone.neutral,
+                            icon: v == null ? Icons.groups : Icons.graphic_eq,
                           ),
-                        )
-                      : StatusPill(
-                          label,
-                          tone: inCall || v == null
-                              ? PillTone.mint
-                              : PillTone.neutral,
-                          icon: v == null ? Icons.groups : Icons.graphic_eq,
-                        ),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: SyncRoom.gutterSm),
-            if (v != null) ...[
-              if (pending)
-                TextButton(
-                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                  onPressed: _cancelling ? null : () => _cancelJoin(v),
-                  child: const Text('Cancel'),
-                )
-              else if (inCall) ...[
-                GlassIconButton(
-                  icon: muted ? Icons.mic_off : Icons.mic,
-                  tooltip: muted ? 'Unmute' : 'Mute',
-                  onPressed: () => v.setMuted(!muted),
-                ),
+              const SizedBox(width: SyncRoom.gutterSm),
+              if (v != null) ...[
+                if (pending)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: _cancelling ? null : () => _cancelJoin(v),
+                    child: const Text('Cancel'),
+                  )
+                else if (inCall) ...[
+                  GlassIconButton(
+                    icon: muted ? Icons.mic_off : Icons.mic,
+                    tooltip: muted ? 'Unmute' : 'Mute',
+                    onPressed: () => v.setMuted(!muted),
+                  ),
+                  const SizedBox(width: 4),
+                  GlassIconButton(
+                    icon: Icons.call_end,
+                    tooltip: 'Leave voice',
+                    iconColor: s.error,
+                    onPressed: v.leave,
+                  ),
+                ] else
+                  GlassPillButton(
+                    dense: true,
+                    icon: Icons.mic,
+                    label: 'Join voice',
+                    onPressed: () => _joinVoice(v),
+                  ),
                 const SizedBox(width: 4),
-                GlassIconButton(
-                  icon: Icons.call_end,
-                  tooltip: 'Leave voice',
-                  iconColor: s.error,
-                  onPressed: v.leave,
-                ),
-              ] else
-                GlassPillButton(
-                  dense: true,
-                  icon: Icons.mic,
-                  label: 'Join voice',
-                  onPressed: () => _joinVoice(v),
-                ),
-              const SizedBox(width: 4),
+              ],
+              if (session.isHost && session.members.length > 1) ...[
+                if (v != null ||
+                    (constraints.maxWidth < 360 &&
+                        MediaQuery.textScalerOf(context).scale(14) > 14))
+                  Semantics(
+                    label: 'Pass remote',
+                    button: true,
+                    onTap: onPassRemote,
+                    child: ExcludeSemantics(
+                      child: GlassIconButton(
+                        icon: Icons.swap_horiz,
+                        tooltip: 'Pass remote',
+                        size: v == null ? 48 : 36,
+                        onPressed: onPassRemote,
+                      ),
+                    ),
+                  )
+                else
+                  GlassPillButton(
+                    dense: true,
+                    label: 'Pass remote',
+                    onPressed: onPassRemote,
+                  ),
+              ],
             ],
-            if (session.isHost && session.members.length > 1) ...[
-              if (v != null)
-                GlassIconButton(
-                  icon: Icons.swap_horiz,
-                  tooltip: 'Pass remote',
-                  onPressed: onPassRemote,
-                )
-              else
-                GlassPillButton(
-                  dense: true,
-                  label: 'Pass remote',
-                  onPressed: onPassRemote,
-                ),
-            ],
-          ],
+          ),
         ),
       ),
     );
@@ -1730,9 +1891,14 @@ class _EventLine extends StatelessWidget {
 
 /// Floating chat input dock at the bottom of the room.
 class _ChatDock extends StatelessWidget {
-  const _ChatDock({required this.controller, required this.onSend});
+  const _ChatDock({
+    required this.controller,
+    required this.onSend,
+    this.onReview,
+  });
   final TextEditingController controller;
   final VoidCallback onSend;
+  final VoidCallback? onReview;
 
   @override
   Widget build(BuildContext context) {
@@ -1759,6 +1925,12 @@ class _ChatDock extends StatelessWidget {
               ),
             ),
           ),
+          if (onReview != null)
+            IconButton(
+              tooltip: 'Review messages',
+              onPressed: onReview,
+              icon: const Icon(Icons.history),
+            ),
           IconButton.filled(
             tooltip: 'Send',
             style: IconButton.styleFrom(
@@ -1776,9 +1948,87 @@ class _ChatDock extends StatelessWidget {
 }
 
 /// "Pass playback remote": the host picks who controls play, pause and scrub.
-class _RemoteSheet extends StatelessWidget {
+class _RemoteSheet extends StatefulWidget {
   const _RemoteSheet({required this.session});
   final PartySession session;
+
+  @override
+  State<_RemoteSheet> createState() => _RemoteSheetState();
+}
+
+class _RemoteSheetState extends State<_RemoteSheet> {
+  PartySession get session => widget.session;
+  String? _target;
+  String? _notice;
+  Timer? _deadline;
+  StreamSubscription<ServerMessage>? _feedback;
+
+  @override
+  void initState() {
+    super.initState();
+    session.addListener(_changed);
+    _feedback = session.client.messages.listen((message) {
+      if (message is ServerError && _target != null) _unconfirmed();
+    });
+  }
+
+  @override
+  void dispose() {
+    _deadline?.cancel();
+    unawaited(_feedback?.cancel());
+    session.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _unconfirmed() {
+    if (!mounted || _target == null) return;
+    _deadline?.cancel();
+    setState(() {
+      _target = null;
+      _notice = 'Transfer not confirmed. Check who holds the remote before trying again.';
+    });
+  }
+
+  void _changed() {
+    final target = _target;
+    if (target == null) return;
+    if (session.ready && session.hostId == target) {
+      // The session is notifying widgets. Close only after that frame and
+      // recheck the authoritative role if another update arrived meanwhile.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            _target == target &&
+            session.ready &&
+            session.hostId == target &&
+            ModalRoute.isCurrentOf(context) == true) {
+          _deadline?.cancel();
+          _target = null;
+          Navigator.of(context).pop();
+        }
+      });
+    } else if (!session.ready ||
+        !session.isHost ||
+        !session.members.any((m) => m.id == target)) {
+      _unconfirmed();
+    }
+  }
+
+  void _pass(String id) {
+    if (_target != null ||
+        !session.ready ||
+        !session.isHost ||
+        id == session.hostId ||
+        !session.members.any((m) => m.id == id)) {
+      return;
+    }
+    setState(() {
+      _target = id;
+      _notice = 'Waiting for confirmation…';
+    });
+    _deadline = Timer(const Duration(seconds: 10), _unconfirmed);
+    session.handOver(id);
+    if (!session.ready) _unconfirmed();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1808,6 +2058,10 @@ class _RemoteSheet extends StatelessWidget {
                       color: scheme.onSurfaceVariant,
                     ),
                   ),
+                  if (_notice != null) ...[
+                    const SizedBox(height: SyncRoom.gutterSm),
+                    Semantics(liveRegion: true, child: Text(_notice!)),
+                  ],
                 ],
               ),
             ),
@@ -1835,11 +2089,9 @@ class _RemoteSheet extends StatelessWidget {
                         ),
                       )
                     : FilledButton.tonal(
-                        onPressed: session.isHost
-                            ? () {
-                                session.handOver(m.id);
-                                Navigator.of(context).pop();
-                              }
+                        onPressed:
+                            session.isHost && session.ready && _target == null
+                            ? () => _pass(m.id)
                             : null,
                         child: const Text('Pass'),
                       ),
