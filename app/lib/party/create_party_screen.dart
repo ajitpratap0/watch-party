@@ -20,8 +20,8 @@ import 'party_screen.dart';
 String? youtubeIdFrom(String text) {
   final t = text.trim();
   if (t.isEmpty) return null;
-  return YoutubePlayerController.convertUrlToId(t) ??
-      (RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(t) ? t : null);
+  final id = YoutubePlayerController.convertUrlToId(t) ?? t;
+  return RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(id) ? id : null;
 }
 
 /// Figma "Create room & pick app": pick the app, paste what to watch,
@@ -49,6 +49,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   PartyInfo? _party;
   bool _busy = false;
   String? _error;
+  String? _videoError;
   CreationSettings? _creationSettings;
   String? _creationKey;
   int? _accountGeneration;
@@ -120,7 +121,17 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   /// The room is created on first need (Invite or Launch), once.
   Future<PartyInfo?> _ensureParty() async {
     if (_busy) return null;
-    final pending = PrefsScope.of(context).pendingCreation;
+    if (_app.playsInApp &&
+        _link.text.trim().isNotEmpty &&
+        youtubeIdFrom(_link.text) == null) {
+      setState(() {
+        _videoError =
+            'Enter a valid YouTube link or video ID, or leave it blank.';
+      });
+      return null;
+    }
+    final prefs = PrefsScope.of(context);
+    final pending = prefs.pendingCreation;
     if (_accountGeneration != pending.generation) {
       setState(() => _error = 'Your account changed. Go back and start again.');
       return null;
@@ -170,7 +181,11 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
               'before inviting anyone.';
         }
       });
-      return _modesSaved ? p : null;
+      if (!_modesSaved) return null;
+      // Invite and Launch both commit the same room. Keep both actions
+      // disabled until its account-scoped shortcut has been saved.
+      await prefs.rememberRoom(p.id, p.title);
+      return current() ? p : null;
     } catch (e) {
       if (current()) {
         setState(() {
@@ -207,6 +222,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
 
   Future<void> _launch() async {
     final companion = _companion;
+    final link = _link.text;
     final showTitle = _showTitle.text.trim();
     if (companion != null && showTitle.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -221,12 +237,6 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
             PrefsScope.of(context).pendingCreation.generation) {
       return;
     }
-    await PrefsScope.of(context).rememberRoom(p.id, p.title);
-    if (!mounted ||
-        _accountGeneration !=
-            PrefsScope.of(context).pendingCreation.generation) {
-      return;
-    }
     await Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => PartyScreen(
@@ -235,9 +245,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
           title: p.title,
           app: _app,
           initialVideoId: companion == null
-              ? youtubeIdFrom(_link.text)
+              ? youtubeIdFrom(link)
               : companion.mediaIdFor(
-                  link: _link.text,
+                  link: link,
                   nowMs: DateTime.now().millisecondsSinceEpoch,
                 ),
           initialTitle: companion == null
@@ -265,7 +275,10 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     }
     if (_app == app) return;
     _edited();
-    setState(() => _app = app);
+    setState(() {
+      _app = app;
+      _videoError = null;
+    });
   }
 
   @override
@@ -323,6 +336,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                     const FieldLabel('What are you watching?'),
                     GlassField(
                       controller: _showTitle,
+                      enabled: !_busy,
                       hint: 'e.g. Panchayat S3 E1',
                       icon: Icons.movie,
                       textCapitalization: TextCapitalization.sentences,
@@ -332,6 +346,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                     FieldLabel('Paste a ${_app.name} link (optional)'),
                     GlassField(
                       controller: _link,
+                      enabled: !_busy,
                       hint: companion.homeUrl,
                       icon: Icons.link,
                       onChanged: (_) => setState(() {}),
@@ -344,9 +359,15 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                     const FieldLabel('Paste a YouTube link'),
                     GlassField(
                       controller: _link,
+                      enabled: !_busy,
                       hint: 'youtube.com/watch?v=…',
                       icon: Icons.link,
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (text) => setState(() {
+                        if (text.trim().isEmpty ||
+                            youtubeIdFrom(text) != null) {
+                          _videoError = null;
+                        }
+                      }),
                     ),
                     const HelperText(
                       'Optional: you can also paste one once the room is open.',
@@ -442,6 +463,11 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                     ),
                   ],
                   if (_error != null) HelperText(_error!, color: s.error),
+                  if (_videoError != null)
+                    Semantics(
+                      liveRegion: true,
+                      child: HelperText(_videoError!, color: s.error),
+                    ),
                   LayoutBuilder(
                     builder: (context, constraints) {
                       final invite = GlassPillButton(

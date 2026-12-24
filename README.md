@@ -57,6 +57,7 @@ Object coordinates each room over WebSockets. Voice uses Cloudflare Realtime.
 | Trace a sync or reconnect problem | [How a room works](docs/architecture.md) — message flow, clocks and recovery |
 | Configure a deployment | [Deployment guide](docs/deployment.md) — migrations, sign-in, voice, push and [invite links](docs/deployment.md#invite-links) |
 | Measure playback and voice on phones | [Phone checklist](docs/phone-test.md) and [device results](docs/device-results.md) |
+| Choose the next product change | [Priorities and phone observations](docs/product-roadmap.md) · [Parallel work queue](docs/workflows.md) |
 | Decide what’s ready to ship | [Release roadmap](docs/roadmap.md) and [CI runs](https://github.com/ajitpratap0/watch-party/actions/workflows/ci.yml) |
 
 ## What still needs testing?

@@ -2,6 +2,10 @@
 
 [Project overview](../README.md) · [Phone checklist](phone-test.md) · [Device results](device-results.md)
 
+For product work, see the [prioritized roadmap](product-roadmap.md) and
+[agent assignments](workflows.md). Copy the [candidate run sheet](candidate-run.md)
+to collect evidence against the release gates below.
+
 **Can friends on different networks finish a watch party without losing
 the scene or the conversation?** The next run needs a guest phone on a
 second network. Check playback, handover and reconnects from both sides.
