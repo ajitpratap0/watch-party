@@ -6,6 +6,28 @@ Completed device runs live here. The newest run appears first. Use the
 [phone checklist](phone-test.md) for repeatable steps and keep missing
 measurements open until a device supplies them.
 
+## POCO room entry after #123
+
+On 24 December 2026 UTC, the [main Android build](https://github.com/ajitpratap0/watch-party/actions/runs/51670582400)
+at `7b65bef` replaced #122 on the Android 13 POCO. The app stayed signed in
+and kept recent rooms. The installed APK matched the downloaded artifact
+(`c40506557ce329fac7b6d38e9939f8f36fbd8aa6fe25abb50e3e31ca72eb62c1`).
+The signing certificate was unchanged and Android verified the invite domain.
+
+| Check | What happened |
+|---|---|
+| Pick a service | Android reported one button per service. YouTube was selected with “Plays here”. Selecting Netflix moved the selected state to “Netflix, Countdown in your own app” and revealed the title field. The screen explained which settings Invite locks. |
+| Rejoin from Home | The tapped shortcut showed a spinner. The preview identified the previous private Netflix room. Joining connected one participant and showed the host’s title field. |
+| Rejoin from Friends | Only the tapped Join button showed progress. The preview had the same room name, code and service. The room connected again. |
+| Focus on each route | TalkBack 17.2 with touch exploration active recorded Back on both previews and Leave room on both room screens. Returning home restored focus to SyncRoom. |
+| Button names | Android exposed four on-screen Friends buttons with the identical label “Join”. The [regression test](../app/test/friends_rejoin_test.dart) now requires the destination in each action name. Repeat on the next APK. |
+
+ADB activated the controls directly. Focus history and Android accessibility
+snapshots were checked separately. No listener verified the spoken wording,
+double-tap gestures or number of progress announcements. No invite or message
+was sent. TalkBack and touch exploration were turned back off after the run.
+The follow-up room, chat and notification changes were not installed.
+
 ## POCO playback and setup after #122
 
 On 24 December 2026 (UTC), we installed the [main APK after #121 and #122](https://github.com/ajitpratap0/watch-party/actions/runs/51657222650)
