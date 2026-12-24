@@ -332,6 +332,7 @@ class _FriendsScreenState extends State<FriendsScreen>
             actions: [
               _SmallFilled(
                 label: 'Join',
+                semanticsLabel: 'Join ${prefs.recentRoomLabel(r)}',
                 busy: _joining == r.code,
                 busyLabel: 'Joining ${prefs.recentRoomLabel(r)}',
                 announceBusy: _joiningFriendId == null,
@@ -566,6 +567,11 @@ class _FriendRow extends StatelessWidget {
         if (onJoin != null)
           _SmallFilled(
             label: 'Join',
+            semanticsLabel: switch (friend.presence) {
+              Watching(:final partyTitle) =>
+                'Join ${friend.name} in $partyTitle',
+              Offline() => null,
+            },
             onPressed: onJoin!,
             busy: joining,
             busyLabel: switch (friend.presence) {
@@ -705,12 +711,14 @@ class _SmallFilled extends StatelessWidget {
   const _SmallFilled({
     required this.label,
     required this.onPressed,
+    this.semanticsLabel,
     this.busy = false,
     this.busyLabel,
     this.announceBusy = true,
   });
   final String label;
   final VoidCallback onPressed;
+  final String? semanticsLabel;
   final bool busy;
   final String? busyLabel;
   final bool announceBusy;
@@ -728,7 +736,10 @@ class _SmallFilled extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           // Keep the label's layout while the spinner replaces its picture.
-          Opacity(opacity: busy ? 0 : 1, child: Text(label)),
+          Opacity(
+            opacity: busy ? 0 : 1,
+            child: Text(label, semanticsLabel: semanticsLabel),
+          ),
           if (busy)
             const Positioned.fill(
               child: Center(
