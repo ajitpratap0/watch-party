@@ -36,6 +36,41 @@ void main() {
     expect(again.recentRooms.map((r) => r.code), rooms.map((r) => r.code));
   });
 
+  test(
+    'all recent rooms can share a cue without swapping their labels',
+    () async {
+      final prefs = await testPrefs();
+      await prefs.bindAccount('alice');
+      const codes = [
+        'BBBBBBBB',
+        'DDDDDDDD',
+        'FFFFFFFF',
+        'HHHHHHHH',
+        'JJJJJJJJ',
+        'LLLLLLLL',
+        'NNNNNNNN',
+        'PPPPPPPP',
+      ];
+      for (final code in codes) {
+        await prefs.rememberRoom(code, 'Movie night');
+      }
+      Map<String, String> labels(AppPrefs value) => {
+        for (final room in value.recentRooms)
+          room.code: value.recentRoomLabel(room),
+      };
+      final before = labels(prefs);
+      expect(before.values.toSet(), hasLength(AppPrefs.maxRecent));
+      await prefs.rememberRoom(codes.first, 'Movie night');
+      expect(labels(prefs), before);
+      final again = AppPrefs(await SharedPreferences.getInstance());
+      await again.bindAccount('alice');
+      expect(labels(again), before);
+      final stale = again.recentRooms.first;
+      await again.forgetRoom(stale.code);
+      expect(() => again.recentRoomLabel(stale), returnsNormally);
+    },
+  );
+
   test('join muted persists', () async {
     final prefs = await testPrefs();
     expect(prefs.joinMuted, isFalse);

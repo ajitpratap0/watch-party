@@ -164,6 +164,71 @@ class AppPrefs extends ChangeNotifier {
   /// Newest first.
   List<RecentRoom> get recentRooms => List.unmodifiable(_recent);
 
+  // A small local cue, not an invite code. Recompute from existing history so
+  // recency changes and app restarts cannot swap same-name room labels.
+  static const _roomCues = [
+    'Pine',
+    'Moon',
+    'Lake',
+    'Cedar',
+    'Cloud',
+    'Fern',
+    'Maple',
+    'River',
+    'Star',
+    'Willow',
+    'Dune',
+    'Coral',
+    'Meadow',
+    'Oak',
+    'Hill',
+    'Dawn',
+  ];
+
+  static const _collisionCues = [
+    'Blue',
+    'Gold',
+    'Silver',
+    'Green',
+    'Violet',
+    'Amber',
+    'Coral',
+    'Rose',
+  ];
+
+  static String _roomCue(String code) {
+    var value = 0;
+    for (final unit in code.codeUnits) {
+      value = ((value * 31) ^ unit) & 0x7fffffff;
+    }
+    return _roomCues[value % _roomCues.length];
+  }
+
+  /// Same label on Home and Friends, without exposing a room's private code.
+  String recentRoomLabel(RecentRoom room) {
+    final matching = _recent.where((r) => r.title == room.title).toList();
+    if (matching.length < 2) return room.title;
+    final cue = _roomCue(room.code);
+    final collisions = matching.where((r) => _roomCue(r.code) == cue).toList()
+      ..sort((a, b) => a.code.compareTo(b.code));
+    final index = collisions.indexWhere((r) => r.code == room.code);
+    // Valid history has at most maxRecent entries. A stale caller must still
+    // get a safe label if its room has disappeared from the current history.
+    final adjective =
+        collisions.length > 1 && index >= 0 && index < _collisionCues.length
+        ? '${_collisionCues[index]} '
+        : '';
+    return '$adjective$cue · ${room.title}';
+  }
+
+  /// Forget a shortcut on this phone. The room and membership are untouched.
+  Future<void> forgetRoom(String code) async {
+    if (!_recent.any((room) => room.code == code)) return;
+    _recent = _recent.where((room) => room.code != code).toList();
+    notifyListeners();
+    if (_accountBound) await _persistHistory();
+  }
+
   Future<void> rememberRoom(String code, String title) async {
     if (_accountBound && _account == null) return;
     _recent = [
