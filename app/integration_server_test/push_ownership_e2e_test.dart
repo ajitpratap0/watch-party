@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:watch_party/api/api_client.dart';
@@ -27,6 +28,9 @@ class _Messaging implements PushMessaging {
   Future<void> deleteToken() async {}
   @override
   Future<bool> requestPermission() async => true;
+  @override
+  Future<AuthorizationStatus> getAuthorizationStatus() async =>
+      AuthorizationStatus.authorized;
   @override
   Future<PushPayload?> initialMessage() async => null;
   @override
