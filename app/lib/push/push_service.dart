@@ -64,6 +64,9 @@ abstract class PushMessaging {
   /// Asks to show notifications (Android 13+ / iOS). True when allowed.
   Future<bool> requestPermission();
 
+  /// Reads current authorization without displaying a permission prompt.
+  Future<AuthorizationStatus> getAuthorizationStatus();
+
   /// The notification that launched the app from terminated, if any.
   Future<PushPayload?> initialMessage();
 
@@ -98,6 +101,10 @@ class FirebasePushMessaging implements PushMessaging {
   }
 
   @override
+  Future<AuthorizationStatus> getAuthorizationStatus() async =>
+      (await _m.getNotificationSettings()).authorizationStatus;
+
+  @override
   Future<PushPayload?> initialMessage() async {
     final m = await _m.getInitialMessage();
     return m == null ? null : PushPayload.fromMessage(m);
@@ -120,13 +127,14 @@ class FirebasePushMessaging implements PushMessaging {
 /// - A tapped notification queues its party on [links], the same path as an
 ///   opened invite link; foreground messages go to [foreground] for an
 ///   in-app banner.
-class PushService {
+class PushService with WidgetsBindingObserver {
   PushService({
     required this.api,
     required this.messaging,
     required this.links,
     String? platform,
     this.signOutLookupTimeout = const Duration(seconds: 2),
+    this.registrationLookupTimeout = const Duration(seconds: 2),
   }) : platform = platform ?? _platformName();
 
   final ApiClient api;
@@ -136,7 +144,12 @@ class PushService {
 
   /// Maximum wait for the current device token during sign-out cleanup.
   final Duration signOutLookupTimeout;
+
+  /// Limits authorization and token reads so later recovery can try again.
+  final Duration registrationLookupTimeout;
   Future<String?>? _tokenLookup;
+  Future<void>? _lookupRegistration;
+  Future<void>? _recovery;
 
   final _foreground = StreamController<PushPayload>.broadcast();
 
@@ -150,8 +163,11 @@ class PushService {
   bool _asked = false;
   bool _disposed = false;
   bool _launchExpired = false;
+  bool _observingLifecycle = false;
   int _authGeneration = 0;
   int _tokenVersion = 0;
+  int _lookupVersion = 0;
+  int _lookupTokenVersion = 0;
   final _registeredTokens = <String>{};
   Future<void> _registration = Future.value();
 
@@ -179,6 +195,10 @@ class PushService {
 
   /// Starts listening for taps and foreground messages. Call once at launch.
   Future<void> start() async {
+    if (!_observingLifecycle) {
+      WidgetsBinding.instance.addObserver(this);
+      _observingLifecycle = true;
+    }
     _subs
       ..add(messaging.onOpened.listen(_open))
       ..add(
@@ -201,15 +221,54 @@ class PushService {
     if (code != null) links.open(code);
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_recoverRegistration());
+    }
+  }
+
+  Future<void> _recoverRegistration() {
+    if (_disposed || _userId == null) return Future.value();
+    final existing = _recovery;
+    if (existing != null) return existing;
+    final operation = _recoverForAccount(_authGeneration, _tokenVersion);
+    _recovery = operation;
+    return operation.whenComplete(() {
+      if (identical(_recovery, operation)) _recovery = null;
+    });
+  }
+
+  Future<void> _recoverForAccount(int generation, int version) async {
+    try {
+      final status = await messaging.getAuthorizationStatus().timeout(
+        registrationLookupTimeout,
+      );
+      if (!_current(generation) || version != _tokenVersion) return;
+      if (status == AuthorizationStatus.authorized ||
+          status == AuthorizationStatus.provisional) {
+        await _lookupAndRegister(generation, retryPending: true);
+      }
+    } catch (e) {
+      debugPrint('push: authorization unavailable (${e.runtimeType})');
+    }
+  }
+
   /// Signed in as [userId] (null: signed out). Registers the token for a new
   /// user and keeps it registered when FCM rotates it.
   Future<void> onAuthChanged(String? userId) async {
-    if (_disposed || userId == _userId) return;
+    if (_disposed) return;
+    if (userId == _userId) {
+      if (_asked) await _recoverRegistration();
+      return;
+    }
     // First sign-in can complete a cold start. Leaving that account cannot.
     if (_userId != null) _launchExpired = true;
     _userId = userId;
     _token = null;
     _tokenLookup = null;
+    _lookupRegistration = null;
+    _recovery = null;
     final generation = ++_authGeneration;
     final previous = _refreshSub;
     _refreshSub = null;
@@ -219,24 +278,75 @@ class PushService {
       _tokenVersion++;
       unawaited(_register(token, generation));
     });
+    await _lookupAndRegister(generation);
+  }
+
+  Future<void> _lookupAndRegister(int generation, {bool retryPending = false}) {
+    if (!_current(generation)) return Future.value();
+    final existing = _lookupRegistration;
+    if (existing != null) {
+      if (!retryPending) return existing;
+      final version = _lookupTokenVersion;
+      return existing.then<void>((_) async {
+        // A refresh owns the newer token even while its PUT is still pending.
+        // A successful lookup already registered and attempted its cleanup.
+        if (!_current(generation) ||
+            version != _tokenVersion ||
+            _token != null) {
+          return;
+        }
+        await _lookupAndRegister(generation);
+      });
+    }
+    final operation = _performTokenLookup(generation);
+    _lookupRegistration = operation;
+    return operation.whenComplete(() {
+      if (identical(_lookupRegistration, operation)) _lookupRegistration = null;
+    });
+  }
+
+  Future<void> _performTokenLookup(int generation) async {
     final version = _tokenVersion;
+    _lookupTokenVersion = version;
+    final lookupVersion = ++_lookupVersion;
+    bool currentLookup() =>
+        _current(generation) &&
+        version == _tokenVersion &&
+        lookupVersion == _lookupVersion;
+    final lookup = Future<String?>.sync(messaging.getToken);
+    _tokenLookup = lookup;
+    var expired = false;
+    final received = lookup.then((token) {
+      // Expiring the wait must not discard a merely slow launch token. Only a
+      // newer lookup, refresh, account or disposal supersedes that result.
+      if (expired && token != null && currentLookup()) {
+        unawaited(_register(token, generation));
+      }
+      return token;
+    });
     try {
-      final lookup = messaging.getToken();
-      _tokenLookup = lookup;
-      final t = await lookup;
-      if (t != null && _current(generation) && version == _tokenVersion) {
+      final t = await received.timeout(
+        registrationLookupTimeout,
+        onTimeout: () {
+          expired = true;
+          return null;
+        },
+      );
+      if (t != null && currentLookup()) {
         await _register(t, generation);
       }
     } catch (e) {
       // iOS without APNs set up, no Play services, offline: push just stays off.
       debugPrint('push: no token (${e.runtimeType})');
+    } finally {
+      if (identical(_tokenLookup, lookup)) _tokenLookup = null;
     }
   }
 
   Future<void> _register(String token, int generation) => _ordered(() async {
     if (!_current(generation)) return;
     try {
-      await api.registerDevice(token, platform);
+      if (token != _token) await api.registerDevice(token, platform);
       // Keep accepted tokens even if sign-out started during the request.
       // Its queued cleanup must remove every registration before auth is lost.
       _registeredTokens.add(token);
@@ -244,6 +354,7 @@ class PushService {
         _token = token;
         for (final previous
             in _registeredTokens.where((t) => t != token).toList()) {
+          if (!_current(generation)) return;
           await _forget(previous);
         }
       }
@@ -279,6 +390,8 @@ class PushService {
     _userId = null;
     final generation = ++_authGeneration;
     _tokenLookup = null;
+    _lookupRegistration = null;
+    _recovery = null;
     _token = null;
     // Attach the error handler now, before this waits behind a pending PUT.
     final cancelled = _cancelRefresh(_refreshSub?.cancel());
@@ -310,18 +423,28 @@ class PushService {
   /// Asks for notification permission once per app run, after the user has
   /// been in a room (so the prompt makes sense).
   Future<void> requestPermissionOnce() async {
-    if (_asked) return;
+    if (_disposed) return;
+    if (_asked) return _recoverRegistration();
     _asked = true;
+    final generation = _authGeneration;
     try {
-      await messaging.requestPermission();
+      final allowed = await messaging.requestPermission();
+      if (allowed && _current(generation)) {
+        // A resume read started before this prompt may still report denial.
+        // Let it finish, then read the grant rather than reusing its snapshot.
+        await _recovery;
+        if (_current(generation)) await _recoverRegistration();
+      }
     } catch (e) {
       debugPrint('push: permission request failed (${e.runtimeType})');
     }
   }
 
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
     _authGeneration++;
+    if (_observingLifecycle) WidgetsBinding.instance.removeObserver(this);
     for (final s in _subs) {
       s.cancel();
     }

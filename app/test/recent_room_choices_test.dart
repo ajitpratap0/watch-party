@@ -1,0 +1,204 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:watch_party/api/api_client.dart';
+import 'package:watch_party/friends/friends_screen.dart';
+import 'package:watch_party/home/home_screen.dart';
+import 'package:watch_party/party/join_party_screen.dart';
+import 'package:watch_party/prefs/app_prefs.dart';
+
+import 'support/harness.dart';
+
+ApiClient _api({Completer<http.Response>? lookup, List<String>? paths}) =>
+    ApiClient(
+      base: Uri.parse('http://test'),
+      token: () async => 'test',
+      httpClient: MockClient((request) async {
+        paths?.add(request.url.path);
+        if (request.url.path == '/api/friends') {
+          return http.Response('{"code":"TESTER","friends":[]}', 200);
+        }
+        return lookup?.future ?? http.Response('missing', 404);
+      }),
+    );
+
+Widget _home(ApiClient api) => HomeScreen(
+  api: api,
+  userName: 'Tester',
+  isGuest: false,
+  onManageApps: () {},
+);
+
+void main() {
+  testWidgets('named cues match across screens after reorder and restart', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final prefs = await testRecentRooms({
+      'ABCDEFGH': 'Movie night',
+      'HGFEDCBA': 'Movie night',
+      'K7Q2MXAB': 'Unique room',
+    });
+    // These two codes collide on their first cue; both must stay identifiable.
+    const choices = ['Blue Pine · Movie night', 'Gold Pine · Movie night'];
+    final paths = <String>[];
+    final api = _api(paths: paths);
+    await tester.pumpWidget(app(prefs, Scaffold(body: _home(api))));
+    for (final label in choices) {
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+    }
+    expect(find.textContaining('ABCDEFGH'), findsNothing);
+    expect(find.textContaining('HGFEDCBA'), findsNothing);
+    await tester.tap(find.text(choices.first));
+    await tester.pumpAndSettle();
+    expect(find.text('No room with that code'), findsOneWidget);
+    await prefs.rememberRoom('HGFEDCBA', 'Movie night');
+    await tester.pumpAndSettle();
+    for (final label in choices) {
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+    }
+    await tester.tap(find.text(choices.first));
+    await tester.pumpAndSettle();
+    expect(paths, ['/api/parties/ABCDEFGH', '/api/parties/ABCDEFGH']);
+    final restarted = AppPrefs(await SharedPreferences.getInstance());
+    await restarted.bindAccount('account-a');
+    await tester.pumpWidget(app(restarted, Scaffold(body: _home(api))));
+    for (final label in choices) {
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+    }
+    await tester.pumpWidget(
+      app(
+        restarted,
+        Scaffold(
+          body: FriendsScreen(api: api, userName: 'Tester'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final label in choices) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.text('Unique room'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    semantics.dispose();
+  });
+
+  testWidgets('forget is local, cancels lookup and updates Home', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final prefs = await testRecentRooms({'ABCDEFGH': 'Movie night'});
+    final lookup = Completer<http.Response>();
+    final paths = <String>[];
+    final api = _api(lookup: lookup, paths: paths);
+    await tester.pumpWidget(
+      app(
+        prefs,
+        Scaffold(
+          body: FriendsScreen(api: api, userName: 'Tester'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Join'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Forget Movie night'));
+    await tester.pumpAndSettle();
+    expect(find.text('Forget Movie night?'), findsOneWidget);
+    expect(find.textContaining('on this phone'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Forget'));
+    await tester.pumpAndSettle();
+    expect(prefs.recentRooms, isEmpty);
+    lookup.complete(
+      http.Response(
+        jsonEncode({
+          'id': 'ABCDEFGH',
+          'title': 'Movie night',
+          'hostUserId': 'host',
+        }),
+        200,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(JoinPartyScreen), findsNothing);
+    expect(paths, ['/api/friends', '/api/parties/ABCDEFGH']);
+    await tester.pumpWidget(app(prefs, Scaffold(body: _home(api))));
+    await tester.pumpAndSettle();
+    expect(find.text('Recent rooms'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('old forget confirmation cannot remove the new account history', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final prefs = await testRecentRooms({'ABCDEFGH': 'Movie night'});
+    await tester.pumpWidget(
+      app(
+        prefs,
+        Scaffold(
+          body: FriendsScreen(api: _api(), userName: 'Tester'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Forget Movie night'));
+    await tester.pumpAndSettle();
+    await prefs.bindAccount('account-b');
+    await prefs.rememberRoom('ABCDEFGH', 'New account room');
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Forget'));
+    await tester.pumpAndSettle();
+    expect(prefs.recentRooms.single.title, 'New account room');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'forget and join remain reachable on a narrow phone at large text',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        app(
+          await testRecentRooms({'ABCDEFGH': 'Movie night with our friends'}),
+          Scaffold(
+            body: FriendsScreen(api: _api(), userName: 'Tester'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final forget = find.byTooltip('Forget Movie night with our friends');
+      await tester.scrollUntilVisible(
+        forget,
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(forget.hitTestable(), findsOneWidget);
+      final rect = tester.getRect(forget);
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(320));
+      await tester.tap(forget);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Keep'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(FilledButton, 'Join'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+}

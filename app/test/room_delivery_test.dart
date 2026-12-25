@@ -1,0 +1,644 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/party/party_screen.dart';
+import 'package:watch_party/sync/party_client.dart';
+import 'package:watch_party/sync/protocol.dart';
+import 'package:youtube_player_iframe/youtube_player_iframe.dart';
+
+import 'support/harness.dart';
+
+class _Client extends PartyClient {
+  _Client() : super(uri: () async => Uri.parse('ws://test'));
+  final incoming = StreamController<ServerMessage>.broadcast(sync: true);
+  final statuses = StreamController<ConnectionStatus>.broadcast(sync: true);
+  final sent = <Map<String, Object?>>[];
+  @override
+  ConnectionStatus currentStatus = ConnectionStatus.connected;
+  @override
+  Stream<ServerMessage> get messages => incoming.stream;
+  @override
+  Stream<ConnectionStatus> get status => statuses.stream;
+  @override
+  void start() => statuses.add(currentStatus);
+  @override
+  void send(Map<String, Object?> message) => sent.add(message);
+  @override
+  Future<void> close() async {
+    await incoming.close();
+    await statuses.close();
+    await super.close();
+  }
+
+  void report(ConnectionStatus status) {
+    currentStatus = status;
+    statuses.add(status);
+  }
+
+  static const me = Member(id: 'me', name: 'Me');
+  static const guest = Member(id: 'guest', name: 'Guest');
+  void welcome({String host = 'me'}) => incoming.add(
+    Welcome(
+      you: me,
+      host: host,
+      members: const [me, guest],
+      state: PlaybackState.empty,
+      serverNow: 0,
+    ),
+  );
+}
+
+class _Player implements YoutubePlayerController {
+  @override
+  YoutubePlayerValue get value => YoutubePlayerValue();
+  @override
+  Stream<YoutubePlayerValue> get stream => const Stream.empty();
+  @override
+  Future<void> close() async {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  late _Client client;
+  Future<void> mount(WidgetTester tester, {bool voice = false}) async {
+    client = _Client();
+    tester.view.physicalSize = const Size(1000, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      app(
+        await testPrefs(),
+        PartyScreen.testing(
+          api: fakeApi({
+            'GET /api/voice': {'enabled': voice},
+          }),
+          code: 'ABCDEFGH',
+          title: 'Movie night',
+          clientFactory: () => client,
+          playerFactory: _Player.new,
+          playerBuilder: (_) => const SizedBox.shrink(),
+        ),
+      ),
+    );
+    client.welcome();
+    await tester.pump();
+  }
+
+  RoomView room(WidgetTester tester) => tester.widget(find.byType(RoomView));
+  Future<void> send(WidgetTester tester, String text) async {
+    room(tester).chatInput.text = text;
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pump();
+  }
+
+  Future<void> dispose(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  }
+
+  testWidgets(
+    'a rejected chat can be reviewed without replacing a newer draft',
+    (tester) async {
+      await mount(tester);
+      await send(tester, 'Original message');
+      expect(room(tester).chatInput.text, isEmpty);
+      room(tester).chatInput.text = 'A newer draft';
+      client.incoming.add(
+        const ServerError(ErrorCodes.rateLimited, 'private server detail'),
+      );
+      await tester.pump();
+      expect(find.textContaining('Slow down'), findsOneWidget);
+      expect(find.textContaining('private server detail'), findsNothing);
+      await tester.tap(find.byTooltip('Review messages'));
+      await tester.pumpAndSettle();
+      expect(find.text('Original message'), findsOneWidget);
+      expect(room(tester).chatInput.text, 'A newer draft');
+      expect(
+        tester
+            .widget<TextButton>(
+              find.widgetWithText(TextButton, 'Restore draft'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(client.sent.where((m) => m['t'] == 'chat'), [
+        Outgoing.chat('Original message'),
+      ]);
+      await dispose(tester);
+    },
+  );
+
+  testWidgets('lost echo keeps a recoverable message and never resends it', (
+    tester,
+  ) async {
+    await mount(tester);
+    await send(tester, 'Uncertain message');
+    await tester.pump(const Duration(seconds: 11));
+    expect(find.byTooltip('Review messages'), findsOneWidget);
+    expect(find.textContaining('not confirmed'), findsOneWidget);
+    await tester.tap(find.byTooltip('Review messages'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Restore draft'));
+    await tester.pumpAndSettle();
+    expect(room(tester).chatInput.text, 'Uncertain message');
+    expect(client.sent.where((m) => m['t'] == 'chat'), [
+      Outgoing.chat('Uncertain message'),
+    ]);
+    await dispose(tester);
+  });
+
+  testWidgets(
+    'an echo leaves normal sending clear without an uncertainty prompt',
+    (tester) async {
+      await mount(tester);
+      await send(tester, 'Visible message');
+      client.incoming.add(
+        const ChatReceived(
+          ChatMessage(
+            id: 'one',
+            from: _Client.me,
+            text: 'Visible message',
+            at: 0,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 11));
+      expect(room(tester).chatInput.text, isEmpty);
+      expect(find.byTooltip('Review messages'), findsNothing);
+      expect(find.textContaining('not confirmed'), findsNothing);
+      await dispose(tester);
+    },
+  );
+
+  testWidgets(
+    'a quick second submission cannot replace an unconfirmed first message',
+    (tester) async {
+      await mount(tester);
+      await send(tester, 'First message');
+      await send(tester, 'Second message');
+      client.incoming.add(
+        const ChatReceived(
+          ChatMessage(
+            id: 'second',
+            from: _Client.me,
+            text: 'Second message',
+            at: 0,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 11));
+      await tester.tap(find.byTooltip('Review messages'));
+      await tester.pumpAndSettle();
+      expect(find.text('First message'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Second message'),
+        ),
+        findsNothing,
+      );
+      expect(room(tester).chatInput.text, isEmpty);
+      expect(client.sent.where((m) => m['t'] == 'chat'), hasLength(2));
+      await dispose(tester);
+    },
+  );
+
+  testWidgets(
+    'a late first message removes only its saved text and normal sending continues',
+    (tester) async {
+      await mount(tester);
+      await send(tester, 'First');
+      await send(tester, 'Second');
+      client.incoming.add(
+        const ChatReceived(
+          ChatMessage(id: 'first', from: _Client.me, text: 'First', at: 0),
+        ),
+      );
+      client.incoming.add(
+        const ChatReceived(
+          ChatMessage(id: 'second', from: _Client.me, text: 'Second', at: 0),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 11));
+      expect(find.byTooltip('Review messages'), findsNothing);
+      await send(tester, 'Third');
+      client.incoming.add(
+        const ChatReceived(
+          ChatMessage(id: 'third', from: _Client.me, text: 'Third', at: 0),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 11));
+      expect(room(tester).chatInput.text, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(client.sent.where((m) => m['t'] == 'chat'), hasLength(3));
+      await dispose(tester);
+    },
+  );
+
+  testWidgets(
+    'saved messages are bounded without silently losing submitted text',
+    (tester) async {
+      await mount(tester);
+      for (var i = 0; i < 10; i++) {
+        await send(tester, 'Saved $i');
+      }
+      await send(tester, 'Keep this draft');
+      expect(room(tester).chatInput.text, 'Keep this draft');
+      expect(client.sent.where((m) => m['t'] == 'chat'), hasLength(10));
+      await tester.tap(find.byTooltip('Review messages'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(TextButton, 'Discard saved text').first,
+      );
+      await tester.pumpAndSettle();
+      ScaffoldMessenger.of(tester.element(find.byType(RoomView)))
+          .hideCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await send(tester, 'Now send');
+      expect(client.sent.where((m) => m['t'] == 'chat'), hasLength(11));
+      await dispose(tester);
+    },
+  );
+
+  for (final size in [const Size(320, 568), const Size(873, 393)]) {
+    testWidgets('recovery and handover stay reachable at large text on $size', (
+      tester,
+    ) async {
+      await mount(tester);
+      tester.view.physicalSize = size;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: 'base room at large text');
+      if (size.width == 320) {
+        await tester.ensureVisible(find.byTooltip('Pass remote'));
+        await tester.pump();
+        final semantics = tester.ensureSemantics();
+        try {
+          await tester.pump();
+          expect(find.bySemanticsLabel('Pass remote'), findsOneWidget);
+          expect(
+            tester.getSize(find.byTooltip('Pass remote')).height,
+            greaterThanOrEqualTo(48),
+          );
+        } finally {
+          semantics.dispose();
+        }
+      }
+      room(tester).chatInput.text = 'A long message ' * 25;
+      room(tester).onSend();
+      await tester.pump(const Duration(seconds: 11));
+      await tester.tap(find.byTooltip('Review messages'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(
+        find.widgetWithText(TextButton, 'Restore draft'),
+      );
+      await tester.tap(find.widgetWithText(TextButton, 'Restore draft'));
+      await tester.pumpAndSettle();
+      room(tester).onPassRemote();
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Pass').hitTestable(),
+        80,
+        scrollable: find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Pass'));
+      await tester.pump();
+      await tester.scrollUntilVisible(
+        find.textContaining('Waiting for confirmation').hitTestable(),
+        -80,
+        scrollable: find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      await dispose(tester);
+    });
+  }
+
+  testWidgets(
+    'another account with identical text cannot hide an uncertain send',
+    (tester) async {
+      await mount(tester);
+      await send(tester, 'Same text');
+      client.incoming.add(
+        const ChatReceived(
+          ChatMessage(
+            id: 'other',
+            from: _Client.guest,
+            text: 'Same text',
+            at: 0,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 11));
+      expect(find.byTooltip('Review messages'), findsOneWidget);
+      await dispose(tester);
+    },
+  );
+
+  testWidgets(
+    'disconnect preserves the submitted text without replacing new edits',
+    (tester) async {
+      await mount(tester);
+      await send(tester, 'Before disconnect');
+      room(tester).chatInput.text = 'New text';
+      client.report(ConnectionStatus.reconnecting);
+      await tester.pump();
+      expect(find.byTooltip('Review messages'), findsOneWidget);
+      expect(room(tester).chatInput.text, 'New text');
+      client.report(ConnectionStatus.connected);
+      client.welcome();
+      await tester.pump(const Duration(seconds: 11));
+      expect(client.sent.where((m) => m['t'] == 'chat'), hasLength(1));
+      expect(room(tester).chatInput.text, 'New text');
+      await dispose(tester);
+    },
+  );
+
+  testWidgets(
+    'a rejection is displayed once rather than on later room updates',
+    (tester) async {
+      await mount(tester);
+      client.incoming.add(
+        const ServerError(ErrorCodes.badMessage, 'private server detail'),
+      );
+      await tester.pump();
+      expect(
+        find.text('That room request was rejected. Try again.'),
+        findsOneWidget,
+      );
+      ScaffoldMessenger.of(tester.element(find.byType(RoomView)))
+          .hideCurrentSnackBar();
+      await tester.pumpAndSettle();
+      client.incoming.add(
+        const MembersUpdate([_Client.me, _Client.guest], host: 'me'),
+      );
+      await tester.pump();
+      expect(find.byType(SnackBar), findsNothing);
+      await dispose(tester);
+    },
+  );
+
+  testWidgets(
+    'handover waits for membership confirmation and blocks duplicate taps',
+    (tester) async {
+      await mount(tester);
+      await tester.tap(find.text('Pass remote'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pass'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Pass playback remote'), findsOneWidget);
+      expect(find.textContaining('Waiting for confirmation'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Pass'))
+            .onPressed,
+        isNull,
+      );
+      expect(client.sent.where((m) => m['t'] == 'host'), [
+        Outgoing.handOver('guest'),
+      ]);
+      client.incoming.add(
+        const MembersUpdate([_Client.me, _Client.guest], host: 'guest'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Pass playback remote'), findsNothing);
+      expect(room(tester).session.hostId, 'guest');
+      await dispose(tester);
+    },
+  );
+
+  for (final failure in ['disconnect', 'departure', 'timeout', 'rejection']) {
+    testWidgets('handover stays unconfirmed after $failure', (tester) async {
+      await mount(tester);
+      await tester.tap(find.text('Pass remote'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pass'));
+      await tester.pump();
+      switch (failure) {
+        case 'disconnect':
+          client.report(ConnectionStatus.reconnecting);
+        case 'departure':
+          client.incoming.add(const MembersUpdate([_Client.me], host: 'me'));
+        case 'timeout':
+          await tester.pump(const Duration(seconds: 11));
+        case 'rejection':
+          client.incoming.add(
+            const ServerError(ErrorCodes.notHost, 'private server detail'),
+          );
+      }
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Pass playback remote'), findsOneWidget);
+      expect(find.textContaining('not confirmed'), findsOneWidget);
+      expect(room(tester).session.hostId, 'me');
+      expect(find.textContaining('private server detail'), findsNothing);
+      expect(client.sent.where((m) => m['t'] == 'host'), hasLength(1));
+      await dispose(tester);
+    });
+  }
+
+  testWidgets('handover cannot send while waiting for a fresh welcome', (
+    tester,
+  ) async {
+    await mount(tester);
+    await tester.tap(find.text('Pass remote'));
+    await tester.pumpAndSettle();
+    client.report(ConnectionStatus.reconnecting);
+    await tester.pump();
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Pass'))
+          .onPressed,
+      isNull,
+    );
+    expect(client.sent.where((m) => m['t'] == 'host'), isEmpty);
+    await dispose(tester);
+  });
+
+  for (final interruption in ['timeout', 'disconnect']) {
+    testWidgets(
+      'late confirmation after $interruption clears the stale handover notice',
+      (tester) async {
+        await mount(tester);
+        room(tester).onPassRemote();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Pass'));
+        await tester.pump();
+        if (interruption == 'timeout') {
+          await tester.pump(const Duration(seconds: 11));
+        } else {
+          client.report(ConnectionStatus.reconnecting);
+          await tester.pump();
+        }
+        expect(find.textContaining('not confirmed'), findsOneWidget);
+        if (interruption == 'disconnect') {
+          client.report(ConnectionStatus.connected);
+          client.welcome(host: 'guest');
+        } else {
+          client.incoming.add(
+            const MembersUpdate([_Client.me, _Client.guest], host: 'guest'),
+          );
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('Pass playback remote'), findsOneWidget);
+        expect(find.textContaining('not confirmed'), findsNothing);
+        expect(find.textContaining('Waiting for confirmation'), findsNothing);
+        expect(
+          find.descendant(
+            of: find.ancestor(
+              of: find.text('Guest'),
+              matching: find.byType(ListTile),
+            ),
+            matching: find.text('ACTIVE'),
+          ),
+          findsOneWidget,
+        );
+        expect(client.sent.where((m) => m['t'] == 'host'), hasLength(1));
+        await dispose(tester);
+      },
+    );
+  }
+
+  testWidgets(
+    'a confirmation cannot close a covering route or leave stale pending text',
+    (tester) async {
+      await mount(tester);
+      room(tester).onPassRemote();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pass'));
+      await tester.pump();
+      final sheetContext = tester.element(find.text('Pass playback remote'));
+      unawaited(
+        showDialog<void>(
+          context: sheetContext,
+          builder: (context) => AlertDialog(
+            title: const Text('Keep this dialog'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Close cover'),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      client.incoming.add(
+        const MembersUpdate([_Client.me, _Client.guest], host: 'guest'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Keep this dialog'), findsOneWidget);
+      await tester.tap(find.text('Close cover'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 11));
+      expect(find.text('Pass playback remote'), findsOneWidget);
+      expect(find.textContaining('not confirmed'), findsNothing);
+      expect(find.textContaining('Waiting for confirmation'), findsNothing);
+      await dispose(tester);
+    },
+  );
+
+  testWidgets('a queued older confirmation cannot close a newer transfer', (
+    tester,
+  ) async {
+    await mount(tester);
+    const third = Member(id: 'third', name: 'Third');
+    client.incoming.add(
+      const MembersUpdate([_Client.me, _Client.guest, third], host: 'me'),
+    );
+    room(tester).onPassRemote();
+    await tester.pumpAndSettle();
+    final thirdTile = find.ancestor(
+      of: find.text('Third'),
+      matching: find.byType(ListTile),
+    );
+    final passThird = tester
+        .widget<FilledButton>(
+          find.descendant(
+            of: thirdTile,
+            matching: find.widgetWithText(FilledButton, 'Pass'),
+          ),
+        )
+        .onPressed!;
+    Future<void> passTo(String name) async {
+      final tile = find.ancestor(
+        of: find.text(name),
+        matching: find.byType(ListTile),
+      );
+      await tester.tap(
+        find.descendant(
+          of: tile,
+          matching: find.widgetWithText(FilledButton, 'Pass'),
+        ),
+      );
+      await tester.pump();
+    }
+
+    await passTo('Guest');
+    // Queue the first close, then restore the host and start a new transfer
+    // before its frame callback gets a chance to run.
+    client.incoming.add(
+      const MembersUpdate([_Client.me, _Client.guest, third], host: 'guest'),
+    );
+    client.incoming.add(
+      const MembersUpdate([_Client.me, _Client.guest, third], host: 'me'),
+    );
+    passThird();
+    client.incoming.add(
+      const MembersUpdate([_Client.me, _Client.guest, third], host: 'guest'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Pass playback remote'), findsOneWidget);
+    expect(client.sent.where((m) => m['t'] == 'host'), [
+      Outgoing.handOver('guest'),
+      Outgoing.handOver('third'),
+    ]);
+    client.incoming.add(
+      const MembersUpdate([_Client.me, _Client.guest, third], host: 'third'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Pass playback remote'), findsOneWidget);
+    expect(find.textContaining('not confirmed'), findsNothing);
+    await dispose(tester);
+  });
+
+  testWidgets(
+    'identical text from a second socket on the same account is transcript evidence only',
+    (tester) async {
+      await mount(tester);
+      final otherSocket = _Client();
+      addTearDown(otherSocket.close);
+      await send(tester, 'Same account text');
+      room(tester).chatInput.text = 'A newer draft';
+      otherSocket.send(Outgoing.chat('Same account text'));
+      client.incoming.add(
+        const ChatReceived(
+          ChatMessage(
+            id: 'other-socket',
+            from: _Client.me,
+            text: 'Same account text',
+            at: 0,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 11));
+      expect(find.byTooltip('Review messages'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.textContaining('Delivered'), findsNothing);
+      expect(room(tester).chatInput.text, 'A newer draft');
+      expect(client.sent.where((m) => m['t'] == 'chat'), hasLength(1));
+      expect(otherSocket.sent.where((m) => m['t'] == 'chat'), hasLength(1));
+      await dispose(tester);
+    },
+  );
+}

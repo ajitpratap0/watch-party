@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -38,6 +39,10 @@ class FakeMessaging implements PushMessaging {
     permissionAsks++;
     return true;
   }
+
+  @override
+  Future<AuthorizationStatus> getAuthorizationStatus() async =>
+      AuthorizationStatus.authorized;
 
   @override
   Future<PushPayload?> initialMessage() async => launch ?? initial;

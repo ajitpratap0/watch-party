@@ -97,6 +97,39 @@ void main() {
     return observer;
   }
 
+  testWidgets('Join announces its destination before and after a lookup', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final response = Completer<http.Response>();
+    await mount(tester, _api((_) => response.future, watching: true));
+    void expectButtons() {
+      expect(find.bySemanticsLabel('Join'), findsNothing);
+      for (final label in [
+        'Join Friend in Live room',
+        'Join Recent A',
+        'Join Recent B',
+      ]) {
+        final action = find.bySemanticsLabel(label);
+        expect(action, findsOneWidget);
+        final data = tester.getSemantics(action).getSemanticsData();
+        expect(data.flagsCollection.isButton, isTrue);
+        expect(data.hasAction(SemanticsAction.tap), isTrue);
+      }
+    }
+
+    expectButtons();
+    await tester.tap(_join(1));
+    await tester.pump();
+    expect(find.bySemanticsLabel('Join Friend in Live room'), findsNothing);
+    expect(find.bySemanticsLabel('Join Recent A'), findsNothing);
+    expect(find.bySemanticsLabel('Join Recent B'), findsOneWidget);
+    response.complete(http.Response('missing', 404));
+    await tester.pumpAndSettle();
+    expectButtons();
+    semantics.dispose();
+  });
+
   testWidgets(
     'the selected recent room announces lookup progress until failure',
     (tester) async {

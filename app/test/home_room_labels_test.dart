@@ -28,8 +28,8 @@ void main() {
           ),
         ),
       );
-      expect(find.bySemanticsLabel('1 · Movie night'), findsOneWidget);
-      expect(find.bySemanticsLabel('2 · Movie night'), findsOneWidget);
+      expect(find.bySemanticsLabel('Blue Pine · Movie night'), findsOneWidget);
+      expect(find.bySemanticsLabel('Gold Pine · Movie night'), findsOneWidget);
       expect(find.textContaining('ABCDEFGH'), findsNothing);
       expect(find.textContaining('HGFEDCBA'), findsNothing);
       semantics.dispose();

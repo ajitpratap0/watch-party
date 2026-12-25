@@ -49,6 +49,37 @@ void main() {
     return AppPrefs.load();
   }
 
+  test('forget removes only that local room and survives restart', () async {
+    final prefs = await reload();
+    await prefs.bindAccount('alice');
+    await prefs.rememberRoom('ABCDEFGH', 'Movie night');
+    await prefs.rememberRoom('K7Q2MXAB', 'Other room');
+    await prefs.forgetRoom('ABCDEFGH');
+    expect(prefs.recentRooms.map((r) => r.code), ['K7Q2MXAB']);
+    final again = await reload();
+    await again.bindAccount('alice');
+    expect(again.recentRooms.map((r) => r.code), ['K7Q2MXAB']);
+    await again.bindAccount('bob');
+    expect(again.recentRooms, isEmpty);
+  });
+
+  test('a delayed remember cannot restore a forgotten local room', () async {
+    final prefs = await reload();
+    await prefs.bindAccount('alice');
+    started = Completer<void>();
+    final blocked = Completer<bool>();
+    heldWrite = blocked;
+    final remembering = prefs.rememberRoom('ABCDEFGH', 'Movie night');
+    await started!.future;
+    final forgetting = prefs.forgetRoom('ABCDEFGH');
+    expect(prefs.recentRooms, isEmpty);
+    blocked.complete(true);
+    await Future.wait([remembering, forgetting]);
+    final again = await reload();
+    await again.bindAccount('alice');
+    expect(again.recentRooms, isEmpty);
+  });
+
   test(
     'legacy history is never assigned to the first signed-in account',
     () async {

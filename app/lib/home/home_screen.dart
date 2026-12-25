@@ -100,11 +100,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final linked = prefs.linkedApps;
     final rooms = prefs.recentRooms;
     final generation = prefs.accountGeneration;
-    final titles = <String>{};
-    final duplicates = {
-      for (final room in rooms)
-        if (!titles.add(room.title)) room.title,
-    };
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         0,
@@ -134,12 +129,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     userName: widget.userName,
                   ),
                 ),
-                for (final (index, r) in rooms.indexed)
+                for (final r in rooms)
                   _RoomShortcut(
-                    // Number matching names in recency order without revealing codes.
-                    label: duplicates.contains(r.title)
-                        ? '${index + 1} · ${r.title}'
-                        : r.title,
+                    label: prefs.recentRoomLabel(r),
                     roomCode: r.code,
                     busy: _rejoining == r.code,
                     onTap: () => _rejoin(context, r, generation),

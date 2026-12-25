@@ -325,17 +325,24 @@ class _FriendsScreenState extends State<FriendsScreen>
           ),
         for (final r in rooms)
           _PersonRow(
-            name: r.title,
+            name: prefs.recentRoomLabel(r),
             subtitle: 'Room ${r.code}',
             mono: true,
             ring: s.secondary,
             actions: [
               _SmallFilled(
                 label: 'Join',
+                semanticsLabel: 'Join ${prefs.recentRoomLabel(r)}',
                 busy: _joining == r.code,
-                busyLabel: 'Joining ${r.title}',
+                busyLabel: 'Joining ${prefs.recentRoomLabel(r)}',
                 announceBusy: _joiningFriendId == null,
                 onPressed: () => _join(r.code, generation),
+              ),
+              GlassIconButton(
+                size: 48,
+                icon: Icons.bookmark_remove_outlined,
+                tooltip: 'Forget ${prefs.recentRoomLabel(r)}',
+                onPressed: () => _confirmForget(r, generation),
               ),
             ],
           ),
@@ -383,6 +390,42 @@ class _FriendsScreenState extends State<FriendsScreen>
         ),
       ],
     );
+  }
+
+  Future<void> _confirmForget(RecentRoom room, int generation) async {
+    final prefs = PrefsScope.of(context);
+    if (prefs.accountGeneration != generation) return;
+    final label = prefs.recentRoomLabel(room);
+    // Opening the confirmation also cancels any pending room selection.
+    setState(() {
+      _joinRequest++;
+      _joining = null;
+      _joiningFriendId = null;
+    });
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text('Forget $label?'),
+        content: const Text(
+          'Remove this shortcut from Home and Friends on this phone. '
+          'The room stays available to people with its code. '
+          'Joining it again adds it back.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Forget'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || prefs.accountGeneration != generation || ok != true) return;
+    await prefs.forgetRoom(room.code);
   }
 
   Future<void> _confirmRemove(Friend f) async {
@@ -524,6 +567,11 @@ class _FriendRow extends StatelessWidget {
         if (onJoin != null)
           _SmallFilled(
             label: 'Join',
+            semanticsLabel: switch (friend.presence) {
+              Watching(:final partyTitle) =>
+                'Join ${friend.name} in $partyTitle',
+              Offline() => null,
+            },
             onPressed: onJoin!,
             busy: joining,
             busyLabel: switch (friend.presence) {
@@ -663,12 +711,14 @@ class _SmallFilled extends StatelessWidget {
   const _SmallFilled({
     required this.label,
     required this.onPressed,
+    this.semanticsLabel,
     this.busy = false,
     this.busyLabel,
     this.announceBusy = true,
   });
   final String label;
   final VoidCallback onPressed;
+  final String? semanticsLabel;
   final bool busy;
   final String? busyLabel;
   final bool announceBusy;
@@ -686,7 +736,10 @@ class _SmallFilled extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           // Keep the label's layout while the spinner replaces its picture.
-          Opacity(opacity: busy ? 0 : 1, child: Text(label)),
+          Opacity(
+            opacity: busy ? 0 : 1,
+            child: Text(label, semanticsLabel: semanticsLabel),
+          ),
           if (busy)
             const Positioned.fill(
               child: Center(
