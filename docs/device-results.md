@@ -6,6 +6,35 @@ Completed device runs live here. The newest run appears first. Use the
 [phone checklist](phone-test.md) for repeatable steps and keep missing
 measurements open until a device supplies them.
 
+## POCO room entry, chat and notifications after #124
+
+On 25 December 2026 UTC the Android 13 POCO upgraded from `7b65bef` to
+[main at `042b7db`](https://github.com/ajitpratap0/watch-party/actions/runs/51758812649).
+The installed APK matched the downloaded APK
+(`c93074dbd3b5dc180398beb547a905b84e2c8020e4488982482b90c5d154a92c`).
+The signing certificate stayed the same and Android verified the invite
+domain. The account and all six existing recent rooms survived the upgrade.
+
+The production Worker at the same revision served all traffic on version
+`2857b355-f647-4ef1-bdd5-d6097fe82d04`. There were no pending D1
+migrations. Health returned OK and a profile request without authentication
+returned HTTP 401.
+
+| Check | What happened |
+|---|---|
+| Same name, two titles | Created two private Netflix rooms with the same name, different titles, chat enabled and voice off. Home and Friends used the same distinguishing words. After the order changed, each route opened the expected preview and joined the correct title. |
+| Chat | In a one-person room, sent once from the keyboard and double-tapped Send on another message. Both messages appeared once. The composer cleared after sending. A third, unsent draft survived a trip to the home screen and back. |
+| Local removal | Keep left both shortcuts intact. Forget removed the selected shortcut. The other kept its code and dropped the extra word. The change survived restarting the app. Removing the second test shortcut returned the list to its original six rooms. |
+| Accessibility | Android exposed destination names on Join. Touching the bookmark opened the intended confirmation, but the accessibility tree had no separate named Forget button. [Regression test](../app/test/recent_room_choices_test.dart). |
+| Notifications off | Turned off app notifications in Android Settings. A verified invite link opened the correct preview and room. **Android asked for permission again on entry.** Dismissing the prompt kept the room usable. Restored the original permission in Settings. [Restart regression](../app/test/push_prompt_history_test.dart). |
+| Registration and delivery | The single Android registration refreshed after upgrade and after a later cold start. It also refreshed while permission was off. Production lacked the [FCM delivery credential](deployment.md#configure-push-invites), so the Worker skipped push delivery. No invite went to another person. |
+
+These checks used one phone and direct input. They did not measure TalkBack
+speech, a second viewer’s transcript or actual notification delivery.
+Interrupted sends and reassigned registrations were exercised separately
+against a local Worker and the Firebase Auth emulator. The Profile permission
+card and follow-up fixes were outside this APK.
+
 ## POCO room entry after #123
 
 On 24 December 2026 UTC, the [main Android build](https://github.com/ajitpratap0/watch-party/actions/runs/51670582400)

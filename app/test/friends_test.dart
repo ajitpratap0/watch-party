@@ -36,7 +36,7 @@ void main() {
       expect(d.code, 'K7Q2MXA');
       expect(d.friends.map((f) => f.name), ['Aarav', 'Priya M.', 'Rohan']);
       final p = d.friends.first.presence as Watching;
-      expect(p.partyId, 'K7Q2MX');
+      expect(p.partyId, 'K7Q2MXAB');
       expect(p.partyTitle, 'Friday Movie Night');
       expect(d.friends.last.presence, isA<Offline>());
       expect((d.friends.last.presence as Offline).lastSeenAt, isNotNull);

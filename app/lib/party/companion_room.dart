@@ -107,21 +107,46 @@ class _CompanionPanelState extends State<CompanionPanel> {
   /// The state version of the countdown we watched, for the "Go!" beat.
   int? _countdownVersion;
   PlaybackState? _previousState;
+  final _reportsBeforeReconnect = Set<PositionReport>.identity();
 
   PartySession get session => widget.session;
 
   @override
   void initState() {
     super.initState();
+    session.addListener(_rememberReportsBeforeReconnect);
+    _rememberReportsBeforeReconnect();
     _tick = Timer.periodic(const Duration(milliseconds: 200), (_) {
       if (mounted) setState(() {});
     });
   }
 
   @override
+  void didUpdateWidget(CompanionPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != session) {
+      oldWidget.session.removeListener(_rememberReportsBeforeReconnect);
+      _previousState = null;
+      _reportsBeforeReconnect.clear();
+      session.addListener(_rememberReportsBeforeReconnect);
+      _rememberReportsBeforeReconnect();
+    }
+  }
+
+  @override
   void dispose() {
+    session.removeListener(_rememberReportsBeforeReconnect);
     _tick.cancel();
     super.dispose();
+  }
+
+  void _rememberReportsBeforeReconnect() {
+    _reportsBeforeReconnect.removeWhere(
+      (report) => !session.positionReports.values.contains(report),
+    );
+    if (!session.ready) {
+      _reportsBeforeReconnect.addAll(session.positionReports.values);
+    }
   }
 
   Future<void> _open(CompanionApp app) async {
@@ -148,8 +173,12 @@ class _CompanionPanelState extends State<CompanionPanel> {
 
   double _mine(double room) => (room + _delta) < 0 ? 0 : room + _delta;
 
-  void _report(double room) {
-    if (session.ready) session.reportPosition(_mine(room));
+  void _report(double room, PartySession source, PlaybackState snapshot) {
+    if (source == session &&
+        source.ready &&
+        identical(source.state, snapshot)) {
+      source.reportPosition(_mine(room));
+    }
   }
 
   void _pause(double room) {
@@ -167,7 +196,8 @@ class _CompanionPanelState extends State<CompanionPanel> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final state = session.state;
+    final source = session;
+    final state = source.state;
     final now = session.serverNow();
     if (_previousState == null ||
         !sameCompanionPosition(_previousState!, state, now)) {
@@ -204,6 +234,63 @@ class _CompanionPanelState extends State<CompanionPanel> {
       for (final m in session.members)
         if (session.positionReports[m.id] case final r?) (m, r),
     ];
+    final reportLabel = session.positionReports.containsKey(session.me?.id)
+        ? 'Refresh my report'
+        : 'I’m here';
+
+    Widget reportChip(Member member, PositionReport report) {
+      final ageMs = now - report.at;
+      final seconds = ageMs ~/ 1000;
+      final String age;
+      if (seconds < 1) {
+        age = 'just now';
+      } else if (seconds < 60) {
+        age = '${seconds}s ago';
+      } else if (seconds < 3600) {
+        age = '${seconds ~/ 60}m ${seconds % 60}s ago';
+      } else {
+        age = '${seconds ~/ 3600}h ${(seconds % 3600) ~/ 60}m ago';
+      }
+      final beforeReconnect = _reportsBeforeReconnect.contains(report);
+      final old = ageMs < 0 || ageMs >= 30000 || beforeReconnect;
+      final when = ageMs < 0
+          ? 'Report time unavailable'
+          : beforeReconnect
+          ? 'Before reconnect · $age'
+          : old
+          ? 'Older report · $age'
+          : 'Reported $age';
+      final offset = reportOffset(report, session.clockForReport(report));
+      final label =
+          '${member.id == session.me?.id ? 'You' : member.name} '
+          '${offsetChip(offset)}';
+      return Semantics(
+        container: true,
+        label: '$label, $when',
+        excludeSemantics: true,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            StatusPill(
+              label,
+              tone: old
+                  ? PillTone.neutral
+                  : offset.round() == 0
+                  ? PillTone.mint
+                  : PillTone.warn,
+              mono: false,
+            ),
+            Text(
+              when,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: s.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return GlassCard(
       padding: const EdgeInsets.all(SyncRoom.gutterMd),
@@ -284,7 +371,8 @@ class _CompanionPanelState extends State<CompanionPanel> {
           _Stepper(
             value: _mine(room),
             onStep: (d) => setState(() => _delta += d),
-            onSend: session.ready ? () => _report(room) : null,
+            reportLabel: reportLabel,
+            onSend: session.ready ? () => _report(room, source, state) : null,
           ),
           Padding(
             padding: const EdgeInsets.only(top: 4),
@@ -322,21 +410,16 @@ class _CompanionPanelState extends State<CompanionPanel> {
           ],
           if (reports.isNotEmpty) ...[
             const SizedBox(height: SyncRoom.gutterSm),
+            Text(
+              'Manual snapshots. Match your streaming app, then use '
+              '$reportLabel to share your position.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 4),
             Wrap(
               spacing: 6,
               runSpacing: 6,
-              children: [
-                for (final (m, r) in reports)
-                  StatusPill(
-                    '${m.id == session.me?.id ? 'You' : m.name} '
-                    '${offsetChip(reportOffset(r, session.clockForReport(r)))}',
-                    tone:
-                        reportOffset(r, session.clockForReport(r)).round() == 0
-                        ? PillTone.mint
-                        : PillTone.warn,
-                    mono: false,
-                  ),
-              ],
+              children: [for (final (m, r) in reports) reportChip(m, r)],
             ),
           ],
         ],
@@ -351,10 +434,12 @@ class _Stepper extends StatelessWidget {
     required this.value,
     required this.onStep,
     required this.onSend,
+    required this.reportLabel,
   });
   final double value;
   final ValueChanged<int> onStep;
   final VoidCallback? onSend;
+  final String reportLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -388,7 +473,16 @@ class _Stepper extends StatelessWidget {
             step(-1),
             step(1),
             step(10),
-            GlassPillButton(label: 'I’m here', dense: true, onPressed: onSend),
+            Semantics(
+              container: true,
+              label: reportLabel,
+              hint: 'Share your adjusted position in the streaming app',
+              button: true,
+              enabled: onSend != null,
+              onTap: onSend,
+              excludeSemantics: true,
+              child: GlassPillButton(label: reportLabel, onPressed: onSend),
+            ),
           ],
         ),
       ],

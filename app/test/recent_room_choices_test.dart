@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -35,6 +36,78 @@ Widget _home(ApiClient api) => HomeScreen(
 );
 
 void main() {
+  testWidgets('each Forget destination is a separate semantic button', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      tester.view.physicalSize = const Size(1000, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final prefs = await testRecentRooms({
+        'ABCDEFGH': 'Movie night',
+        'HGFEDCBA': 'Movie night',
+        'K7Q2MXAB': 'Unique room',
+      });
+      await tester.pumpWidget(
+        app(
+          prefs,
+          Scaffold(
+            body: FriendsScreen(api: _api(), userName: 'Tester'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      void activate(SemanticsNode node) => tester
+          .binding
+          .renderViews
+          .single
+          .owner!
+          .semanticsOwner!
+          .performAction(node.id, SemanticsAction.tap);
+
+      for (final label in [
+        'Blue Pine · Movie night',
+        'Gold Pine · Movie night',
+        'Unique room',
+      ]) {
+        final action = find.bySemanticsLabel('Forget $label');
+        expect(action, findsOneWidget);
+        final forget = tester.getSemantics(action);
+        final data = forget.getSemanticsData();
+        expect(data.label, 'Forget $label');
+        expect(data.flagsCollection.isButton, isTrue);
+        expect(data.hasAction(SemanticsAction.tap), isTrue);
+        final join = tester.getSemantics(find.bySemanticsLabel('Join $label'));
+        expect(forget.id, isNot(join.id));
+        activate(forget);
+        await tester.pumpAndSettle();
+        expect(find.text('Forget $label?'), findsOneWidget);
+        expect(find.textContaining('on this phone'), findsOneWidget);
+        await tester.tap(find.widgetWithText(TextButton, 'Keep'));
+        await tester.pumpAndSettle();
+      }
+
+      activate(
+        tester.getSemantics(
+          find.bySemanticsLabel('Forget Gold Pine · Movie night'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      activate(tester.getSemantics(find.widgetWithText(TextButton, 'Forget')));
+      await tester.pumpAndSettle();
+      expect(prefs.recentRooms.map((room) => room.code), [
+        'ABCDEFGH',
+        'K7Q2MXAB',
+      ]);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    } finally {
+      semantics.dispose();
+    }
+  });
+
   testWidgets('named cues match across screens after reorder and restart', (
     tester,
   ) async {
