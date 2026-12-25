@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
@@ -6,6 +10,7 @@ import '../auth/account_feedback.dart';
 import '../auth/auth_service.dart';
 import '../sync/drift.dart';
 import '../prefs/app_prefs.dart';
+import '../push/push_service.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 
@@ -76,6 +81,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       builder: (context, snap) {
         final user = snap.data;
         return ProfileView(
+          key: ValueKey(user?.uid),
           name: user?.displayName?.trim() ?? '',
           how: user == null
               ? ''
@@ -207,11 +213,7 @@ class ProfileView extends StatelessWidget {
                       '${DriftPolicy.defaultSeekThreshold}s',
                     ),
                   ),
-                  const _ValueRow(
-                    title: 'Room invites',
-                    subtitle: 'Direct invites use your phone’s notification permission',
-                    trailing: Icon(Icons.notifications_outlined),
-                  ),
+                  const _NotificationSettings(),
                   const SizedBox(height: SyncRoom.section),
                   const SectionHeader('Coming later'),
                   const _ValueRow(
@@ -276,6 +278,156 @@ class ProfileView extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Reads OS permission only; registration and delivery are separate checks.
+class _NotificationSettings extends StatefulWidget {
+  const _NotificationSettings();
+
+  @override
+  State<_NotificationSettings> createState() => _NotificationSettingsState();
+}
+
+class _NotificationSettingsState extends State<_NotificationSettings>
+    with WidgetsBindingObserver {
+  PushService? _push;
+  AuthorizationStatus? _status;
+  bool _initialized = false;
+  bool _checking = false;
+  int _request = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final push = context.dependOnInheritedWidgetOfExactType<PushScope>()?.push;
+    if (!_initialized || push != _push) {
+      _initialized = true;
+      _push = push;
+      unawaited(_refresh());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    final request = ++_request;
+    final push = _push;
+    setState(() {
+      _status = null;
+      _checking = push != null;
+    });
+    if (push == null) return;
+    AuthorizationStatus? status;
+    try {
+      status = await push.messaging.getAuthorizationStatus().timeout(
+        push.registrationLookupTimeout,
+      );
+    } catch (_) {
+      // Missing platform support and unavailable reads keep the fallback open.
+    }
+    if (!mounted || request != _request) return;
+    setState(() {
+      _status = status;
+      _checking = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    _request++;
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  String get _label {
+    if (_checking) return 'Checking notification permission…';
+    return switch (_status) {
+      AuthorizationStatus.authorized => 'Allowed on this phone',
+      AuthorizationStatus.provisional => 'Allowed quietly on this phone',
+      AuthorizationStatus.denied ||
+      AuthorizationStatus.deniedPermanently => 'Not allowed on this phone',
+      AuthorizationStatus.notDetermined => 'Permission not decided',
+      null => 'Notification status unavailable',
+    };
+  }
+
+  Future<void> _settingsHelp() => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Notification settings'),
+      scrollable: true,
+      content: Text(
+        defaultTargetPlatform == TargetPlatform.android
+            ? 'Open your phone’s Settings → Apps → Watch Party → Notifications. '
+                  'Your phone may call this App notifications. '
+                  'Return here to refresh the permission status.'
+            : 'Open Settings → Notifications → Watch Party to change permission. '
+                  'Return here to refresh the permission status.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Done'),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final hasSettingsPath =
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
+    return GlassCard(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Room invites', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Semantics(
+            liveRegion: true,
+            child: Text(_label, style: theme.textTheme.bodyMedium),
+          ),
+          const SizedBox(height: SyncRoom.gutterSm),
+          Text(
+            'Permission does not confirm delivery of an invite. '
+            'Invite codes and links still work.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (hasSettingsPath || _push != null)
+            Wrap(
+              spacing: SyncRoom.gutterSm,
+              children: [
+                if (hasSettingsPath)
+                  TextButton(
+                    onPressed: _settingsHelp,
+                    child: const Text('Notification settings'),
+                  ),
+                if (_push != null)
+                  TextButton(
+                    onPressed: _checking ? null : _refresh,
+                    child: const Text('Refresh status'),
+                  ),
+              ],
+            ),
+        ],
       ),
     );
   }
