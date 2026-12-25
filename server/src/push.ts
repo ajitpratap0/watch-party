@@ -181,8 +181,8 @@ export async function notifyFriendsOfStart(
       fetcher,
     );
     return ids.length;
-  } catch (e) {
-    console.error("party start notify failed", e);
+  } catch {
+    console.error("party start notify failed");
     return 0;
   }
 }

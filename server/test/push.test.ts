@@ -509,6 +509,33 @@ describe("fcm", () => {
     expect(decodeJwt(google.oauth[0]).iss).toBe(sa.client_email);
   });
 
+  it("keeps OAuth provider response text out of thrown errors", async () => {
+    const failing: Fetch = async () => new Response("dummy-private-token-and-room-code", { status: 400 });
+    await expect(getAccessToken(sa, failing)).rejects.toThrow(/^oauth token request failed: 400$/);
+    const throwing: Fetch = async () => { throw new Error("dummy-private-token-and-room-code"); };
+    await expect(getAccessToken(sa, throwing)).rejects.toThrow(/^oauth token request failed: request rejected$/);
+    const malformed: Fetch = async () => new Response("dummy-private-token-and-room-code", { status: 200 });
+    await expect(getAccessToken(sa, malformed)).rejects.toThrow(/^oauth token response invalid$/);
+  });
+
+  it("keeps provider response details and thrown payloads out of push logs", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await put(bob, { token: device("private-test") });
+    const msg = { title: "t", body: "b", data: { type: "invite", partyId: "P", url: "u" } };
+    const rejecting: Fetch = async (input, init) => {
+      if (String(input).includes("oauth2.googleapis.com")) return google.fetcher(input, init);
+      return new Response(JSON.stringify({ error: { status: "dummy-private-status", message: "dummy-private-token-and-room-code" } }), { status: 503 });
+    };
+    expect(await pushToUsers({ DB: env.DB, FCM_SERVICE_ACCOUNT: saJson }, ["bob"], msg, rejecting))
+      .toEqual({ sent: 0, pruned: 0, failed: 1 });
+    expect(err.mock.calls).toEqual([["fcm send failed", 503]]);
+    err.mockClear();
+    const throwing: Fetch = async () => { throw new Error("dummy-private-token-and-room-code"); };
+    expect(await pushToUsers({ DB: env.DB, FCM_SERVICE_ACCOUNT: saJson }, ["bob"], msg, throwing))
+      .toEqual({ sent: 0, pruned: 0, failed: 1 });
+    expect(err.mock.calls).toEqual([["fcm send failed: request rejected"]]);
+  });
+
   it("prunes tokens FCM reports as UNREGISTERED or invalid, keeps the rest", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const now = Date.now();

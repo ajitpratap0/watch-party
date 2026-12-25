@@ -111,9 +111,10 @@ export async function getAccessToken(sa: ServiceAccount, fetcher: Fetch = fetch,
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }).toString(),
-      });
-      if (!res.ok) throw new Error(`oauth token request failed: ${res.status} ${await res.text()}`);
-      const json = await res.json<{ access_token?: string; expires_in?: number }>();
+      }).catch(() => { throw new Error("oauth token request failed: request rejected"); });
+      if (!res.ok) throw new Error(`oauth token request failed: ${res.status}`);
+      const json = await res.json<{ access_token?: string; expires_in?: number }>()
+        .catch(() => { throw new Error("oauth token response invalid"); });
       if (!json.access_token) throw new Error("oauth token response had no access_token");
       const entry = { token: json.access_token, expiresAt: nowMs + (json.expires_in ?? 3600) * 1000 };
       tokenCache.set(sa.client_email, entry);
@@ -182,7 +183,7 @@ export async function sendToToken(
   // A revoked/expired access token: drop it so the next send fetches a new one.
   if (res.status === 401) tokenCache.delete(sa.client_email);
   if (isDeadToken(res.status, body)) return "invalid_token";
-  console.error("fcm send failed", res.status, body.error?.status, body.error?.message);
+  console.error("fcm send failed", res.status);
   return "error";
 }
 
@@ -192,7 +193,7 @@ export interface PushEnv {
 }
 
 /** Shared configuration check for explicit invites, automatic alerts and sends. */
-export function pushServiceAccount(env: Pick<PushEnv, "FCM_SERVICE_ACCOUNT">): ServiceAccount | null {
+function pushServiceAccount(env: Pick<PushEnv, "FCM_SERVICE_ACCOUNT">): ServiceAccount | null {
   const sa = parseServiceAccount(env.FCM_SERVICE_ACCOUNT);
   if (!sa) warnPushDisabledOnce("service account configuration unavailable");
   return sa;
@@ -268,15 +269,15 @@ export async function pushToUsers(env: PushEnv, userIds: string[], msg: PushMess
       else if (r.status === "fulfilled" && r.value === "invalid_token") dead.push(tokens[i]);
       else {
         outcome.failed++;
-        if (r.status === "rejected") console.error("fcm send failed", r.reason);
+        if (r.status === "rejected") console.error("fcm send failed: request rejected");
       }
     });
     if (dead.length) {
       await env.DB.batch(dead.map((t) => env.DB.prepare("DELETE FROM device_token WHERE token = ?").bind(t)));
       outcome.pruned = dead.length;
     }
-  } catch (e) {
-    console.error("push failed", e);
+  } catch {
+    console.error("push failed");
   }
   return outcome;
 }
