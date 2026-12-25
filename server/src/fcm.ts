@@ -9,7 +9,10 @@ import { importPKCS8, SignJWT } from "jose";
  * it expires), then POST one message per device token. Tokens FCM reports as
  * gone are deleted from D1.
  *
- * With no (or a broken) secret every send is a silent no-op, logged once.
+ * Invites reject missing or unusable local signing configuration before
+ * reserving quota; optional start alerts skip it before claiming an interval.
+ * Disabled configuration is logged once. Provider validation and delivery
+ * still happen asynchronously and can fail after an invite is accepted.
  */
 
 export const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
@@ -44,7 +47,11 @@ export function parseServiceAccount(raw: string | undefined): ServiceAccount | n
   if (!raw?.trim()) return null;
   try {
     const sa = JSON.parse(raw) as Partial<ServiceAccount>;
-    if (typeof sa.project_id !== "string" || typeof sa.client_email !== "string" || typeof sa.private_key !== "string") {
+    if (
+      typeof sa.project_id !== "string" || !sa.project_id.trim() ||
+      typeof sa.client_email !== "string" || !sa.client_email.trim() ||
+      typeof sa.private_key !== "string" || !sa.private_key.trim()
+    ) {
       return null;
     }
     return { project_id: sa.project_id, client_email: sa.client_email, private_key: sa.private_key, token_uri: sa.token_uri };
@@ -104,9 +111,10 @@ export async function getAccessToken(sa: ServiceAccount, fetcher: Fetch = fetch,
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }).toString(),
-      });
-      if (!res.ok) throw new Error(`oauth token request failed: ${res.status} ${await res.text()}`);
-      const json = await res.json<{ access_token?: string; expires_in?: number }>();
+      }).catch(() => { throw new Error("oauth token request failed: request rejected"); });
+      if (!res.ok) throw new Error(`oauth token request failed: ${res.status}`);
+      const json = await res.json<{ access_token?: string; expires_in?: number }>()
+        .catch(() => { throw new Error("oauth token response invalid"); });
       if (!json.access_token) throw new Error("oauth token response had no access_token");
       const entry = { token: json.access_token, expiresAt: nowMs + (json.expires_in ?? 3600) * 1000 };
       tokenCache.set(sa.client_email, entry);
@@ -175,13 +183,33 @@ export async function sendToToken(
   // A revoked/expired access token: drop it so the next send fetches a new one.
   if (res.status === 401) tokenCache.delete(sa.client_email);
   if (isDeadToken(res.status, body)) return "invalid_token";
-  console.error("fcm send failed", res.status, body.error?.status, body.error?.message);
+  console.error("fcm send failed", res.status);
   return "error";
 }
 
 export interface PushEnv {
   DB: D1Database;
   FCM_SERVICE_ACCOUNT?: string;
+}
+
+/** Shared configuration check for explicit invites, automatic alerts and sends. */
+function pushServiceAccount(env: Pick<PushEnv, "FCM_SERVICE_ACCOUNT">): ServiceAccount | null {
+  const sa = parseServiceAccount(env.FCM_SERVICE_ACCOUNT);
+  if (!sa) warnPushDisabledOnce("service account configuration unavailable");
+  return sa;
+}
+
+/** Local key preflight only; successful import cannot establish provider acceptance. */
+export async function hasPushSigningKey(env: Pick<PushEnv, "FCM_SERVICE_ACCOUNT">): Promise<boolean> {
+  const sa = pushServiceAccount(env);
+  if (!sa) return false;
+  try {
+    await importPKCS8(sa.private_key, "RS256");
+    return true;
+  } catch {
+    warnPushDisabledOnce("service account configuration unavailable");
+    return false;
+  }
 }
 
 /**
@@ -229,11 +257,8 @@ export interface PushOutcome {
  */
 export async function pushToUsers(env: PushEnv, userIds: string[], msg: PushMessage, fetcher: Fetch = fetch): Promise<PushOutcome> {
   const outcome: PushOutcome = { sent: 0, pruned: 0, failed: 0 };
-  const sa = parseServiceAccount(env.FCM_SERVICE_ACCOUNT);
-  if (!sa) {
-    warnPushDisabledOnce(env.FCM_SERVICE_ACCOUNT ? "FCM_SERVICE_ACCOUNT is not valid JSON" : "FCM_SERVICE_ACCOUNT is not set");
-    return outcome;
-  }
+  const sa = pushServiceAccount(env);
+  if (!sa) return outcome;
   if (userIds.length === 0) return outcome;
   try {
     const tokens = await tokensFor(env.DB, userIds);
@@ -244,15 +269,15 @@ export async function pushToUsers(env: PushEnv, userIds: string[], msg: PushMess
       else if (r.status === "fulfilled" && r.value === "invalid_token") dead.push(tokens[i]);
       else {
         outcome.failed++;
-        if (r.status === "rejected") console.error("fcm send failed", r.reason);
+        if (r.status === "rejected") console.error("fcm send failed: request rejected");
       }
     });
     if (dead.length) {
       await env.DB.batch(dead.map((t) => env.DB.prepare("DELETE FROM device_token WHERE token = ?").bind(t)));
       outcome.pruned = dead.length;
     }
-  } catch (e) {
-    console.error("push failed", e);
+  } catch {
+    console.error("push failed");
   }
   return outcome;
 }

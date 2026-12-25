@@ -6,6 +6,28 @@ Completed device runs live here. The newest run appears first. Use the
 [phone checklist](phone-test.md) for repeatable steps and keep missing
 measurements open until a device supplies them.
 
+## POCO notification privacy after #128
+
+On 25 December 2026 UTC, [main at `2c96daa`](https://github.com/ajitpratap0/watch-party/actions/runs/51788054730)
+shipped as Worker version `eca19937-c00e-494f-b737-59137ed726eb`.
+It served 100% of traffic, health returned 200 and D1 had no pending
+migrations. The POCO received the signed Android debug APK in place.
+The installed SHA-256 matched the main artifact and the previous build,
+`767e4dc53bbd3a4a975441918e8a5cf0bed311e3ca270d66b1a70a2f7828330e`.
+
+| Check | Result |
+| --- | --- |
+| Permission and registration | Android retained notification permission. Profile showed **Allowed on this phone**. After each of three restarts, the app reported a successful device registration. Only the yes/no result was read. |
+| Foreground invite and party start | The Flutter debugger supplied each [Worker message template](../server/test/push.test.ts) to the app's foreground messaging stream with a test-room link. Both banners showed generic text and a Join button. Neither exposed a name, room title, link or code. |
+| Routing | Each Join button opened the intended Netflix preview for its own test code. A simulated notification-open event also opened the correct preview. All three stopped before joining. |
+| Provider delivery | The production Worker lacked its FCM sender binding at deployment. These checks supplied events inside the app. They did not exercise Firebase transport, Android’s lock screen, background receipt or a cold-start tap. |
+
+The [local client and Worker test](../app/integration_server_test/push_ownership_e2e_test.dart)
+also reproduced a sender problem on this revision. Without a sender, an
+accepted friend counted as one requested invite. A pending friend still
+returned 403. The follow-up tests require a 503 for the accepted friend
+when the test Worker has no sender.
+
 ## POCO preview privacy and Forget after #127
 
 On 25 December 2026 UTC, [main at `edbd2e5`](https://github.com/ajitpratap0/watch-party/actions/runs/51783196959)

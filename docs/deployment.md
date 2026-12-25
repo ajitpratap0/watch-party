@@ -239,10 +239,17 @@ The [payload tests](../server/test/push.test.ts) check what the Worker sends.
 Routing data carries the link and code so a tap can open the right preview.
 Keep raw payloads out of screenshots and test reports.
 
-An accepted invite confirms the Worker received the request. Delivery depends
-on FCM, APNs where applicable, notification permission and the recipient's
-device. Missing or unusable FCM configuration is logged and pushes are skipped.
-Rooms, friends and shareable links remain available.
+If **Invite friends** says notifications are unavailable, share the link or
+code. The Worker checks room access and friendship first. It returns HTTP
+503 with `push_unavailable` if it cannot parse the service account, a required
+field is missing or blank, or the signing key cannot be imported. This leaves
+the invite quota and automatic start-alert interval available for a retry.
+Check the binding on the active version. Keep credentials out of logs.
+
+A 200 response counts requested recipients. Google authorization, provider
+acceptance and delivery happen in the background. A phone can register
+successfully while sending is unavailable. Record what arrived on the
+recipient device separately from the sender's response.
 
 Sign-out attempts to unregister device tokens, including registrations whose
 responses were lost. Cleanup can miss a registration if a write finishes after
@@ -332,7 +339,8 @@ platform's associated hosts.
 | Voice allocation returns HTTP 429 | Wait for a reservation to expire. Repeated taps do not clear the hourly quota. |
 | A deployment reports a missing table or column | Check the target database and the migration step's output, including `0006` for voice and `0007` for creation retries. |
 | Invites stay in the browser | Inspect the association file for the installed app's signing identity and check the build's invite host. Use the room code while resolving association. |
-| An invite request succeeds but no notification arrives | Inspect Worker push configuration logs, notification permission and the recipient's platform setup. Check APNs provisioning on iOS. |
+| Invite returns `push_unavailable` | Check the deployed Worker’s service account and signing key. Link and code sharing still work. |
+| An invite request succeeds but no notification arrives | Check provider authorization, token registration, notification permission and the recipient's platform setup. Check APNs provisioning on iOS. |
 | A custom-domain invite opens no preview | Align `INVITE_BASE`, Android's manifest host, iOS Associated Domains and the host serving association files. |
 
 ## Install a test build

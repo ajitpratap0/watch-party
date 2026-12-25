@@ -129,6 +129,18 @@ async function call(path: string, token: string | undefined, init: RequestInit =
 }
 
 const withFcm = (extra: Record<string, string> = {}) => ({ FCM_SERVICE_ACCOUNT: saJson, ...extra });
+
+function invalidPushConfigurations(): Array<string | undefined> {
+  return [
+    undefined, "", " ", "{not json", "null", "[]", "{}",
+    ...["project_id", "client_email", "private_key"].flatMap((field) =>
+      ["", " ", 42].map((value) => JSON.stringify({ ...sa, [field]: value })),
+    ),
+    ...["not a signing key", publicPem, "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"].map((private_key) =>
+      JSON.stringify({ ...sa, private_key }),
+    ),
+  ];
+}
 const put = (token: string, body: unknown) => call("/api/devices", token, { method: "PUT", body: JSON.stringify(body) });
 const device = (name: string) => `${name}-${"x".repeat(40)}`;
 
@@ -356,18 +368,38 @@ describe("POST /api/parties/:id/invite", () => {
     expect((await invite(code, alice, ["bob"])).status).toBe(200);
   });
 
-  it("is a silent no-op push (but still a 200) when FCM_SERVICE_ACCOUNT is unset", async () => {
+  it("rejects unavailable push configuration without consuming quota and permits a configured retry", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     await befriend("alice", "bob");
     await put(bob, { token: device("bob-phone") });
     const code = await newParty(alice);
-    expect((await invite(code, alice, ["bob"], {})).status).toBe(200);
-    expect((await invite(code, alice, ["bob"], {})).status).toBe(200);
+    for (const invalid of invalidPushConfigurations()) {
+      const res = await invite(code, alice, ["bob"], invalid === undefined ? {} : { FCM_SERVICE_ACCOUNT: invalid });
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "push_unavailable" });
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM invite_log").first("n")).toBe(0);
+    }
     expect(google.oauth).toHaveLength(0);
     expect(google.sent).toHaveLength(0);
-    const disabled = log.mock.calls.filter((c) => String(c[0]).includes("push notifications disabled"));
-    expect(disabled).toHaveLength(1); // logged once
     expect(await tokensOf("bob")).toEqual([device("bob-phone")]);
+    expect(log.mock.calls).toEqual([["push notifications disabled: service account configuration unavailable"]]);
+    const retry = await invite(code, alice, ["bob"]);
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual({ invited: 1 });
+    expect(google.sent).toHaveLength(1);
+  });
+
+  it("preserves validation and authorization errors when push is unavailable", async () => {
+    const code = await newParty(alice);
+    expect((await invite(code, "", ["bob"], {})).status).toBe(401);
+    expect((await invite(code, alice, [], {})).status).toBe(400);
+    expect((await invite("ZZZZZZZZ", alice, ["bob"], {})).status).toBe(404);
+    expect((await invite(code, bob, ["alice"], {})).status).toBe(403);
+    const res = await invite(code, alice, ["bob"], {});
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: "not_friends" });
+    await env.DB.prepare("UPDATE party SET ended_at = 1 WHERE id = ?").bind(code).run();
+    expect((await invite(code, alice, ["bob"], {})).status).toBe(410);
   });
 });
 
@@ -379,6 +411,31 @@ describe("friend started a party", () => {
     await put(bob, { token: device("bob-phone") });
     await newParty(alice, withFcm());
     expect(google.sent).toHaveLength(0);
+  });
+
+  it("keeps creation available and the start interval free with unusable configuration, then permits a configured retry", async () => {
+    await befriend("alice", "bob");
+    await put(bob, { token: device("bob-phone") });
+    const code = await newParty(alice, {
+      FCM_SERVICE_ACCOUNT: JSON.stringify({ ...sa, private_key: "not a signing key" }),
+      NOTIFY_FRIENDS_ON_START: "true",
+    });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM push_throttle").first("n")).toBe(0);
+    for (const invalid of invalidPushConfigurations()) {
+      const result = await notifyFriendsOfStart(
+        { ...env, FCM_SERVICE_ACCOUNT: invalid, NOTIFY_FRIENDS_ON_START: "true" },
+        { id: "alice" },
+        { id: code, url: `${BASE}/j/${code}` },
+        Date.now(),
+        google.fetcher,
+      );
+      expect(result).toBe(0);
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM push_throttle").first("n")).toBe(0);
+    }
+    expect(google.oauth).toHaveLength(0);
+    expect(google.sent).toHaveLength(0);
+    await newParty(alice, withFcm({ NOTIFY_FRIENDS_ON_START: "true" }));
+    expect(google.sent).toHaveLength(1);
   });
 
   it("notifies friends when enabled, at most once per host per 30 min", async () => {
@@ -450,6 +507,33 @@ describe("fcm", () => {
     expect(calls).toBe(2);
     expect(await getAccessToken(sa, google.fetcher)).toBe("access-1");
     expect(decodeJwt(google.oauth[0]).iss).toBe(sa.client_email);
+  });
+
+  it("keeps OAuth provider response text out of thrown errors", async () => {
+    const failing: Fetch = async () => new Response("dummy-private-token-and-room-code", { status: 400 });
+    await expect(getAccessToken(sa, failing)).rejects.toThrow(/^oauth token request failed: 400$/);
+    const throwing: Fetch = async () => { throw new Error("dummy-private-token-and-room-code"); };
+    await expect(getAccessToken(sa, throwing)).rejects.toThrow(/^oauth token request failed: request rejected$/);
+    const malformed: Fetch = async () => new Response("dummy-private-token-and-room-code", { status: 200 });
+    await expect(getAccessToken(sa, malformed)).rejects.toThrow(/^oauth token response invalid$/);
+  });
+
+  it("keeps provider response details and thrown payloads out of push logs", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await put(bob, { token: device("private-test") });
+    const msg = { title: "t", body: "b", data: { type: "invite", partyId: "P", url: "u" } };
+    const rejecting: Fetch = async (input, init) => {
+      if (String(input).includes("oauth2.googleapis.com")) return google.fetcher(input, init);
+      return new Response(JSON.stringify({ error: { status: "dummy-private-status", message: "dummy-private-token-and-room-code" } }), { status: 503 });
+    };
+    expect(await pushToUsers({ DB: env.DB, FCM_SERVICE_ACCOUNT: saJson }, ["bob"], msg, rejecting))
+      .toEqual({ sent: 0, pruned: 0, failed: 1 });
+    expect(err.mock.calls).toEqual([["fcm send failed", 503]]);
+    err.mockClear();
+    const throwing: Fetch = async () => { throw new Error("dummy-private-token-and-room-code"); };
+    expect(await pushToUsers({ DB: env.DB, FCM_SERVICE_ACCOUNT: saJson }, ["bob"], msg, throwing))
+      .toEqual({ sent: 0, pruned: 0, failed: 1 });
+    expect(err.mock.calls).toEqual([["fcm send failed: request rejected"]]);
   });
 
   it("prunes tokens FCM reports as UNREGISTERED or invalid, keeps the rest", async () => {

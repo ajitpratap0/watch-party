@@ -1,14 +1,14 @@
 import { Hono } from "hono";
 import { getServerByName } from "partyserver";
 import type { Env } from "./env";
-import { pushToUsers, type Fetch, type PushMessage } from "./fcm";
+import { hasPushSigningKey, pushToUsers, type Fetch, type PushMessage } from "./fcm";
 import type { PartyRoom } from "./party";
 import type { Member } from "./protocol";
 
 /**
  * Push notifications: device registration, party invites to friends, and the
- * optional "a friend started a party" ping. Sending goes through fcm.ts and is
- * a no-op until the FCM_SERVICE_ACCOUNT secret is set.
+ * optional "a friend started a party" ping. Registration works without a sender.
+ * Explicit invites then return 503 and automatic alerts are skipped.
  */
 
 /** Devices kept per user; registering another drops the least recently refreshed. */
@@ -108,6 +108,9 @@ export async function inviteFriends(c: import("hono").Context<App>) {
   const notFriends = targets.filter((t) => !friendIds.has(t));
   if (notFriends.length) return c.json({ error: "not_friends", userIds: notFriends }, 403);
 
+  // Validate access first, then reject known-disabled sending before quota is reserved.
+  if (!(await hasPushSigningKey(c.env))) return c.json({ error: "push_unavailable" }, 503);
+
   const now = Date.now();
   const since = now - INVITE_WINDOW_MS;
   // Reserve every recipient in one statement. A simultaneous invite from a
@@ -148,6 +151,7 @@ export async function notifyFriendsOfStart(
 ): Promise<number> {
   if (env.NOTIFY_FRIENDS_ON_START !== "true") return 0;
   try {
+    if (!(await hasPushSigningKey(env))) return 0;
     // Claim the slot atomically: no row back means we pushed too recently.
     const claimed = await env.DB.prepare(
       `INSERT INTO push_throttle (user_id, kind, last_at) VALUES (?1, 'party_start', ?2)
@@ -177,8 +181,8 @@ export async function notifyFriendsOfStart(
       fetcher,
     );
     return ids.length;
-  } catch (e) {
-    console.error("party start notify failed", e);
+  } catch {
+    console.error("party start notify failed");
     return 0;
   }
 }

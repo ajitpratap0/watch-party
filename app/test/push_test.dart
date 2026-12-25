@@ -520,7 +520,14 @@ void main() {
       messages.add(invite);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.textContaining('Bob invited you to watch Dune'), findsOne);
+      expect(
+        find.text('You’re invited to a watch party\nOpen SyncRoom to join.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Bob invited you to watch Dune'),
+        findsNothing,
+      );
       expect(find.byType(JoinPartyScreen), findsNothing);
       await tester.tap(find.text('Join'));
       await tester.pumpAndSettle();
