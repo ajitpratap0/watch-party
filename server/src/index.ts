@@ -187,7 +187,7 @@ app.post("/api/parties", async (c) => {
   // Also finish a previous attempt interrupted between D1 and the room RPC.
   await room.init({ hostUserId: user.id, title, ...options });
   if (created && c.env.NOTIFY_FRIENDS_ON_START === "true") {
-    c.executionCtx.waitUntil(notifyFriendsOfStart(c.env, user, { id, title, url: inviteUrl(c.req.url, id) }));
+    c.executionCtx.waitUntil(notifyFriendsOfStart(c.env, { id: user.id }, { id, url: inviteUrl(c.req.url, id) }));
   }
   return c.json({ id, title, hostUserId: user.id, ...options }, 201);
 });

@@ -230,7 +230,14 @@ describe("POST /api/parties/:id/invite", () => {
     expect(google.sent.map((s) => s.token).sort()).toEqual([device("bob-phone"), device("bob-tablet")]);
     const m = google.sent[0];
     expect(m.auth).toBe("Bearer access-1");
-    expect(m.message.notification).toEqual({ title: "Alice invited you to watch Dune", body: "Tap to join the watch party." });
+    for (const { message } of google.sent) {
+      expect(message.notification).toEqual({ title: "You’re invited to a watch party", body: "Open SyncRoom to join." });
+      const visible = JSON.stringify(message.notification);
+      for (const privateValue of ["Alice", "Dune", code, `${BASE}/j/${code}`]) {
+        expect(visible).not.toContain(privateValue);
+      }
+      expect(message.data).toEqual({ type: "invite", partyId: code, url: `${BASE}/j/${code}` });
+    }
     expect(m.message.data).toEqual({ type: "invite", partyId: code, url: `${BASE}/j/${code}` });
     expect(m.message.android).toMatchObject({ priority: "high", collapse_key: `party-${code}` });
     expect(m.message.android.notification.channel_id).toBe("party_invites");
@@ -299,7 +306,8 @@ describe("POST /api/parties/:id/invite", () => {
     await b.next("welcome");
     expect((await invite(code, bob, ["carol"])).status).toBe(200);
     expect(google.sent.map((s) => s.token)).toEqual([device("carol-phone")]);
-    expect(google.sent[0].message.notification.title).toBe("Bob invited you to watch Dune");
+    expect(google.sent[0].message.notification).toEqual({ title: "You’re invited to a watch party", body: "Open SyncRoom to join." });
+    expect(google.sent[0].message.data).toEqual({ type: "invite", partyId: code, url: `${BASE}/j/${code}` });
     b.ws.close();
   });
 
@@ -381,16 +389,24 @@ describe("friend started a party", () => {
     const on = withFcm({ NOTIFY_FRIENDS_ON_START: "true" });
     const code = await newParty(alice, on, "Arrival");
     expect(google.sent.map((s) => s.token).sort()).toEqual([device("bob-phone"), device("carol-phone")]);
-    expect(google.sent[0].message.notification.title).toBe("Alice started a watch party");
+    for (const { message } of google.sent) {
+      expect(message.notification).toEqual({ title: "A watch party has started", body: "Open SyncRoom to join." });
+      const visible = JSON.stringify(message.notification);
+      for (const privateValue of ["Alice", "Arrival", code, `${BASE}/j/${code}`]) {
+        expect(visible).not.toContain(privateValue);
+      }
+      expect(message.data).toEqual({ type: "party_started", partyId: code, url: `${BASE}/j/${code}` });
+      expect(message.android.collapse_key).toBe(`party-${code}`);
+    }
     expect(google.sent[0].message.data).toEqual({ type: "party_started", partyId: code, url: `${BASE}/j/${code}` });
     await newParty(alice, on, "Arrival 2");
     expect(google.sent).toHaveLength(2); // throttled
     // After 30 minutes it may go out again.
-    const host = { id: "alice", name: "Alice", image: null };
+    const host = { id: "alice" };
     const later = Date.now() + 31 * 60_000;
     const e = { ...env, ...on } as any;
-    expect(await notifyFriendsOfStart(e, host, { id: code, title: "x", url: "u" }, later, google.fetcher)).toBe(2);
-    expect(await notifyFriendsOfStart(e, host, { id: code, title: "x", url: "u" }, later + 1000, google.fetcher)).toBe(0);
+    expect(await notifyFriendsOfStart(e, host, { id: code, url: "u" }, later, google.fetcher)).toBe(2);
+    expect(await notifyFriendsOfStart(e, host, { id: code, url: "u" }, later + 1000, google.fetcher)).toBe(0);
   });
 });
 
