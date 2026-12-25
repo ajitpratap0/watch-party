@@ -338,11 +338,18 @@ class _FriendsScreenState extends State<FriendsScreen>
                 announceBusy: _joiningFriendId == null,
                 onPressed: () => _join(r.code, generation),
               ),
-              GlassIconButton(
-                size: 48,
-                icon: Icons.bookmark_remove_outlined,
-                tooltip: 'Forget ${prefs.recentRoomLabel(r)}',
-                onPressed: () => _confirmForget(r, generation),
+              Semantics(
+                container: true,
+                label: 'Forget ${prefs.recentRoomLabel(r)}',
+                button: true,
+                onTap: () => _confirmForget(r, generation),
+                excludeSemantics: true,
+                child: GlassIconButton(
+                  size: 48,
+                  icon: Icons.bookmark_remove_outlined,
+                  tooltip: 'Forget ${prefs.recentRoomLabel(r)}',
+                  onPressed: () => _confirmForget(r, generation),
+                ),
               ),
             ],
           ),
