@@ -42,21 +42,14 @@ String? inviteCodeFrom(Uri uri, {Uri? base}) {
   }
 }
 
-/// Share sheet text for a party invite.
-String inviteMessage(String code, {String? title}) {
-  final t = title?.trim() ?? '';
-  final what = t.isEmpty ? 'my watch party' : '“$t”';
-  return 'Join $what on SyncRoom: ${inviteUri(code)}';
-}
+/// Share sheet text omits room titles, which may contain personal information.
+String inviteMessage(String code) =>
+    'Join my watch party on SyncRoom: ${inviteUri(code)}';
 
 /// Opens the system share sheet with the party's invite link.
-Future<void> shareInvite(String code, {String? title}) =>
-    SharePlus.instance.share(
-      ShareParams(
-        text: inviteMessage(code, title: title),
-        subject: 'Join my watch party',
-      ),
-    );
+Future<void> shareInvite(String code) => SharePlus.instance.share(
+  ShareParams(text: inviteMessage(code), subject: 'SyncRoom invitation'),
+);
 
 /// Party codes from opened invite links, kept until someone signed in can
 /// act on them. Links that arrive while signed out wait here until sign-in.

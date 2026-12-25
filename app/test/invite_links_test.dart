@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/links/invite_links.dart';
@@ -98,12 +99,50 @@ void main() {
     expect(inviteCodeFrom(uri), 'K7Q2MXAB');
   });
 
-  test('inviteMessage names the room and carries the link', () {
+  test('inviteMessage is generic and carries the normalized room link', () {
     expect(
-      inviteMessage('ABCDEFGH', title: 'Movie night'),
-      'Join “Movie night” on SyncRoom: $host/j/ABCDEFGH',
+      inviteMessage(' abcdefgh '),
+      'Join my watch party on SyncRoom: $host/j/ABCDEFGH',
     );
     expect(inviteMessage('ABCDEFGH'), contains('my watch party'));
+  });
+
+  testWidgets('sharing a named room sends only a generic invitation', (
+    tester,
+  ) async {
+    const channel = MethodChannel('dev.fluttercommunity.plus/share');
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      calls.add(call);
+      return 'dev.fluttercommunity.plus/share/unavailable';
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    await tester.pumpWidget(
+      app(
+        await testPrefs(),
+        const Scaffold(
+          body: InviteSheet(
+            code: 'ABCDEFGH',
+            title: 'Ajit’s private movie night',
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Share invite'));
+    await tester.pumpAndSettle();
+    expect(calls, hasLength(1));
+    expect(calls.single.method, 'share');
+    expect(calls.single.arguments, {
+      'text': 'Join my watch party on SyncRoom: $host/j/ABCDEFGH',
+      'subject': 'SyncRoom invitation',
+    });
   });
 
   test('InviteLinks keeps the latest valid code until taken', () async {
