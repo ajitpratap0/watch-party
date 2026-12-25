@@ -199,6 +199,7 @@ void main() {
         voiceOn: false,
       );
       final preview = (await viewer.getParty(party.id))!;
+      expect(preview.hostUserId, isEmpty);
       expect(preview.mediaId, isNull);
       expect(
         (preview.appId, preview.chatOn, preview.voiceOn),
@@ -304,6 +305,7 @@ void main() {
     await guest.setName('Ben');
 
     final party = await host.createParty(title: 'E2E');
+    expect(party.hostUserId, isNotEmpty);
     expect((await guest.getParty(party.id))!.title, 'E2E');
 
     final h = PartySession(
@@ -327,13 +329,41 @@ void main() {
     await until(() => g.client.clock.hasEstimate);
     expect(g.client.clock.offsetMs.abs(), lessThan(50));
 
-    // A guest opening a link should see what is playing before connecting.
+    // Preview exposes the current service and modes, while joined members
+    // receive the actual playback state through the room connection.
+    final previewToken = await emulatorGuest(emulator);
+    Future<void> expectPreview(String appId) async {
+      final response = await http.get(
+        Uri.parse(base).resolve('/api/parties/${party.id}'),
+        headers: {'authorization': 'Bearer ${await previewToken()}'},
+      );
+      expect(response.statusCode, 200);
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      expect(body.keys.toSet(), {
+        'id',
+        'title',
+        'hostUserId',
+        'appId',
+        'chatOn',
+        'voiceOn',
+      });
+      expect(body['hostUserId'], '');
+      final preview = PartyInfo.fromJson(body);
+      expect(preview.mediaId, isNull);
+      expect(
+        (preview.appId, preview.chatOn, preview.voiceOn),
+        (appId, true, true),
+      );
+    }
+
     h.load('nf:80100172', title: 'Movie night');
     await until(() => g.state.mediaId == 'nf:80100172');
-    expect((await guest.getParty(party.id))?.mediaId, 'nf:80100172');
+    await expectPreview('netflix');
     h.load('dQw4w9WgXcQ');
     await until(() => g.state.mediaId == 'dQw4w9WgXcQ');
-    expect((await guest.getParty(party.id))?.mediaId, 'dQw4w9WgXcQ');
+    await expectPreview('youtube');
+    expect(g.hostId, h.me!.id);
+    expect(g.members.map((member) => member.id), contains(h.me!.id));
     h.play(0);
     await until(() => g.state.playing);
     await Future<void>.delayed(const Duration(milliseconds: 500));
