@@ -39,16 +39,24 @@ invite message your friend shared. Paste one invite at a time.
 | What you have | Where to use it |
 | --- | --- |
 | Room code, link or SyncRoom invite message | **Home → Jump in** to preview this watch party |
-| Friend code | **Friends → Add friend → Send request** to connect with someone |
-| A room you visited earlier | **Home → Recent rooms** to open it again |
+| Seven-character friend code | **Friends → Add friend → Send request** to connect with someone |
+| A room you visited or created with **Invite** | Pick it on **Home** or tap **Join** beside its name in **Friends** |
+
+If two rooms have the same name, look for the extra word beside each name.
+Check the preview before joining. To remove a shortcut, open **Friends**,
+tap the remove icon beside that room and confirm **Forget**. This removes
+it from both lists on this phone. Anyone with the code can still join.
 
 Recent rooms stay on this phone while you’re signed in. Signing out or
 switching accounts clears the list. If you switch accounts while opening
 an invite, open it again with the account you want to use.
 
 Accepted friends can see when you’re watching and which room you’re in.
-If a notification never arrives, ask the host to share the room code
-directly.
+If a notification never arrives, ask the host for a link or code. You
+can use either even with notifications turned off. For the phone’s
+permission, open **Profile → Room invites**. **Notification settings**
+explains where to change it. Return to Profile to check again. “Allowed”
+means this phone permits alerts. Delivery also depends on the server.
 
 ## Watch YouTube
 
@@ -58,7 +66,9 @@ for the player to load and check that the picture moves when the host
 resumes.
 
 To let someone else choose the next video, use **Pass remote** and pick a
-member. If the host leaves intentionally, the room hands over immediately.
+member. Wait for the room to confirm the new host. If the transfer times
+out, check who has the remote before trying again. If the host leaves
+intentionally, the room hands over immediately.
 A dropped connection gives the host 20 seconds to return under the normal
 server settings.
 
@@ -80,6 +90,11 @@ service handles sign-in, subscription and playback.
 4. Make the correction in the streaming app. If the group takes a break,
    pause the room clock and your individual players, then count down again.
 
+Each offset shows where someone was when they tapped **I’m here**.
+After 30 seconds it reads **Older report**. **Before reconnect** means
+the phone lost its connection since that report arrived. Check your player,
+adjust the time and tap **Refresh my report** to share a new position.
+
 | Room clock | Your player | What to do |
 | --- | --- | --- |
 | 12:00 | 12:04 | Pause for four seconds to let the group catch up. |
@@ -87,6 +102,12 @@ service handles sign-in, subscription and playback.
 | 12:00 | 12:00 | Keep watching. |
 
 ## Talk to the room
+
+If a chat message goes unconfirmed, read the conversation before sending
+it again. Tap **Review messages** beside the composer. You can copy the
+text or use **Restore draft** when the composer is empty. Restoring leaves
+you in control of sending. Review or copy anything you need before leaving
+the room.
 
 If the room allows voice and the server has voice configured, tap **Join
 voice** and grant microphone access. Use **Mute** or **Unmute** during the

@@ -126,7 +126,9 @@ Map<String, Future<Widget> Function()> figmaScreens() {
         player: const ColoredBox(color: Color(0xFF0C0E16)),
         health: ValueNotifier(health),
         voice: voice,
-        events: [RoomEvent(now - 10000, 'Rohan joined the room')],
+        events: [
+          if (!companion) RoomEvent(now - 10000, 'Rohan joined the room'),
+        ],
         chatInput: TextEditingController(),
         videoInput: TextEditingController(),
         onSend: () {},
