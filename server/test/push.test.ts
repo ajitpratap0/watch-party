@@ -129,6 +129,18 @@ async function call(path: string, token: string | undefined, init: RequestInit =
 }
 
 const withFcm = (extra: Record<string, string> = {}) => ({ FCM_SERVICE_ACCOUNT: saJson, ...extra });
+
+function invalidPushConfigurations(): Array<string | undefined> {
+  return [
+    undefined, "", " ", "{not json", "null", "[]", "{}",
+    ...["project_id", "client_email", "private_key"].flatMap((field) =>
+      ["", " ", 42].map((value) => JSON.stringify({ ...sa, [field]: value })),
+    ),
+    ...["not a signing key", publicPem, "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"].map((private_key) =>
+      JSON.stringify({ ...sa, private_key }),
+    ),
+  ];
+}
 const put = (token: string, body: unknown) => call("/api/devices", token, { method: "PUT", body: JSON.stringify(body) });
 const device = (name: string) => `${name}-${"x".repeat(40)}`;
 
@@ -361,15 +373,9 @@ describe("POST /api/parties/:id/invite", () => {
     await befriend("alice", "bob");
     await put(bob, { token: device("bob-phone") });
     const code = await newParty(alice);
-    const invalidConfigurations = [
-      undefined, "", " ", "{not json", "null", "[]", "{}",
-      ...["project_id", "client_email", "private_key"].flatMap((field) =>
-        ["", " ", 42].map((value) => JSON.stringify({ project_id: "p", client_email: "fcm@example.com", private_key: "key", [field]: value })),
-      ),
-    ];
-    for (const invalid of invalidConfigurations) {
+    for (const invalid of invalidPushConfigurations()) {
       const res = await invite(code, alice, ["bob"], invalid === undefined ? {} : { FCM_SERVICE_ACCOUNT: invalid });
-      expect(res.status, invalid).toBe(503);
+      expect(res.status).toBe(503);
       expect(await res.json()).toEqual({ error: "push_unavailable" });
       expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM invite_log").first("n")).toBe(0);
     }
@@ -407,18 +413,30 @@ describe("friend started a party", () => {
     expect(google.sent).toHaveLength(0);
   });
 
-  for (const invalid of ["", "{not json", JSON.stringify({ project_id: "", client_email: "fcm@example.com", private_key: "key" })]) {
-    it(`keeps party creation available and the start interval free when push is unavailable ${invalid}`, async () => {
-      await befriend("alice", "bob");
-      await put(bob, { token: device("bob-phone") });
-      await newParty(alice, { FCM_SERVICE_ACCOUNT: invalid, NOTIFY_FRIENDS_ON_START: "true" });
-      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM push_throttle").first("n")).toBe(0);
-      expect(google.oauth).toHaveLength(0);
-      expect(google.sent).toHaveLength(0);
-      await newParty(alice, withFcm({ NOTIFY_FRIENDS_ON_START: "true" }));
-      expect(google.sent).toHaveLength(1);
+  it("keeps creation available and the start interval free with unusable configuration, then permits a configured retry", async () => {
+    await befriend("alice", "bob");
+    await put(bob, { token: device("bob-phone") });
+    const code = await newParty(alice, {
+      FCM_SERVICE_ACCOUNT: JSON.stringify({ ...sa, private_key: "not a signing key" }),
+      NOTIFY_FRIENDS_ON_START: "true",
     });
-  }
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM push_throttle").first("n")).toBe(0);
+    for (const invalid of invalidPushConfigurations()) {
+      const result = await notifyFriendsOfStart(
+        { ...env, FCM_SERVICE_ACCOUNT: invalid, NOTIFY_FRIENDS_ON_START: "true" },
+        { id: "alice" },
+        { id: code, url: `${BASE}/j/${code}` },
+        Date.now(),
+        google.fetcher,
+      );
+      expect(result).toBe(0);
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM push_throttle").first("n")).toBe(0);
+    }
+    expect(google.oauth).toHaveLength(0);
+    expect(google.sent).toHaveLength(0);
+    await newParty(alice, withFcm({ NOTIFY_FRIENDS_ON_START: "true" }));
+    expect(google.sent).toHaveLength(1);
+  });
 
   it("notifies friends when enabled, at most once per host per 30 min", async () => {
     await befriend("alice", "bob");

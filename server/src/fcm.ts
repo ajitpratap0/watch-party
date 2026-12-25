@@ -9,7 +9,10 @@ import { importPKCS8, SignJWT } from "jose";
  * it expires), then POST one message per device token. Tokens FCM reports as
  * gone are deleted from D1.
  *
- * With no (or a broken) secret every send is a silent no-op, logged once.
+ * Invites reject missing or unusable local signing configuration before
+ * reserving quota; optional start alerts skip it before claiming an interval.
+ * Disabled configuration is logged once. Provider validation and delivery
+ * still happen asynchronously and can fail after an invite is accepted.
  */
 
 export const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
@@ -193,6 +196,19 @@ export function pushServiceAccount(env: Pick<PushEnv, "FCM_SERVICE_ACCOUNT">): S
   const sa = parseServiceAccount(env.FCM_SERVICE_ACCOUNT);
   if (!sa) warnPushDisabledOnce("service account configuration unavailable");
   return sa;
+}
+
+/** Local key preflight only; successful import cannot establish provider acceptance. */
+export async function hasPushSigningKey(env: Pick<PushEnv, "FCM_SERVICE_ACCOUNT">): Promise<boolean> {
+  const sa = pushServiceAccount(env);
+  if (!sa) return false;
+  try {
+    await importPKCS8(sa.private_key, "RS256");
+    return true;
+  } catch {
+    warnPushDisabledOnce("service account configuration unavailable");
+    return false;
+  }
 }
 
 /**
