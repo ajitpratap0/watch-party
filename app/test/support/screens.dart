@@ -24,8 +24,8 @@ Map<String, Future<Widget> Function()> figmaScreens() {
     final p = await testPrefs({
       'linked_apps': ['netflix', 'jiohotstar', 'prime'],
     });
-    await p.rememberRoom('K7Q2MX', 'Friday Movie Night');
-    await p.rememberRoom('P3ZD8A', 'Cricket & Chill');
+    await p.rememberRoom('K7Q2MXAB', 'Friday Movie Night');
+    await p.rememberRoom('P3ZD8ABC', 'Cricket & Chill');
     return p;
   }
 
@@ -41,7 +41,7 @@ Map<String, Future<Widget> Function()> figmaScreens() {
   );
 
   PartyInfo preview(String mediaId) => PartyInfo(
-    id: 'K7Q2MX',
+    id: 'K7Q2MXAB',
     title: 'Friday Movie Night',
     hostUserId: 'u1',
     mediaId: mediaId,
@@ -115,7 +115,7 @@ Map<String, Future<Widget> Function()> figmaScreens() {
         ..['u1'] = PositionReport(from: 'u1', pos: 2542, at: now)
         ..['u2'] = PositionReport(from: 'u2', pos: 2538, at: now);
     }
-    final voice = CloudflareVoice(api: api, code: 'ROOM', announce: (_) {})
+    final voice = CloudflareVoice(api: api, code: 'K7Q2MXAB', announce: (_) {})
       ..status.value = VoiceStatus.live;
     return app(
       p,
@@ -194,7 +194,7 @@ Map<String, Object?> sampleFriends() {
         'image': null,
         'presence': {
           'state': 'watching',
-          'partyId': 'K7Q2MX',
+          'partyId': 'K7Q2MXAB',
           'partyTitle': 'Friday Movie Night',
           'since': now - 720000,
         },
@@ -205,7 +205,7 @@ Map<String, Object?> sampleFriends() {
         'image': null,
         'presence': {
           'state': 'watching',
-          'partyId': 'P3ZD8A',
+          'partyId': 'P3ZD8ABC',
           'partyTitle': 'Cricket & Chill with a very long room name',
           'since': now - 60000,
         },

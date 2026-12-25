@@ -60,7 +60,7 @@ class _IdleClient extends PartyClient {
 
 /// A room session that never connects; tests set what it shows.
 class FakeSession extends PartySession {
-  FakeSession() : super('K7Q2MX', _IdleClient());
+  FakeSession() : super('K7Q2MXAB', _IdleClient());
 
   @override
   bool get ready =>
