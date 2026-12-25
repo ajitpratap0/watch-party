@@ -63,6 +63,23 @@ URLs, looks up the party and opens a [join preview](../app/lib/party/join_party_
 Room codes have eight characters from the server's unambiguous alphabet.
 Invite URLs must use the configured invite host and `/j/<code>` path.
 
+### Who can see a room
+
+| Before or after joining | What is visible |
+| --- | --- |
+| Anyone with the link | The [web page](../server/src/links.ts) shows the code for manual entry. The page title, social metadata and [new shared messages](../app/lib/links/invite_links.dart) omit names and room titles. The URL still carries the code. |
+| Signed-in code holder | [GET /api/parties/:id](../server/src/index.ts) returns the code, room title, effective service and chat and voice settings. It returns the same fields even to a current member. |
+| Accepted friend | [Presence](../server/src/friends.ts) can show the room code, title and start time. [Friend alerts](../server/src/push.ts) can include a name and title when push is configured. |
+| Joined viewer | The [socket welcome](../server/src/party.ts) supplies the current host, members and playback state. A fresh welcome omits earlier chat and manual position reports. |
+
+The preview sends `hostUserId: ""` because the [existing app parser](../app/lib/api/api_client.dart)
+requires a string. The create response still identifies the creator.
+The preview omits `createdAt` and `live`, and uses `Cache-Control: private, no-store`.
+The [compatibility tests](../app/test/party_preview_test.dart) cover both response formats.
+Only the Worker can ask the Durable Object for its internal snapshot.
+
+### Entering the room
+
 Joining replaces the preview with [PartyScreen](../app/lib/party/party_screen.dart).
 That screen wires together PartyClient, PartySession, PlayerSync and
 CloudflareVoice. Invite deduplication lasts through the preview and the room

@@ -6,6 +6,27 @@ Completed device runs live here. The newest run appears first. Use the
 [phone checklist](phone-test.md) for repeatable steps and keep missing
 measurements open until a device supplies them.
 
+## POCO TalkBack and Forget after #126
+
+On 25 December 2026 UTC, the Android 13 POCO used the
+[same installed APK as the #125 run](#poco-room-shortcuts-and-notifications-after-125).
+[#126](https://github.com/ajitpratap0/watch-party/pull/126) changed tests and
+documentation only. TalkBack 17.2 and touch exploration were active. The
+phone started with six saved rooms. Two private test rooms with the same
+name filled the remaining slots. Both had voice off.
+
+| Check | What happened |
+| --- | --- |
+| Distinguish the rooms | Android test gestures moved TalkBack focus to **Forget Hill** by swiping and **Forget River** by touch. Focus history included the room name after each word. A listener confirmed hearing a distinguishing word with Forget. |
+| Cancel | A double tap opened the Hill confirmation. **Keep** returned to both shortcuts. |
+| Remove one | The River confirmation showed the intended name. A swipe moved focus from Keep to Forget. A double tap removed River. The surviving shortcut dropped its extra word and its code matched Hill before and after restarting the app. |
+| Keyboard | Tab moved between the two Join buttons without a corresponding Forget entry in TalkBack focus history. A [widget test](../app/test/recent_room_choices_test.dart) reproduced the missing focus state. It now checks both destinations and activates the second with Enter. |
+
+After the run, TalkBack and touch exploration were off again. Removing the
+remaining test shortcut restored the six original entries. The server rooms
+still exist. Repeat keyboard traversal on an APK with the focus fix.
+Only the distinguishing word was checked by ear.
+
 ## POCO room shortcuts and notifications after #125
 
 On 25 December 2026 UTC, the Android 13 POCO upgraded from `042b7db` to

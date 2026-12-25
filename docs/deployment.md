@@ -246,6 +246,18 @@ the landing page, room code and platform association files. With empty
 association settings, recipients can use the page and enter the code in the
 app.
 
+For a preview privacy check, use a disposable room with a distinctive
+name. Inspect the share sheet, browser page and link metadata before
+sending anything. The URL and manual fallback contain the code. The
+page title and social tags should contain neither the code nor room or
+creator names. Check for `Cache-Control: no-store` on the page.
+
+Try the current and previous app against the updated Worker. Switch the
+room from a companion service to YouTube. Each preview should show the
+current service and room settings. After joining, check the actual video,
+host and roster. An older app may still put the room name in outgoing
+messages. A deployment cannot retract existing messages or cached cards.
+
 ### Android App Links
 
 The checked-in `ANDROID_CERT_SHA256` in `server/wrangler.jsonc` identifies

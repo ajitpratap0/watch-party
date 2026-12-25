@@ -26,6 +26,10 @@ chat and voice settings. You can still choose what to watch.
 
 A room holds eight people including the host. Anyone with the code can join
 while a seat is available. Treat an invite like a private message.
+The shared link carries the code. New share messages and browser cards
+omit your name and room title. Anyone who signs in with the code can see
+the room name, service and chat and voice settings before joining.
+Choose a room name you’re comfortable sharing.
 
 ## Join a friend
 
@@ -44,7 +48,9 @@ invite message your friend shared. Paste one invite at a time.
 
 If two rooms have the same name, look for the extra word beside each name.
 Check the preview before joining. To remove a shortcut, open **Friends**,
-tap the remove icon beside that room and confirm **Forget**. This removes
+choose **Forget** beside that room. With TalkBack, listen for **Forget**
+and the distinguishing word. Check the room name in the confirmation.
+Choose **Keep** to cancel. Confirming **Forget** removes
 it from both lists on this phone. Anyone with the code can still join.
 
 Recent rooms stay on this phone while you’re signed in. Signing out or
