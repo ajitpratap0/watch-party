@@ -114,9 +114,9 @@ describe("room creation retries", () => {
       expect(await created(await create(owner, key))).toEqual(room);
       b.ws.close(4000, "leaving");
       // Drain join and handover events before checking the post-retry succession.
-      while ((await a.next("members")).members.length > 1) { /* drain */ }
-      const live = await (await api(`/api/parties/${room.id}`, owner)).json<{ live: { host: string } }>();
-      expect(live.live.host).toBe("retry-handover");
+      let update = await a.next("members");
+      while (update.members.length > 1) update = await a.next("members");
+      expect(update.host).toBe("retry-handover");
     } finally {
       a.ws.close();
       b.ws.close();

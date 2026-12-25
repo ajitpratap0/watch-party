@@ -119,7 +119,12 @@ export class PartyRoom extends Server<Env> {
     await this.ctx.storage.put("meta", this.meta);
   }
 
-  /** Called by the Worker (RPC) for the lobby preview. */
+  /** Pre-join callers only need the effective service and participation modes. */
+  async preview(): Promise<RoomOptions> {
+    return this.options;
+  }
+
+  /** Internal room state for the Worker's push membership check. */
   async snapshot() {
     return { ...this.options, state: this.state, host: this.host, members: this.members(), now: Date.now() };
   }

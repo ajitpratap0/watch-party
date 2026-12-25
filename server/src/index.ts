@@ -194,13 +194,15 @@ app.post("/api/parties", async (c) => {
 
 app.get("/api/parties/:id", async (c) => {
   const id = c.req.param("id").toUpperCase();
-  const row = await c.env.DB.prepare("SELECT id, host_user_id AS hostUserId, title, created_at AS createdAt FROM party WHERE id = ?")
+  c.header("Cache-Control", "private, no-store");
+  const row = await c.env.DB.prepare("SELECT id, title FROM party WHERE id = ?")
     .bind(id)
-    .first();
+    .first<{ id: string; title: string }>();
   if (!row) return c.json({ error: "not_found" }, 404);
   const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
-  const { appId, chatOn, voiceOn, ...live } = await room.snapshot();
-  return c.json({ ...row, appId, chatOn, voiceOn, live });
+  const { appId, chatOn, voiceOn } = await room.preview();
+  // Older clients require a string here. The current host arrives in the joined welcome.
+  return c.json({ id: row.id, title: row.title, hostUserId: "", appId, chatOn, voiceOn });
 });
 
 /**
