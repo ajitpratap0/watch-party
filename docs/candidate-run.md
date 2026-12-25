@@ -40,6 +40,7 @@ Keep the host and title unchanged during each ten-minute drift capture. Copy rep
 |---|---|---|
 | Signed link with app foreground / background / terminated | `—` / `—` / `—` | `—` / `—` / `—` |
 | Push arrival and tap with app in foreground / background / terminated | `—` / `—` / `—` | `—` / `—` / `—` |
+| [Lock screen and foreground banner](deployment.md#verify-a-notification-on-each-platform) omit names, room titles, codes and URLs. Record hidden previews separately. | Invite / party start `—` / `—` | Invite / party start `—` / `—` |
 | Each tap opens intended preview once. Notification A then link B. Code fallback | `—` | `—` |
 | Guest / Google sign-in, signed-out invite, restart and account switch clearing old history | `—` | `—` |
 | Pending registration, offline sign-out, new account, reconnect | Correct recipient / any previous-account delivery: `—` | Correct recipient / any previous-account delivery: `—` |

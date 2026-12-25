@@ -228,6 +228,17 @@ the recipient in the invite sheet and tap **Send**. On the recipient, tapping
 the notification or **Join** on the foreground banner should open the room's
 join flow. Check both a running app and a closed app.
 
+Use a distinctive test name and room title. Check an explicit invite and,
+if enabled, a party-start alert. With previews visible, check the lock screen
+and the foreground banner. The message should say **You’re invited to a
+watch party** or **A watch party has started**, followed by **Open SyncRoom
+to join.** Neither should show a person’s name, room title, code or link.
+If Android or iOS hides the message, record the check as inconclusive.
+
+The [payload tests](../server/test/push.test.ts) check what the Worker sends.
+Routing data carries the link and code so a tap can open the right preview.
+Keep raw payloads out of screenshots and test reports.
+
 An accepted invite confirms the Worker received the request. Delivery depends
 on FCM, APNs where applicable, notification permission and the recipient's
 device. Missing or unusable FCM configuration is logged and pushes are skipped.

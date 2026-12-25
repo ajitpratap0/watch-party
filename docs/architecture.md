@@ -69,7 +69,7 @@ Invite URLs must use the configured invite host and `/j/<code>` path.
 | --- | --- |
 | Anyone with the link | The [web page](../server/src/links.ts) shows the code for manual entry. The page title, social metadata and [new shared messages](../app/lib/links/invite_links.dart) omit names and room titles. The URL still carries the code. |
 | Signed-in code holder | [GET /api/parties/:id](../server/src/index.ts) returns the code, room title, effective service and chat and voice settings. It returns the same fields even to a current member. |
-| Accepted friend | [Presence](../server/src/friends.ts) can show the room code, title and start time. [Friend alerts](../server/src/push.ts) can include a name and title when push is configured. |
+| Accepted friend | [Presence](../server/src/friends.ts) can show the room code, title and start time. [Friend alerts](../server/src/push.ts) use generic text. Their routing data still contains the code and link. |
 | Joined viewer | The [socket welcome](../server/src/party.ts) supplies the current host, members and playback state. A fresh welcome omits earlier chat and manual position reports. |
 
 The preview sends `hostUserId: ""` because the [existing app parser](../app/lib/api/api_client.dart)
