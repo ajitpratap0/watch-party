@@ -6,6 +6,44 @@ Completed device runs live here. The newest run appears first. Use the
 [phone checklist](phone-test.md) for repeatable steps and keep missing
 measurements open until a device supplies them.
 
+## POCO room shortcuts and notifications after #125
+
+On 25 December 2026 UTC, the Android 13 POCO upgraded from `042b7db` to
+[main at `bd59e63`](https://github.com/ajitpratap0/watch-party/actions/runs/51763680867).
+The signed debug APK (1.0.0+1) on the phone matched SHA-256
+`df4a3c00d8a16ca71751aa4fb86f48206cb424091c9c135c96e05e681048de3b`.
+The signer stayed the same, Android verified the invite domain and the
+signed-in account retained all seven shortcuts present during the upgrade.
+
+The POCO used Wi-Fi and Android WebView 161.0.8219.7. The production Worker
+remained at `042b7db`, deployment version `2857b355-f647-4ef1-bdd5-d6097fe82d04`,
+with all traffic on that version and no pending D1 migrations. The test
+used private rooms with voice off.
+
+| Check | Observation |
+|---|---|
+| Before and after | Before upgrading, Android exposed the room row as clickable and provided a separate Join button. After upgrading, Join and Forget were independently named, clickable buttons for the same room. |
+| Two rooms with the same name | Created a second room with a different title. Each button included the distinguishing word for its room. Keep preserved both shortcuts. Joining the older room moved it to the top without swapping the names or destinations. |
+| Forget and restart | Forget named the intended room in the confirmation. After restart, Home showed one matching shortcut and Friends retained the correct code. Removing the other test shortcut restored the original six rooms. The first room’s link still opened its preview. Back left both shortcuts absent. |
+| Profile and Settings | Profile showed **Allowed on this phone** and explained where to change the setting. Disabled alerts in Android Settings, restarted the app and saw **Not allowed on this phone**. Restored alerts in Settings. The open Profile screen updated automatically and Android confirmed the original grant. |
+| Enter with alerts off | The verified link opened one preview for the original test room. Joining showed the correct title with one viewer. No repeat permission prompt appeared. Android still reported notifications disabled. This reproduces the steps that triggered the prompt [on #124](#poco-room-entry-chat-and-notifications-after-124). |
+| Manual position | A report ten seconds ahead showed **Older report** at 35 seconds. Adjusting by one second and tapping **Refresh my report** replaced it with a recent report eleven seconds ahead. The room clock stayed paused. |
+
+**Limits.** Direct taps and Android’s accessibility tree verified the controls.
+Spoken TalkBack output, a clean installation and a second physical viewer
+remain untested in this run. The Android registration timestamp advanced
+after the upgrade. The Worker still lacked the FCM delivery credential, so
+this run established permission recovery and link entry only.
+
+**Separate local checks.** The [chat test](../app/integration_server_test/chat_reconnect_e2e_test.dart)
+dropped a sender echo, kept another device on that account online and
+transferred control during the disconnect. The returning device changed the
+title on all three clients without replaying the missing message. The
+[companion test](../app/integration_server_test/companion_reports_e2e_test.dart)
+verified report refresh after reconnect and cleared reports on an episode
+change with the same media ID. Both test files passed five consecutive runs
+against the local Worker and Auth emulator.
+
 ## POCO room entry, chat and notifications after #124
 
 On 25 December 2026 UTC the Android 13 POCO upgraded from `7b65bef` to

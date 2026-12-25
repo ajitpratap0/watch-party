@@ -43,10 +43,14 @@ Keep the host and title unchanged during each ten-minute drift capture. Copy rep
 | Each tap opens intended preview once. Notification A then link B. Code fallback | `—` | `—` |
 | Guest / Google sign-in, signed-out invite, restart and account switch clearing old history | `—` | `—` |
 | Pending registration, offline sign-out, new account, reconnect | Correct recipient / any previous-account delivery: `—` | Correct recipient / any previous-account delivery: `—` |
-| Deny and restore notification and microphone permissions separately | `—` | `—` |
+| Profile alert status before and after Settings / restart / link entry / prompt count / delivery observed separately | `—` | `—` |
+| Duplicate room names after reorder / spoken Join and Forget labels / Keep / Forget and restart | `—` | `—` |
+| Microphone permission denial and recovery | `—` | `—` |
 | Invalid YouTube link stays in setup / invited room survives Back and restart | `—` | `—` |
 | Interrupted creation → reopen within 15 min → recover original room | `—` | `—` |
 | Companion app launch/search, countdown, episode change clears old offsets | `—` | `—` |
+| Report age before disconnect / manual refresh on both devices / new episode | `—` | `—` |
+| Returning guest device changes title after handoff to its account / compare all three transcripts | `—` | `—` |
 | Eight accounts, shared-account seat, ninth retry. Chat disconnect and uncertain resend | `—` | `—` |
 
 ## Decision and unresolved evidence
