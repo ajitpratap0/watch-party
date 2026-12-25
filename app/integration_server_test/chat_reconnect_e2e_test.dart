@@ -431,7 +431,7 @@ void main() {
     skip: base == null ? 'set WP_API to run against a server' : false,
   );
   test(
-    'accepted chat with a dropped sender echo is not replayed on reconnect',
+    'shared-account sender recovers a lost echo and a handoff without replay',
     () async {
       final owner = ApiClient(
         base: Uri.parse(base!),
@@ -451,11 +451,20 @@ void main() {
 
       const original = 'accepted before disconnect';
       late _DropEcho first;
+      final reconnectEntered = Completer<void>();
+      final releaseReconnect = Completer<void>();
+      var attempts = 0;
       var connections = 0;
       final guest = PartySession(
         party.id,
         PartyClient(
-          uri: () => viewer.partySocketUri(party.id),
+          uri: () async {
+            if (++attempts > 1) {
+              if (!reconnectEntered.isCompleted) reconnectEntered.complete();
+              await releaseReconnect.future;
+            }
+            return viewer.partySocketUri(party.id);
+          },
           connect: (uri) {
             final channel = WebSocketChannel.connect(uri);
             if (++connections == 1) {
@@ -466,47 +475,116 @@ void main() {
           },
         ),
       );
-      addTearDown(guest.dispose);
+      addTearDown(() {
+        guest.dispose();
+        if (!releaseReconnect.isCompleted) releaseReconnect.complete();
+      });
       await until(() => guest.ready, what: 'guest welcomed');
       final guestId = guest.me!.id;
+      final otherDevice = PartySession(
+        party.id,
+        PartyClient(uri: () => viewer.partySocketUri(party.id)),
+      );
+      addTearDown(otherDevice.dispose);
+      await until(
+        () => otherDevice.ready && host.members.length == 2,
+        what: 'second sender device joined the same account seat',
+      );
+      expect(otherDevice.me!.id, guestId);
       final accepted = host.client.messages
           .firstWhere((m) => m is ChatReceived && m.message.text == original)
           .timeout(_deadline);
+      final otherReceipt = otherDevice.client.messages
+          .firstWhere((m) => m is ChatReceived && m.message.text == original)
+          .timeout(_deadline);
       guest.sendChat(original);
-      await Future.wait([accepted, first.dropped.future.timeout(_deadline)]);
+      await Future.wait([
+        accepted,
+        otherReceipt,
+        first.dropped.future.timeout(_deadline),
+      ]);
       await _barrier(guest.client, 10000000000101);
       expect(host.chat.map((m) => m.text), [original]);
       expect(guest.chat, isEmpty);
+      // Same-account delivery is server evidence, not the first device's echo.
+      expect(otherDevice.chat.single.id, host.chat.single.id);
+      expect(otherDevice.chat.single.from.id, guestId);
 
       final disconnected = guest.client.status
           .firstWhere((s) => s == ConnectionStatus.reconnecting)
           .timeout(_deadline);
       await guest.client.debugDropConnection();
       await disconnected;
-      await until(() => guest.ready, what: 'guest reconnected');
+      await reconnectEntered.future.timeout(_deadline);
+      expect(guest.ready, isFalse);
+      // The account remains present through its other socket. Transfer control
+      // while this device still has the former host cached.
+      host.handOver(guestId);
+      await until(
+        () => otherDevice.isHost && host.hostId == guestId,
+        what: 'connected sender device received the remote',
+      );
+      expect(host.members.map((m) => m.id).toSet(), {host.me!.id, guestId});
+      expect(guest.hostId, host.me!.id);
+      expect(guest.chat, isEmpty);
+      releaseReconnect.complete();
+      await until(
+        () => guest.ready && guest.isHost,
+        what: 'fresh welcome restored the account host role',
+      );
       await _barrier(guest.client, 10000000000102);
       await _barrier(host.client, 10000000000103);
-      expect(connections, 2);
       expect(guest.me!.id, guestId);
+      expect(guest.members.map((m) => m.id).toSet(), {host.me!.id, guestId});
+      expect(otherDevice.isHost, isTrue);
+      expect(host.isHost, isFalse);
+      expect(otherDevice.chat.map((m) => m.text), [original]);
       expect(host.chat.map((m) => m.text), [original]);
       expect(guest.chat, isEmpty);
 
+      // The returning device must be able to use its new role, even though
+      // the transfer reached the other connection while this one was offline.
+      guest.load('aqz-KE-bpKQ', title: 'After the handoff');
+      await until(
+        () => [guest, otherDevice, host].every(
+          (session) =>
+              session.state.mediaTitle == 'After the handoff' &&
+              session.lastChangeBy == guestId,
+        ),
+        what: 'all three sockets received the returning host’s title',
+      );
+
       await _deliver(guest, host, 'after reconnect');
-      await _deliver(host, guest, 'host reply');
+      await _deliver(host, guest, 'former host reply');
       await _barrier(guest.client, 10000000000104);
       await _barrier(host.client, 10000000000105);
       expect(host.chat.map((m) => m.text), [
         original,
         'after reconnect',
-        'host reply',
+        'former host reply',
       ]);
-      expect(guest.chat.map((m) => m.text), ['after reconnect', 'host reply']);
-      for (final text in ['after reconnect', 'host reply']) {
+      expect(guest.chat.map((m) => m.text), [
+        'after reconnect',
+        'former host reply',
+      ]);
+      for (final text in ['after reconnect', 'former host reply']) {
         final delivered = host.chat.singleWhere((m) => m.text == text);
         final echoed = guest.chat.singleWhere((m) => m.text == text);
         expect(echoed.id, delivered.id);
         expect(echoed.from.id, delivered.from.id);
       }
+      await _barrier(otherDevice.client, 10000000000106);
+      expect(otherDevice.chat.map((m) => m.text), [
+        original,
+        'after reconnect',
+        'former host reply',
+      ]);
+      for (final message in otherDevice.chat) {
+        final authoritative = host.chat.singleWhere((m) => m.id == message.id);
+        expect(message.text, authoritative.text);
+        expect(message.from.id, authoritative.from.id);
+      }
+      expect(attempts, 2);
       expect(connections, 2);
     },
     skip: base == null ? 'set WP_API to run against a server' : false,

@@ -193,7 +193,10 @@ a headphones recommendation or push-to-talk for speaker playback.
 | Done | Scenario | Expected result |
 |---|---|---|
 | ☐ | Change networks during room creation with voice off, then reopen with the same account within 15 minutes | Room name, service and modes restore without a new request. **Invite** recovers the original code. **Start fresh** creates a new room. |
+| ☐ | With two free history slots, create two private rooms with the same name and different titles. Rejoin the older one and open Friends. | The distinguishing words follow the rooms after reorder. Each Join and Forget button names its destination. Check focus and speech with TalkBack. |
+| ☐ | Choose Forget for one test room. Try Keep first, then confirm Forget and restart. | Keep changes neither list. Forget removes just that shortcut on Home and Friends. The remaining room still opens. The forgotten room can be rejoined by code. |
 | ☐ | Open links and notifications with the app open, backgrounded and closed | Each tap opens one preview for the intended room. Link sharing and code entry also work without push. |
+| ☐ | Start with notifications allowed on a test phone. Check **Profile → Room invites**, turn alerts off in system settings, restart and join by link. Restore the original grant and return to Profile. | Verify Allowed → Not allowed → Allowed. Entry succeeds without a repeat prompt. Check receipt separately with an actual invite. |
 | ☐ | Copy the entire shared message into **Jump in**. Try the same link in a browser with one trailing slash. | The app previews the intended room and the web page shows the same code. Pasting two invites together opens neither room. |
 | ☐ | With the app closed, tap room A's notification then room B's link | Room B remains visible. After returning home, room A's invite still works. |
 | ☐ | Join a room, restart the app, then sign out and use another account on the same phone | The room survives the restart. After switching accounts, its title and code disappear from Home and Friends. A fresh invite opens normally. |
@@ -202,6 +205,8 @@ a headphones recommendation or push-to-talk for speaker playback.
 | ☐ | With eight people on voice, mute a listener and switch its network | Listener hears each of the other seven once, stays muted and can leave. Recheck after a speaker leaves and another reconnects. |
 | ☐ | Disconnect a guest while the host sends chat, then reconnect | Draft survives. Missed broadcasts stay absent. Send the draft once and compare both histories. |
 | ☐ | Send chat as the network drops | Compare both phones before manually retrying an uncertain delivery. |
+| ☐ | Use two devices for one guest account. Interrupt a send on the first device and keep the other online. Transfer the remote to the guest, then reconnect the first device. | Both guest devices hold the remote. Change the title from the returning device and check all three screens. Compare transcripts before retrying. A missed message should not replay automatically. |
+| ☐ | Have both viewers report a companion position. Wait 30 seconds. Disconnect one viewer and update the other viewer’s report. | Check **Older report** and **Before reconnect** on retained reports. Neither label should suggest a live reading. After reconnect, both viewers share their positions again and compare offsets. |
 | ☐ | Report a position, change episodes, leave and return | Old offsets and reports clear. Valid streaming links and title search still work. |
 
 ## Record the result
