@@ -78,26 +78,37 @@ describe("/j/:code landing page", () => {
     ]);
   });
 
-  it("renders the invite with Open Graph tags, escaping everything", async () => {
+  it("renders a generic private invite with an operational manual code", async () => {
     const res = await get("/j/abcdefgh");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
-    expect(res.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
     expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
     const html = await res.text();
     expect(html).not.toContain("<script");
     expect(html).not.toContain("<b>chill");
-    expect(html).toContain("Join Asha &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;’s watch party");
-    expect(html).toContain("Movie &quot;night&quot; &amp; &lt;b&gt;chill&lt;/b&gt; &#39;n&#39; stuff");
-    expect(html).toMatch(/<meta property="og:title" content="Join Asha &lt;script&gt;[^"]*’s watch party: Movie &quot;night&quot;[^"]*">/);
-    expect(html).toContain('<meta property="og:description"');
-    expect(html).toContain(`<meta property="og:url" content="${BASE}/j/ABCDEFGH">`);
-    expect(html).toContain("ABCDEFGH");
+    expect(html).not.toContain("Asha");
+    expect(html).not.toContain("Movie");
+    expect(html).not.toContain("chill");
+    expect(html).toContain("Join a watch party");
+    const head = html.slice(0, html.indexOf("</head>"));
+    expect(head).toContain('<title>SyncRoom watch party invite</title>');
+    expect(head).toContain('<meta property="og:title" content="SyncRoom watch party invite">');
+    expect(head).toContain('<meta property="og:description" content="Open SyncRoom to join a watch party.">');
+    expect(head).toContain('<meta name="twitter:title" content="SyncRoom watch party invite">');
+    expect(head).toContain('<meta name="twitter:description" content="Open SyncRoom to join a watch party.">');
+    expect(head).not.toContain("ABCDEFGH");
+    expect(head).not.toContain(`${BASE}/j/`);
+    expect(html).toContain('<div class="code" aria-label="Room code">ABCDEFGH</div>');
+    expect(html).toContain("enter the code above");
   });
 
   it("offers an Android intent link with a browser fallback", async () => {
     const html = await (await get("/j/K7Q2MXAB", { "user-agent": ANDROID_UA })).text();
-    expect(html).toContain("Join James’ watch party");
+    expect(html).toContain("Join a watch party");
+    expect(html).not.toContain("James");
+    expect(html).not.toContain("Cricket");
     const href = escapeHtml(androidIntentUrl(new URL(`${BASE}/j/K7Q2MXAB`), `${BASE}/j/K7Q2MXAB?noapp=1`));
     expect(html).toContain(`href="${href}"`);
     expect(href).toContain("intent://watch-party.example/j/K7Q2MXAB#Intent;scheme=https;package=app.watchparty.watch_party;");
@@ -108,7 +119,7 @@ describe("/j/:code landing page", () => {
     const res = await get("/j/K7Q2MXAB/", { "user-agent": ANDROID_UA });
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain(`<meta property="og:url" content="${BASE}/j/K7Q2MXAB">`);
+    expect(html.slice(0, html.indexOf("</head>"))).not.toContain("K7Q2MXAB");
     expect(html).toContain(`href="${escapeHtml(androidIntentUrl(new URL(`${BASE}/j/K7Q2MXAB`), `${BASE}/j/K7Q2MXAB?noapp=1`))}"`);
     const fallback = await get("/j/K7Q2MXAB/?noapp=1", { "user-agent": ANDROID_UA });
     expect(fallback.status).toBe(200);
@@ -140,9 +151,13 @@ describe("/j/:code landing page", () => {
       const res = await get(path);
       expect(res.status, path).toBe(404);
       expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
-      expect(res.headers.get("cache-control")).toBe("public, max-age=30");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("referrer-policy")).toBe("no-referrer");
       const html = await res.text();
       expect(html).toContain(text);
+      const head = html.slice(0, html.indexOf("</head>"));
+      expect(head).not.toContain(`${BASE}/j/`);
+      expect(head).not.toContain("ZZZZ");
       expect(html).not.toContain("<img");
       expect(html).not.toContain("intent://");
     }

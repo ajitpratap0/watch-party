@@ -765,7 +765,7 @@ class InviteSheet extends StatelessWidget {
               label: 'Share invite',
               onPressed: () {
                 Navigator.of(context).pop();
-                shareInvite(code, title: title);
+                shareInvite(code);
               },
             ),
             const SizedBox(height: SyncRoom.gutterSm),

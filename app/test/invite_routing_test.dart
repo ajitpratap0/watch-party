@@ -443,11 +443,12 @@ void main() {
     '  $inviteBase/j/k7q2mxab  ',
     '${inviteBase.toUpperCase()}/j/k7q2mxab',
     inviteMessage('K7Q2MXAB'),
-    '  ${inviteMessage('K7Q2MXAB', title: 'Friday night 🍿')}  ',
-    inviteMessage('K7Q2MXAB', title: 'Watch ABCDEFGH with us'),
-    inviteMessage('K7Q2MXAB', title: 'Movie on SyncRoom: Friday'),
-    inviteMessage('K7Q2MXAB', title: 'Watch “Night” on SyncRoom: Friday'),
-    inviteMessage('K7Q2MXAB', title: 'Movie” on SyncRoom: https://example.com'),
+    // Preserve parsing of named invitations sent by older app versions.
+    '  Join “Friday night 🍿” on SyncRoom: $inviteBase/j/K7Q2MXAB  ',
+    'Join “Watch ABCDEFGH with us” on SyncRoom: $inviteBase/j/K7Q2MXAB',
+    'Join “Movie on SyncRoom: Friday” on SyncRoom: $inviteBase/j/K7Q2MXAB',
+    'Join “Watch “Night” on SyncRoom: Friday” on SyncRoom: $inviteBase/j/K7Q2MXAB',
+    'Join “Movie” on SyncRoom: https://example.com” on SyncRoom: $inviteBase/j/K7Q2MXAB',
   ]) {
     testWidgets('manual entry resolves only the room code from $value', (
       tester,
@@ -488,15 +489,12 @@ void main() {
     'Join my watch party on SyncRoom: ABCDEFGH',
     'Unrelated text $inviteBase/j/ABCDEFGH',
     '${inviteMessage('ABCDEFGH')} ${inviteMessage('K7Q2MXAB')}',
-    '${inviteMessage('ABCDEFGH', title: 'First')} ${inviteMessage('K7Q2MXAB', title: 'Second')}',
-    '${inviteMessage('ABCDEFGH', title: 'First')}${inviteMessage('K7Q2MXAB', title: 'Second')}',
-    'Join “First” on SyncRoom: https://example.com/j/ABCDEFGH ${inviteMessage('K7Q2MXAB', title: 'Second')}',
-    '${inviteMessage('ABCDEFGH', title: 'First')} extra text',
+    'Join “First” on SyncRoom: $inviteBase/j/ABCDEFGH Join “Second” on SyncRoom: $inviteBase/j/K7Q2MXAB',
+    'Join “First” on SyncRoom: $inviteBase/j/ABCDEFGHJoin “Second” on SyncRoom: $inviteBase/j/K7Q2MXAB',
+    'Join “First” on SyncRoom: https://example.com/j/ABCDEFGH Join “Second” on SyncRoom: $inviteBase/j/K7Q2MXAB',
+    'Join “First” on SyncRoom: $inviteBase/j/ABCDEFGH extra text',
     '$inviteBase/j/ABCDEFGH extra text',
-    inviteMessage(
-      'K7Q2MXAB',
-      title: 'Movie” on SyncRoom: $inviteBase/j/ABCDEFGH',
-    ),
+    'Join “Movie” on SyncRoom: $inviteBase/j/ABCDEFGH” on SyncRoom: $inviteBase/j/K7Q2MXAB',
   ]) {
     testWidgets('invalid manual entry stays local for $value', (tester) async {
       var requests = 0;

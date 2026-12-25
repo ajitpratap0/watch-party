@@ -342,8 +342,6 @@ class _FriendsScreenState extends State<FriendsScreen>
                 container: true,
                 label: 'Forget ${prefs.recentRoomLabel(r)}',
                 button: true,
-                onTap: () => _confirmForget(r, generation),
-                excludeSemantics: true,
                 child: GlassIconButton(
                   size: 48,
                   icon: Icons.bookmark_remove_outlined,

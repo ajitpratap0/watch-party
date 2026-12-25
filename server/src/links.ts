@@ -65,9 +65,6 @@ export function appleAppSiteAssociation(env: Pick<Env, "APPLE_TEAM_ID">) {
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => ESCAPES[ch]);
 
-/** "Asha's", "James'": a possessive that reads naturally. */
-const possessive = (name: string) => (/s$/i.test(name) ? `${name}’` : `${name}’s`);
-
 /** Android Chrome: open the app for this https link, or fall back to [fallback]. */
 export function androidIntentUrl(link: URL, fallback: string): string {
   return (
@@ -81,7 +78,6 @@ interface Landing {
   subtitle: string;
   ogTitle: string;
   ogDescription: string;
-  url: string;
   code?: string;
   openHref?: string;
   noApp?: boolean;
@@ -126,7 +122,6 @@ function renderPage(p: Landing): string {
 <meta property="og:site_name" content="${APP_NAME}">
 <meta property="og:title" content="${e(p.ogTitle)}">
 <meta property="og:description" content="${e(p.ogDescription)}">
-<meta property="og:url" content="${e(p.url)}">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="${e(p.ogTitle)}">
 <meta name="twitter:description" content="${e(p.ogDescription)}">
@@ -151,6 +146,7 @@ const HTML_HEADERS = {
     "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
+  "cache-control": "no-store",
   vary: "User-Agent",
 };
 
@@ -172,35 +168,30 @@ links.on("GET", ["/j/:code", "/j/:code/"], async (c) => {
   const url = `${req.origin}/j/${encodeURIComponent(code)}`;
   const notFound = (heading: string, subtitle: string) =>
     new Response(
-      renderPage({ heading, subtitle: escapeHtml(subtitle), ogTitle: `${APP_NAME}: ${heading}`, ogDescription: subtitle, url }),
-      { status: 404, headers: { ...HTML_HEADERS, "cache-control": "public, max-age=30" } },
+      renderPage({ heading, subtitle: escapeHtml(subtitle), ogTitle: `${APP_NAME}: ${heading}`, ogDescription: subtitle }),
+      { status: 404, headers: HTML_HEADERS },
     );
 
   if (!CODE.test(code)) return notFound("This invite link isn’t valid", "Check the link, or ask the host to send it again.");
   const row = await c.env.DB.prepare(
-    `SELECT p.title AS title, p.ended_at AS endedAt, u.name AS hostName
-     FROM party p LEFT JOIN user u ON u.id = p.host_user_id WHERE p.id = ?`,
+    "SELECT ended_at AS endedAt FROM party WHERE id = ?",
   )
     .bind(code)
-    .first<{ title: string; endedAt: number | null; hostName: string | null }>();
+    .first<{ endedAt: number | null }>();
   if (!row) return notFound("We couldn’t find that party", "The code may be mistyped, or the party is gone.");
   if (row.endedAt != null) return notFound("This watch party has ended", "The host wrapped it up. Ask them to start a new one.");
 
-  const host = row.hostName?.trim() || "A friend";
-  const heading = `Join ${possessive(host)} watch party`;
-  const title = row.title.trim() || "Watch party";
   const isAndroid = /android/i.test(c.req.header("user-agent") ?? "");
   const noApp = req.searchParams.has("noapp");
   const page = renderPage({
-    heading,
-    subtitle: `<span class="title">${escapeHtml(title)}</span>`,
-    ogTitle: `${heading}: ${title}`,
-    ogDescription: `Watch “${title}” together in sync on ${APP_NAME}. Room code ${code}.`,
-    url,
+    heading: "Join a watch party",
+    subtitle: `Open ${APP_NAME} to join a watch party.`,
+    ogTitle: `${APP_NAME} watch party invite`,
+    ogDescription: `Open ${APP_NAME} to join a watch party.`,
     code,
     // Chrome on Android opens the app, or comes back here with ?noapp when it's missing.
     openHref: isAndroid && !noApp ? androidIntentUrl(new URL(url), `${url}?noapp=1`) : undefined,
     noApp,
   });
-  return new Response(page, { headers: { ...HTML_HEADERS, "cache-control": "public, max-age=60" } });
+  return new Response(page, { headers: HTML_HEADERS });
 });

@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show Tristate;
 
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -36,6 +38,51 @@ Widget _home(ApiClient api) => HomeScreen(
 );
 
 void main() {
+  testWidgets('Tab exposes focus on the matching Forget between Join buttons', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final prefs = await testRecentRooms({
+      'ABCDEFGH': 'Movie night',
+      'HGFEDCBA': 'Movie night',
+    });
+    await tester.pumpWidget(
+      app(
+        prefs,
+        Scaffold(
+          body: FriendsScreen(api: _api(), userName: 'Tester'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    void checkFocus(String label) {
+      final data = tester
+          .getSemantics(find.bySemanticsLabel(label))
+          .getSemanticsData();
+      expect(data.flagsCollection.isFocused, Tristate.isTrue, reason: label);
+      expect(data.hasAction(SemanticsAction.tap), isTrue);
+    }
+
+    Focus.of(tester.element(find.text('Join').first)).requestFocus();
+    await tester.pumpAndSettle();
+    checkFocus('Join Blue Pine · Movie night');
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    checkFocus('Forget Blue Pine · Movie night');
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    checkFocus('Join Gold Pine · Movie night');
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    checkFocus('Forget Gold Pine · Movie night');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Forget Gold Pine · Movie night?'), findsOneWidget);
+  });
+
   testWidgets('each Forget destination is a separate semantic button', (
     tester,
   ) async {

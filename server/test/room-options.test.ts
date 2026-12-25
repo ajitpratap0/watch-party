@@ -59,11 +59,9 @@ describe("room options", () => {
     ws.accept();
     expect(await closed).toBe(4002);
     const creator = await join(id, alice);
-    expect(await creator.next("welcome")).toMatchObject({ host: "options-alice", members: expect.any(Array) });
-    creator.send({ t: "ping", c: 8 });
-    await creator.next("pong");
-    const preview = await (await api(`/api/parties/${id}`, alice)).json<{ live: { members: unknown[] } }>();
-    expect(preview.live.members).toHaveLength(8);
+    const welcome = await creator.next("welcome");
+    expect(welcome.host).toBe("options-alice");
+    expect(welcome.members).toHaveLength(8);
     for (const socket of [...sockets, reconnect, creator]) socket.ws.close();
   });
 

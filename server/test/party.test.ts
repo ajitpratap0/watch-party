@@ -32,14 +32,43 @@ describe("party API", () => {
     expect((await api("/api/parties", undefined, { method: "POST", body: "{}" })).status).toBe(401);
   });
 
-  it("creates a party and reads it back", async () => {
+  it("keeps identities, membership and playback out of the signed-in preview", async () => {
     const res = await api("/api/parties", alice, { method: "POST", body: JSON.stringify({ title: "Movie night" }) });
     expect(res.status).toBe(201);
     const party = await res.json<{ id: string }>();
     expect(party.id).toMatch(/^[2-9A-HJ-NP-Z]{8}$/);
-    const got = await (await api(`/api/parties/${party.id}`, bob)).json<any>();
-    expect(got).toMatchObject({ id: party.id, title: "Movie night", hostUserId: "alice" });
-    expect(got.live.state.version).toBe(0);
+    expect(party).toMatchObject({ hostUserId: "alice" });
+    const path = `/api/parties/${party.id}`;
+    expect((await api(path, undefined)).status).toBe(401);
+    const missing = await api("/api/parties/ZZZZZZZZ", bob);
+    expect(missing.status).toBe(404);
+    const a = await join(party.id, alice);
+    try {
+      expect((await a.next("welcome")).state.version).toBe(0);
+      a.send({ t: "ctl", op: "load", mediaId: "nf:80100172", title: "Private episode" });
+      await a.next("state");
+      for (const token of [bob, alice]) {
+        const preview = await api(path.toLowerCase(), token);
+        expect(preview.status).toBe(200);
+        expect(await preview.json()).toEqual({
+          id: party.id, title: "Movie night", hostUserId: "", appId: "netflix", chatOn: true, voiceOn: true,
+        });
+        expect(preview.headers.get("Cache-Control")).toBe("private, no-store");
+      }
+      expect(missing.headers.get("Cache-Control")).toBe("private, no-store");
+      const b = await join(party.id, bob);
+      try {
+        expect(await b.next("welcome")).toMatchObject({
+          host: "alice",
+          members: expect.arrayContaining([expect.objectContaining({ id: "alice", name: "Alice" })]),
+          state: { mediaId: "nf:80100172", mediaTitle: "Private episode" },
+        });
+      } finally {
+        b.ws.close();
+      }
+    } finally {
+      a.ws.close();
+    }
   });
 
   it("rejects sockets without a ticket, and tickets for unknown parties", async () => {
@@ -196,8 +225,9 @@ describe("party API", () => {
     // The heartbeat sent during the countdown never produced a state change.
     a.send({ t: "ping", c: 1 });
     await a.next("pong");
-    const snap = await (await api(`/api/parties/${id}`, alice)).json<{ live: { state: { playing: boolean; version: number } } }>();
-    expect(snap.live.state).toMatchObject({ playing: true, version: cd.version });
+    const reconnect = await join(id, alice);
+    expect((await reconnect.next("welcome")).state).toMatchObject({ playing: true, version: cd.version });
+    reconnect.ws.close();
     a.ws.close();
     b.ws.close();
   });

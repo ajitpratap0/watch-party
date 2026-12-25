@@ -150,6 +150,11 @@ void main() {
     await until(() => sessions.every((s) => s.state.mediaId == 'nf:80100173'));
     expect(sessions.every((s) => s.positionReports.isEmpty), isTrue);
     final preview = (await users.first.getParty(party.id))!;
-    expect(preview.mediaId, 'nf:80100173');
+    expect(preview.hostUserId, isEmpty);
+    expect(preview.mediaId, isNull);
+    expect(
+      (preview.appId, preview.chatOn, preview.voiceOn),
+      ('netflix', true, true),
+    );
   }, skip: base == null ? 'set WP_API to run against a server' : false);
 }
