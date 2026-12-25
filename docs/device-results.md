@@ -6,6 +6,35 @@ Completed device runs live here. The newest run appears first. Use the
 [phone checklist](phone-test.md) for repeatable steps and keep missing
 measurements open until a device supplies them.
 
+## POCO preview privacy and Forget after #127
+
+On 25 December 2026 UTC, [main at `edbd2e5`](https://github.com/ajitpratap0/watch-party/actions/runs/51783196959)
+shipped to the production Worker. Version `32cc2ea5-df95-49c8-a1d8-339f3afd043d`
+served 100% of traffic. D1 had no pending migrations.
+
+| Surface | Result |
+| --- | --- |
+| Public page and link card | Before deployment the page contained the test room name, repeated its code in social metadata and allowed 60 seconds of caching. After deployment the browser, Android trailing-slash and manual fallback pages had generic headings and metadata, `no-store` and `no-referrer`. The code was still available for manual entry. The Android intent and browser fallback remained distinct. |
+| Signed out | The API returned 401 for a real test room before and after deployment. The malformed public link returned 404 with `no-store` after deployment. |
+| Previous app | The installed [#126 main APK](https://github.com/ajitpratap0/watch-party/actions/runs/51778692665) previewed a private Netflix room. The playing title appeared after joining. |
+| Upgrade | The POCO retained the previous room shortcut and its code. The installed APK matched the signed main artifact, SHA-256 `767e4dc53bbd3a4a975441918e8a5cf0bed311e3ca270d66b1a70a2f7828330e`. Android verified the invite domain. |
+| Signed-in previews | On both APKs the decoded response contained exactly `id`, `title`, `appId`, `chatOn`, `voiceOn` and an empty `hostUserId`. The room name and Netflix service matched. The roster, playing title, position and creation time were absent. |
+| Shared link | MIUI hid the message in the chooser. At the Flutter share channel the outgoing fields were a generic subject and a generic message with the correct room link. Neither contained the room name or playing title. The chooser was dismissed without sharing. |
+| Keyboard and TalkBack | Tab moved through Join and Forget for River, then Join and Forget for Hill. Enter on Hill opened the correct confirmation. Keep returned focus to the same button. Confirming Forget removed Hill alone. River retained its original code after restart. |
+| Touch exploration | With TalkBack active, touch exploration focused the remaining test room’s Forget button. A double tap opened its named confirmation. Focusing Forget and double tapping removed the shortcut. Friends showed the original six rooms. |
+
+The production check used the debug build’s Flutter debugger at the point
+where the app decodes a preview. It compared the keys and expected test
+values, then resumed the app. The POCO used its existing signed-in account.
+A separate unjoined account is covered by the [local integration test](../app/integration_server_test/party_e2e_test.dart).
+This run did not send invitations to people or establish push delivery.
+
+TalkBack focus history and UI state supplied the accessibility results.
+The [earlier listening check](#poco-talkback-and-forget-after-126) covered a
+distinguishing word. No listener assessed the full wording on this build.
+TalkBack and touch exploration were returned to their original off state.
+The new APK remained installed.
+
 ## POCO TalkBack and Forget after #126
 
 On 25 December 2026 UTC, the Android 13 POCO used the
