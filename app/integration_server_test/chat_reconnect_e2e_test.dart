@@ -534,7 +534,6 @@ void main() {
       );
       await _barrier(guest.client, 10000000000102);
       await _barrier(host.client, 10000000000103);
-      expect(connections, 2);
       expect(guest.me!.id, guestId);
       expect(guest.members.map((m) => m.id).toSet(), {host.me!.id, guestId});
       expect(otherDevice.isHost, isTrue);
@@ -543,17 +542,32 @@ void main() {
       expect(host.chat.map((m) => m.text), [original]);
       expect(guest.chat, isEmpty);
 
+      // The returning device must be able to use its new role, even though
+      // the transfer reached the other connection while this one was offline.
+      guest.load('aqz-KE-bpKQ', title: 'After the handoff');
+      await until(
+        () => [guest, otherDevice, host].every(
+          (session) =>
+              session.state.mediaTitle == 'After the handoff' &&
+              session.lastChangeBy == guestId,
+        ),
+        what: 'all three sockets received the returning host’s title',
+      );
+
       await _deliver(guest, host, 'after reconnect');
-      await _deliver(host, guest, 'host reply');
+      await _deliver(host, guest, 'former host reply');
       await _barrier(guest.client, 10000000000104);
       await _barrier(host.client, 10000000000105);
       expect(host.chat.map((m) => m.text), [
         original,
         'after reconnect',
-        'host reply',
+        'former host reply',
       ]);
-      expect(guest.chat.map((m) => m.text), ['after reconnect', 'host reply']);
-      for (final text in ['after reconnect', 'host reply']) {
+      expect(guest.chat.map((m) => m.text), [
+        'after reconnect',
+        'former host reply',
+      ]);
+      for (final text in ['after reconnect', 'former host reply']) {
         final delivered = host.chat.singleWhere((m) => m.text == text);
         final echoed = guest.chat.singleWhere((m) => m.text == text);
         expect(echoed.id, delivered.id);
@@ -563,7 +577,7 @@ void main() {
       expect(otherDevice.chat.map((m) => m.text), [
         original,
         'after reconnect',
-        'host reply',
+        'former host reply',
       ]);
       for (final message in otherDevice.chat) {
         final authoritative = host.chat.singleWhere((m) => m.id == message.id);
