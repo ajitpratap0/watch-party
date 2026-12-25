@@ -7,8 +7,8 @@ import type { Member } from "./protocol";
 
 /**
  * Push notifications: device registration, party invites to friends, and the
- * optional "a friend started a party" ping. Sending goes through fcm.ts and is
- * a no-op until the FCM_SERVICE_ACCOUNT secret is set.
+ * optional "a friend started a party" ping. Registration works without a sender.
+ * Explicit invites then return 503 and automatic alerts are skipped.
  */
 
 /** Devices kept per user; registering another drops the least recently refreshed. */

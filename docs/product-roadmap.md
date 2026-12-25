@@ -4,7 +4,7 @@
 
 **Decision on 25 December 2026 · Keep the beta private.** The next milestone is a pair of friends who can start, lose a connection, finish the same scene and return to the right room the next day. A host can already do much of this alone. We still need to see what the guest sees.
 
-[Room actions and permission recovery](https://github.com/ajitpratap0/watch-party/pull/125) passed the [POCO retest](device-results.md#poco-room-shortcuts-and-notifications-after-125). On 25 December the production Worker lacked the credential required to send push invitations. Keep link and code entry available. Check the [device results](device-results.md) before assigning the [next round](workflows.md#dispatch-order). The [release checklist](roadmap.md#release-candidate-checklist) still requires a paired run. Voice join latency stays **parked** and its existing target stays open.
+[Permission recovery](device-results.md#poco-room-shortcuts-and-notifications-after-125) passed on the POCO. [After #128](device-results.md#poco-notification-privacy-after-128), the phone registered and opened the correct previews from simulated alerts. The Worker lacked its FCM sender binding at deployment. Keep [real delivery checks](deployment.md#verify-a-notification-on-each-platform) open for the [next round](workflows.md#dispatch-order). The [release checklist](roadmap.md#release-candidate-checklist) still requires a paired run. Voice join latency stays **parked** and its existing target stays open.
 
 ## What happened on the phone
 

@@ -31,6 +31,11 @@ omit your name and room title. Anyone who signs in with the code can see
 the room name, service and chat and voice settings before joining.
 Choose a room name you’re comfortable sharing.
 
+If **Invite friends** says notifications are unavailable, share the link
+or code from the same screen. Your friends stay selected while the sheet
+is open. **Invite requested** means the server accepted the request.
+Check with your friend if you need to know whether it arrived.
+
 ## Join a friend
 
 Open the link and check the title and service on the preview. Tap **Join
