@@ -57,6 +57,8 @@ can use either even with notifications turned off. For the phone’s
 permission, open **Profile → Room invites**. **Notification settings**
 explains where to change it. Return to Profile to check again. “Allowed”
 means this phone permits alerts. Delivery also depends on the server.
+If you dismissed the first permission request, use your phone’s Settings
+to turn on alerts. Joining another room won’t repeat a remembered request.
 
 ## Watch YouTube
 

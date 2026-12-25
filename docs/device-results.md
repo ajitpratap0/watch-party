@@ -24,9 +24,9 @@ returned HTTP 401.
 |---|---|
 | Same name, two titles | Created two private Netflix rooms with the same name, different titles, chat enabled and voice off. Home and Friends used the same distinguishing words. After the order changed, each route opened the expected preview and joined the correct title. |
 | Chat | In a one-person room, sent once from the keyboard and double-tapped Send on another message. Both messages appeared once. The composer cleared after sending. A third, unsent draft survived a trip to the home screen and back. |
-| Local removal | Keep left both shortcuts intact. Forget removed the selected shortcut. The other kept its code and dropped the extra word. The change survived restarting the app. |
+| Local removal | Keep left both shortcuts intact. Forget removed the selected shortcut. The other kept its code and dropped the extra word. The change survived restarting the app. Removing the second test shortcut returned the list to its original six rooms. |
 | Accessibility | Android exposed destination names on Join. Touching the bookmark opened the intended confirmation, but the accessibility tree had no separate named Forget button. [Regression test](../app/test/recent_room_choices_test.dart). |
-| Notifications off | Turned off app notifications in Android Settings. A verified invite link opened the correct preview and room. **Android asked for permission again on entry.** Dismissing the prompt kept the room usable. Restored the original permission in Settings. |
+| Notifications off | Turned off app notifications in Android Settings. A verified invite link opened the correct preview and room. **Android asked for permission again on entry.** Dismissing the prompt kept the room usable. Restored the original permission in Settings. [Restart regression](../app/test/push_prompt_history_test.dart). |
 | Registration and delivery | The single Android registration refreshed after upgrade and after a later cold start. It also refreshed while permission was off. Production lacked the [FCM delivery credential](deployment.md#configure-push-invites), so the Worker skipped push delivery. No invite went to another person. |
 
 These checks used one phone and direct input. They did not measure TalkBack
