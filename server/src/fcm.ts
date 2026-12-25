@@ -44,7 +44,11 @@ export function parseServiceAccount(raw: string | undefined): ServiceAccount | n
   if (!raw?.trim()) return null;
   try {
     const sa = JSON.parse(raw) as Partial<ServiceAccount>;
-    if (typeof sa.project_id !== "string" || typeof sa.client_email !== "string" || typeof sa.private_key !== "string") {
+    if (
+      typeof sa.project_id !== "string" || !sa.project_id.trim() ||
+      typeof sa.client_email !== "string" || !sa.client_email.trim() ||
+      typeof sa.private_key !== "string" || !sa.private_key.trim()
+    ) {
       return null;
     }
     return { project_id: sa.project_id, client_email: sa.client_email, private_key: sa.private_key, token_uri: sa.token_uri };
@@ -184,6 +188,13 @@ export interface PushEnv {
   FCM_SERVICE_ACCOUNT?: string;
 }
 
+/** Shared configuration check for explicit invites, automatic alerts and sends. */
+export function pushServiceAccount(env: Pick<PushEnv, "FCM_SERVICE_ACCOUNT">): ServiceAccount | null {
+  const sa = parseServiceAccount(env.FCM_SERVICE_ACCOUNT);
+  if (!sa) warnPushDisabledOnce("service account configuration unavailable");
+  return sa;
+}
+
 /**
  * Sends one push may make. Each is a subrequest, and Workers cap those per
  * invocation (50 on the free plan), so stay under with room for the OAuth call.
@@ -229,11 +240,8 @@ export interface PushOutcome {
  */
 export async function pushToUsers(env: PushEnv, userIds: string[], msg: PushMessage, fetcher: Fetch = fetch): Promise<PushOutcome> {
   const outcome: PushOutcome = { sent: 0, pruned: 0, failed: 0 };
-  const sa = parseServiceAccount(env.FCM_SERVICE_ACCOUNT);
-  if (!sa) {
-    warnPushDisabledOnce(env.FCM_SERVICE_ACCOUNT ? "FCM_SERVICE_ACCOUNT is not valid JSON" : "FCM_SERVICE_ACCOUNT is not set");
-    return outcome;
-  }
+  const sa = pushServiceAccount(env);
+  if (!sa) return outcome;
   if (userIds.length === 0) return outcome;
   try {
     const tokens = await tokensFor(env.DB, userIds);

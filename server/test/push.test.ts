@@ -356,18 +356,44 @@ describe("POST /api/parties/:id/invite", () => {
     expect((await invite(code, alice, ["bob"])).status).toBe(200);
   });
 
-  it("is a silent no-op push (but still a 200) when FCM_SERVICE_ACCOUNT is unset", async () => {
+  it("rejects unavailable push configuration without consuming quota and permits a configured retry", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     await befriend("alice", "bob");
     await put(bob, { token: device("bob-phone") });
     const code = await newParty(alice);
-    expect((await invite(code, alice, ["bob"], {})).status).toBe(200);
-    expect((await invite(code, alice, ["bob"], {})).status).toBe(200);
+    const invalidConfigurations = [
+      undefined, "", " ", "{not json", "null", "[]", "{}",
+      ...["project_id", "client_email", "private_key"].flatMap((field) =>
+        ["", " ", 42].map((value) => JSON.stringify({ project_id: "p", client_email: "fcm@example.com", private_key: "key", [field]: value })),
+      ),
+    ];
+    for (const invalid of invalidConfigurations) {
+      const res = await invite(code, alice, ["bob"], invalid === undefined ? {} : { FCM_SERVICE_ACCOUNT: invalid });
+      expect(res.status, invalid).toBe(503);
+      expect(await res.json()).toEqual({ error: "push_unavailable" });
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM invite_log").first("n")).toBe(0);
+    }
     expect(google.oauth).toHaveLength(0);
     expect(google.sent).toHaveLength(0);
-    const disabled = log.mock.calls.filter((c) => String(c[0]).includes("push notifications disabled"));
-    expect(disabled).toHaveLength(1); // logged once
     expect(await tokensOf("bob")).toEqual([device("bob-phone")]);
+    expect(log.mock.calls).toEqual([["push notifications disabled: service account configuration unavailable"]]);
+    const retry = await invite(code, alice, ["bob"]);
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual({ invited: 1 });
+    expect(google.sent).toHaveLength(1);
+  });
+
+  it("preserves validation and authorization errors when push is unavailable", async () => {
+    const code = await newParty(alice);
+    expect((await invite(code, "", ["bob"], {})).status).toBe(401);
+    expect((await invite(code, alice, [], {})).status).toBe(400);
+    expect((await invite("ZZZZZZZZ", alice, ["bob"], {})).status).toBe(404);
+    expect((await invite(code, bob, ["alice"], {})).status).toBe(403);
+    const res = await invite(code, alice, ["bob"], {});
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: "not_friends" });
+    await env.DB.prepare("UPDATE party SET ended_at = 1 WHERE id = ?").bind(code).run();
+    expect((await invite(code, alice, ["bob"], {})).status).toBe(410);
   });
 });
 
@@ -380,6 +406,19 @@ describe("friend started a party", () => {
     await newParty(alice, withFcm());
     expect(google.sent).toHaveLength(0);
   });
+
+  for (const invalid of ["", "{not json", JSON.stringify({ project_id: "", client_email: "fcm@example.com", private_key: "key" })]) {
+    it(`keeps party creation available and the start interval free when push is unavailable ${invalid}`, async () => {
+      await befriend("alice", "bob");
+      await put(bob, { token: device("bob-phone") });
+      await newParty(alice, { FCM_SERVICE_ACCOUNT: invalid, NOTIFY_FRIENDS_ON_START: "true" });
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM push_throttle").first("n")).toBe(0);
+      expect(google.oauth).toHaveLength(0);
+      expect(google.sent).toHaveLength(0);
+      await newParty(alice, withFcm({ NOTIFY_FRIENDS_ON_START: "true" }));
+      expect(google.sent).toHaveLength(1);
+    });
+  }
 
   it("notifies friends when enabled, at most once per host per 30 min", async () => {
     await befriend("alice", "bob");

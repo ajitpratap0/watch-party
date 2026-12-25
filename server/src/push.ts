@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { getServerByName } from "partyserver";
 import type { Env } from "./env";
-import { pushToUsers, type Fetch, type PushMessage } from "./fcm";
+import { pushServiceAccount, pushToUsers, type Fetch, type PushMessage } from "./fcm";
 import type { PartyRoom } from "./party";
 import type { Member } from "./protocol";
 
@@ -108,6 +108,9 @@ export async function inviteFriends(c: import("hono").Context<App>) {
   const notFriends = targets.filter((t) => !friendIds.has(t));
   if (notFriends.length) return c.json({ error: "not_friends", userIds: notFriends }, 403);
 
+  // Validate access first, then reject known-disabled sending before quota is reserved.
+  if (!pushServiceAccount(c.env)) return c.json({ error: "push_unavailable" }, 503);
+
   const now = Date.now();
   const since = now - INVITE_WINDOW_MS;
   // Reserve every recipient in one statement. A simultaneous invite from a
@@ -148,6 +151,7 @@ export async function notifyFriendsOfStart(
 ): Promise<number> {
   if (env.NOTIFY_FRIENDS_ON_START !== "true") return 0;
   try {
+    if (!pushServiceAccount(env)) return 0;
     // Claim the slot atomically: no row back means we pushed too recently.
     const claimed = await env.DB.prepare(
       `INSERT INTO push_throttle (user_id, kind, last_at) VALUES (?1, 'party_start', ?2)
