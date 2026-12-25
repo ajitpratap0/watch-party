@@ -1,0 +1,199 @@
+import 'dart:async';
+
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:watch_party/push/push_service.dart';
+
+class _Settings extends Fake implements NotificationSettings {
+  _Settings(this.authorizationStatus);
+  @override
+  final AuthorizationStatus authorizationStatus;
+}
+
+class _Firebase extends Fake implements FirebaseMessaging {
+  AuthorizationStatus status = AuthorizationStatus.denied;
+  AuthorizationStatus response = AuthorizationStatus.authorized;
+  Future<NotificationSettings> Function()? read;
+  Future<NotificationSettings> Function()? prompt;
+  int prompts = 0;
+
+  @override
+  Future<NotificationSettings> getNotificationSettings() async =>
+      read == null ? _Settings(status) : read!();
+
+  @override
+  Future<NotificationSettings> requestPermission({
+    bool alert = true,
+    bool announcement = false,
+    bool badge = true,
+    bool carPlay = false,
+    bool criticalAlert = false,
+    bool provisional = false,
+    bool sound = true,
+    bool providesAppNotificationSettings = false,
+  }) async {
+    prompts++;
+    return prompt == null ? _Settings(response) : prompt!();
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  for (final status in [
+    AuthorizationStatus.denied,
+    AuthorizationStatus.notDetermined,
+  ]) {
+    test('a genuine first request remains possible from $status', () async {
+      final firebase = _Firebase()..status = status;
+      expect(await FirebasePushMessaging(firebase).requestPermission(), isTrue);
+      expect(firebase.prompts, 1);
+    });
+  }
+
+  for (final response in [
+    AuthorizationStatus.authorized,
+    AuthorizationStatus.denied,
+  ]) {
+    test('a previous room request ($response) survives a process restart', () async {
+      final first = _Firebase()..response = response;
+      await FirebasePushMessaging(first).requestPermission();
+      expect(first.prompts, 1);
+      // Android can still offer another prompt after permission is turned off.
+      // Recreate the adapter, retaining only the device-local preference store.
+      final restarted = _Firebase()..status = AuthorizationStatus.denied;
+      expect(
+        await FirebasePushMessaging(restarted).requestPermission(),
+        isFalse,
+      );
+      expect(restarted.prompts, 0);
+      final store = await SharedPreferences.getInstance();
+      expect(store.getKeys(), hasLength(1));
+      expect(store.get(store.getKeys().single), isTrue);
+    });
+  }
+
+  for (final status in [
+    AuthorizationStatus.authorized,
+    AuthorizationStatus.provisional,
+  ]) {
+    test(
+      'observing $status suppresses later prompts after Settings revocation',
+      () async {
+        final granted = _Firebase()..status = status;
+        expect(
+          await FirebasePushMessaging(granted).getAuthorizationStatus(),
+          status,
+        );
+        expect(granted.prompts, 0);
+        final restarted = _Firebase();
+        expect(
+          await FirebasePushMessaging(restarted).requestPermission(),
+          isFalse,
+        );
+        expect(restarted.prompts, 0);
+      },
+    );
+
+    test('a current $status needs no system permission request', () async {
+      final firebase = _Firebase()..status = status;
+      expect(await FirebasePushMessaging(firebase).requestPermission(), isTrue);
+      expect(firebase.prompts, 0);
+    });
+  }
+
+  test('permanent denial does not invoke the OS request API', () async {
+    final firebase = _Firebase()
+      ..status = AuthorizationStatus.deniedPermanently;
+    expect(await FirebasePushMessaging(firebase).requestPermission(), isFalse);
+    expect(firebase.prompts, 0);
+  });
+
+  test('concurrent cold-start room calls share one first prompt', () async {
+    final status = Completer<NotificationSettings>();
+    final response = Completer<NotificationSettings>();
+    final firebase = _Firebase();
+    firebase.read = () => status.future;
+    firebase.prompt = () => response.future;
+    final messaging = FirebasePushMessaging(firebase);
+    final first = messaging.requestPermission();
+    final second = messaging.requestPermission();
+    status.complete(_Settings(AuthorizationStatus.denied));
+    await pumpEventQueue();
+    expect(firebase.prompts, 1);
+    response.complete(_Settings(AuthorizationStatus.authorized));
+    expect(await Future.wait([first, second]), [true, true]);
+  });
+
+  test(
+    'history is written before an interrupted OS request can finish',
+    () async {
+      final pending = Completer<NotificationSettings>();
+      final firebase = _Firebase()..prompt = () => pending.future;
+      final asking = FirebasePushMessaging(firebase).requestPermission();
+      await pumpEventQueue();
+      expect(firebase.prompts, 1);
+      final restarted = _Firebase();
+      expect(
+        await FirebasePushMessaging(restarted).requestPermission(),
+        isFalse,
+      );
+      expect(restarted.prompts, 0);
+      pending.complete(_Settings(AuthorizationStatus.denied));
+      expect(await asking, isFalse);
+    },
+  );
+
+  test(
+    'a failed OS request cannot automatically repeat in a new process',
+    () async {
+      final firebase = _Firebase()
+        ..prompt = () async => throw StateError('request interrupted');
+      await expectLater(
+        FirebasePushMessaging(firebase).requestPermission(),
+        throwsStateError,
+      );
+      final restarted = _Firebase();
+      expect(
+        await FirebasePushMessaging(restarted).requestPermission(),
+        isFalse,
+      );
+      expect(restarted.prompts, 0);
+    },
+  );
+
+  test(
+    'a later Settings grant is visible after a suppressed request',
+    () async {
+      final firebase = _Firebase()..response = AuthorizationStatus.denied;
+      await FirebasePushMessaging(firebase).requestPermission();
+      final restarted = _Firebase();
+      final messaging = FirebasePushMessaging(restarted);
+      expect(await messaging.requestPermission(), isFalse);
+      restarted.status = AuthorizationStatus.authorized;
+      expect(
+        await messaging.getAuthorizationStatus(),
+        AuthorizationStatus.authorized,
+      );
+      expect(await messaging.requestPermission(), isTrue);
+      expect(restarted.prompts, 0);
+    },
+  );
+
+  test('an unavailable status does not trigger a speculative prompt', () async {
+    final firebase = _Firebase()
+      ..read = () async => throw StateError('unavailable');
+    await expectLater(
+      FirebasePushMessaging(firebase).requestPermission(),
+      throwsStateError,
+    );
+    expect(firebase.prompts, 0);
+    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+    firebase.read = null;
+    expect(await FirebasePushMessaging(firebase).requestPermission(), isTrue);
+    expect(firebase.prompts, 1);
+  });
+}

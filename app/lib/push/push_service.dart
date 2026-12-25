@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api_client.dart';
 import '../links/invite_links.dart';
@@ -86,6 +87,14 @@ class FirebasePushMessaging implements PushMessaging {
     : _m = messaging ?? FirebaseMessaging.instance;
   final FirebaseMessaging _m;
 
+  // Device-local prompt history; deliberately independent of account and token.
+  static const _permissionHandledKey = 'push_permission_handled';
+  Future<bool>? _permissionRequest;
+
+  static bool _allowed(AuthorizationStatus status) =>
+      status == AuthorizationStatus.authorized ||
+      status == AuthorizationStatus.provisional;
+
   @override
   Future<String?> getToken() => _m.getToken();
   @override
@@ -94,15 +103,46 @@ class FirebasePushMessaging implements PushMessaging {
   Future<void> deleteToken() => _m.deleteToken();
 
   @override
-  Future<bool> requestPermission() async {
-    final s = await _m.requestPermission();
-    return s.authorizationStatus == AuthorizationStatus.authorized ||
-        s.authorizationStatus == AuthorizationStatus.provisional;
+  Future<bool> requestPermission() {
+    final pending = _permissionRequest;
+    if (pending != null) return pending;
+    final request = _requestPermission();
+    _permissionRequest = request;
+    return request.whenComplete(() {
+      if (identical(_permissionRequest, request)) _permissionRequest = null;
+    });
+  }
+
+  Future<bool> _requestPermission() async {
+    final status = await getAuthorizationStatus();
+    if (_allowed(status)) return true;
+    final preferences = await SharedPreferences.getInstance();
+    if (preferences.getBool(_permissionHandledKey) == true) return false;
+    // Write before the OS call: it may interrupt or restart this process.
+    // If history cannot be saved, leave recovery to phone Settings.
+    if (!await preferences.setBool(_permissionHandledKey, true)) return false;
+    if (status == AuthorizationStatus.deniedPermanently) return false;
+    // Android can report denied before the first request. The durable history,
+    // rather than denial alone, decides whether this is a first-time prompt.
+    return _allowed((await _m.requestPermission()).authorizationStatus);
   }
 
   @override
-  Future<AuthorizationStatus> getAuthorizationStatus() async =>
-      (await _m.getNotificationSettings()).authorizationStatus;
+  Future<AuthorizationStatus> getAuthorizationStatus() async {
+    final status = (await _m.getNotificationSettings()).authorizationStatus;
+    if (_allowed(status)) {
+      try {
+        final preferences = await SharedPreferences.getInstance();
+        if (preferences.getBool(_permissionHandledKey) != true) {
+          await preferences.setBool(_permissionHandledKey, true);
+        }
+      } catch (e) {
+        // Storage trouble must not hide a current grant or block registration.
+        debugPrint('push: permission history unavailable (${e.runtimeType})');
+      }
+    }
+    return status;
+  }
 
   @override
   Future<PushPayload?> initialMessage() async {
