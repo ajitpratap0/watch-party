@@ -9,7 +9,59 @@ import 'package:watch_party/push/push_service.dart';
 
 import 'support/harness.dart';
 
+const inviteText = 'You’re invited to a watch party\nOpen SyncRoom to join.';
+const startedText = 'A watch party has started\nOpen SyncRoom to join.';
+
 void main() {
+  for (final type in ['invite', 'party_started', null]) {
+    testWidgets('legacy ${type ?? 'untyped'} alerts show generic text', (
+      tester,
+    ) async {
+      final messages = StreamController<PushPayload>.broadcast();
+      final links = InviteLinks(const Stream<Uri>.empty());
+      addTearDown(() async {
+        await messages.close();
+        links.dispose();
+      });
+      await tester.pumpWidget(
+        app(
+          await testPrefs(),
+          PushBanner(
+            messages: messages.stream,
+            links: links,
+            child: const Scaffold(body: Text('Home')),
+          ),
+        ),
+      );
+      messages.add(
+        PushPayload(
+          type: type,
+          partyId: 'ABCDEFGH',
+          title: 'Alice invited you to watch Private movie ABCDEFGH',
+          body: 'Bob started Secret room https://example.com/j/ABCDEFGH',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(type == 'party_started' ? startedText : inviteText),
+        findsOneWidget,
+      );
+      for (final privateText in [
+        'Alice',
+        'Bob',
+        'Private movie',
+        'Secret room',
+        'ABCDEFGH',
+        'https://example.com',
+      ]) {
+        expect(find.textContaining(privateText), findsNothing);
+      }
+      await tester.tap(find.text('Join'));
+      expect(links.take(), 'ABCDEFGH');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('screen reader users keep Join available after eight seconds', (
     tester,
   ) async {
@@ -38,13 +90,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 9));
     await tester.pumpAndSettle();
-    expect(find.text('Accessible invite'), findsOneWidget);
+    expect(find.text(inviteText), findsOneWidget);
     await tester.tap(find.text('Join'));
     expect(links.take(), 'ABCDEFGH');
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('long invitations keep Join accessible with large text', (
+  testWidgets('generic invitations keep Join accessible with large text', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
@@ -72,7 +124,8 @@ void main() {
     const title = 'Your friends invited you to a Friday movie night together';
     messages.add(const PushPayload(partyId: 'ABCDEFGH', title: title));
     await tester.pumpAndSettle();
-    expect(find.text(title), findsOneWidget);
+    expect(find.text(inviteText), findsOneWidget);
+    expect(find.text(title), findsNothing);
     final join = find.bySemanticsLabel('Join');
     expect(join, findsOneWidget);
     final data = tester.getSemantics(join).getSemanticsData();
@@ -125,6 +178,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         await tester.pumpWidget(shell(true));
+        expect(find.text(inviteText), findsNothing);
         expect(find.text('Private old invite'), findsNothing);
         expect(find.text('Join'), findsNothing);
         expect(
@@ -132,6 +186,7 @@ void main() {
           same(messenger),
         );
         await tester.pumpAndSettle();
+        expect(find.text(inviteText), findsNothing);
         expect(find.text('Private old invite'), findsNothing);
         expect(find.text('Join'), findsNothing);
         if (queued) {
@@ -141,6 +196,7 @@ void main() {
           // including its first frame on the new account's scaffold.
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 300));
+          expect(find.text(inviteText), findsNothing);
           expect(find.text('Private old invite'), findsNothing);
           expect(find.text('Join'), findsNothing);
         }
@@ -148,7 +204,7 @@ void main() {
           const PushPayload(partyId: 'ZZZZZZZZ', title: 'New account invite'),
         );
         await tester.pumpAndSettle();
-        expect(find.text('New account invite'), findsOneWidget);
+        expect(find.text(inviteText), findsOneWidget);
         await tester.tap(find.text('Join'));
         expect(newLinks.take(), 'ZZZZZZZZ');
         expect(links.take(), isNull);
@@ -181,10 +237,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 7));
-    expect(find.text('Ignored invite'), findsOneWidget);
+    expect(find.text(inviteText), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    expect(find.text('Ignored invite'), findsNothing);
+    expect(find.text(inviteText), findsNothing);
     expect(find.text('Join'), findsNothing);
     expect(links.take(), isNull);
     expect(tester.takeException(), isNull);
@@ -238,6 +294,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(links.take(), isNull);
       expect(newLinks.take(), isNull);
+      expect(find.text(inviteText), findsNothing);
       expect(find.text('Middle invite'), findsNothing);
       if (change != 'dispose') {
         messages.add(
@@ -245,6 +302,7 @@ void main() {
         );
         if (change == 'stream') {
           await tester.pumpAndSettle();
+          expect(find.text(inviteText), findsNothing);
           expect(find.text('Old source'), findsNothing);
         }
         final source = change == 'stream' ? replacement : messages;
@@ -288,7 +346,8 @@ void main() {
     }
     messenger.hideCurrentSnackBar();
     await tester.pumpAndSettle();
-    expect(find.text('ZZZZZZZZ'), findsOneWidget);
+    expect(find.text(inviteText), findsOneWidget);
+    expect(find.text('ZZZZZZZZ'), findsNothing);
     await tester.tap(find.text('Join'));
     expect(links.take(), 'ZZZZZZZZ');
     expect(tester.takeException(), isNull);
@@ -327,7 +386,7 @@ void main() {
     expect(find.text('Settings saved'), findsOneWidget);
     messenger.hideCurrentSnackBar();
     await tester.pumpAndSettle();
-    expect(find.text('Latest invite'), findsOneWidget);
+    expect(find.text(inviteText), findsOneWidget);
     expect(find.text('Middle invite'), findsNothing);
     await tester.tap(find.text('Join'));
     expect(links.take(), 'ZZZZZZZZ');
@@ -376,7 +435,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Latest invite'), findsOneWidget);
+    expect(find.text(inviteText), findsOneWidget);
     expect(find.text('Middle invite'), findsNothing);
     await tester.tap(find.text('Join'));
     await tester.pumpAndSettle();
