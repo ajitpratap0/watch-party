@@ -89,9 +89,9 @@ export async function inviteFriends(c: import("hono").Context<App>) {
   if (!raw.every((u) => typeof u === "string" && USER_ID.test(u))) return c.json({ error: "bad_user_ids" }, 400);
   const targets = [...new Set(raw as string[])];
 
-  const party = await c.env.DB.prepare("SELECT id, host_user_id, title, ended_at FROM party WHERE id = ?")
+  const party = await c.env.DB.prepare("SELECT id, host_user_id, ended_at FROM party WHERE id = ?")
     .bind(id)
-    .first<{ id: string; host_user_id: string; title: string; ended_at: number | null }>();
+    .first<{ id: string; host_user_id: string; ended_at: number | null }>();
   if (!party) return c.json({ error: "not_found" }, 404);
   if (party.ended_at != null) return c.json({ error: "party_ended" }, 410);
   if (!(await isInParty(c.env, me.id, party))) return c.json({ error: "not_in_party" }, 403);
@@ -126,8 +126,8 @@ export async function inviteFriends(c: import("hono").Context<App>) {
 
   const url = inviteUrl(c.req.url, id);
   const msg: PushMessage = {
-    title: `${me.name} invited you to watch ${party.title}`,
-    body: "Tap to join the watch party.",
+    title: "You’re invited to a watch party",
+    body: "Open SyncRoom to join.",
     data: { type: "invite", partyId: id, url },
     collapseKey: `party-${id}`,
   };
@@ -141,8 +141,8 @@ export async function inviteFriends(c: import("hono").Context<App>) {
  */
 export async function notifyFriendsOfStart(
   env: Env,
-  host: Member,
-  party: { id: string; title: string; url: string },
+  host: Pick<Member, "id">,
+  party: { id: string; url: string },
   now = Date.now(),
   fetcher: Fetch = pushDeps.fetch,
 ): Promise<number> {
@@ -169,8 +169,8 @@ export async function notifyFriendsOfStart(
       env,
       ids,
       {
-        title: `${host.name} started a watch party`,
-        body: `${party.title} — tap to join.`,
+        title: "A watch party has started",
+        body: "Open SyncRoom to join.",
         data: { type: "party_started", partyId: party.id, url: party.url },
         collapseKey: `party-${party.id}`,
       },
