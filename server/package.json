@@ -13,16 +13,16 @@
   },
   "license": "UNLICENSED",
   "dependencies": {
-    "hono": "^5.0.2",
+    "hono": "^5.0.3",
     "jose": "^6.3.1",
     "partyserver": "^0.5.10"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.11.3",
+    "@cloudflare/vitest-plugin": "^1.13.0",
     "@cloudflare/workers-types": "^5.20261210.1",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.173.1"
+    "wrangler": "^4.176.0"
   },
   "private": true,
   "type": "module"
