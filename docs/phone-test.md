@@ -28,7 +28,7 @@ report per phone and record a measured result or an open item for every check.
 - [ ] On Android, [build the APK locally](deployment.md#build-an-app-for-phone-testing)
   from the recorded revision and [install it](deployment.md#install-a-test-build).
   Public CI compiles with a temporary debug key and provides no installable
-  APK. Protected internal distribution is not yet configured.
+  APK. For a beta build, follow the [private Android preflight](deployment.md#private-android-beta-preflight).
 - [ ] On iPhone, configure the signing team in Xcode and use a signed device
   build. CI supplies an unsigned iOS compile check.
 - [ ] Verify [invite association](deployment.md#invite-links) for a custom

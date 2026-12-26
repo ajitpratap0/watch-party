@@ -49,6 +49,8 @@ jobs:
         run: |
           bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
           ./actionlint -color
+      - name: Verify required jobs and public build outputs
+        run: ruby .github/scripts/check_ci.rb
 
   server:
     name: Server (typecheck, test, bundle)
@@ -179,11 +181,18 @@ jobs:
             --dart-define="API_BASE=$PHONE_WORKER" \
             --dart-define="INVITE_BASE=$PHONE_WORKER"
 
+      - name: Check packaged telemetry defaults and Firebase resources
+        run: |
+          python3 -B ../.github/scripts/test_check_android_telemetry.py
+          python3 ../.github/scripts/check_android_telemetry.py
+
   # macOS minutes cost 10x on private repos, so iOS builds only run when iOS
   # inputs change, on main, or on demand.
   ios:
     name: iOS build (no codesign)
     runs-on: macos-15-intel
+    env:
+      FIREBASE_ANALYTICS_WITHOUT_ADID: "true"
     timeout-minutes: 40
     needs: [app, changes]
     if: needs.changes.outputs.ios == 'true' || github.event_name != 'pull_request'
@@ -233,9 +242,17 @@ jobs:
     if: always()
     needs: [changes, workflows, server, app, e2e, android, ios]
     steps:
-      - name: Check every job passed or was skipped on purpose
+      - name: Require every job except a filtered iOS pull request build
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$RESULTS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' > /dev/null
+          jq -e --arg event "$GITHUB_EVENT_NAME" '
+            . as $jobs |
+            (keys == ["android", "app", "changes", "e2e", "ios", "server", "workflows"]) and
+            all(to_entries[];
+              .value.result == "success" or
+              (.key == "ios" and .value.result == "skipped" and
+               $event == "pull_request" and $jobs.changes.outputs.ios == "false")
+            )
+          ' <<< "$RESULTS" > /dev/null

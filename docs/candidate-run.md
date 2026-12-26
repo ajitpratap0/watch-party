@@ -6,16 +6,34 @@ Copy this form into a private run log. Every dash means **NOT RUN**. Use PASS / 
 
 ## Provenance
 
+- Scope / authorized audience / supported features / excluded journeys / withdrawal owner: `—`
+- Milestone: [private Android beta](roadmap.md#private-android-beta-entry) / signed iOS / wider beta / public release. Keep untested platforms marked NOT RUN.
 - Run ID / UTC start–end / observer aliases: `—`
 - Candidate app commit / version+build / CI run / artifact digest: `—`
 - Worker commit / deployment ID / API and invite origins: `—`
 - Same intended Worker confirmed on both phones / schema through 0007 / CI evidence: `—`
 - Android signer match / signed iOS app ID and capabilities / association evidence: `—`
+- Firebase App Distribution release ID or signed iOS channel / clean install / upgrade from build / retained guest access / rollback target: `—`
 
 | Phone alias | Model / OS / WebView | Region / network | Initial role / account type | Installed build evidence |
 |---|---|---|---|---|
 | A | `—` | `—` | `—` | `—` |
 | B | `—` | `—` | `—` | `—` |
+
+## Optional sharing
+
+Use synthetic fixtures on an approved Android release. Start fresh, then
+upgrade in place. See [what each switch controls](deployment.md#optional-firebase-reporting).
+Record only the outcome and a link to redacted evidence.
+
+| Check | Observation and verdict |
+|---|---|
+| Before consent | No Analytics events, crash uploads or performance submissions. Sign in, open a cold notification and join with both settings off. `—` |
+| Analytics alone | Check both fixed event names, standard events and absence of private links. No crash uploads or traces. `—` |
+| Diagnostics alone | Check authorized test reports after restart, lifecycle and rendering metrics, and two manual traces. No request paths or analytics events. `—` |
+| Both enabled | Check native error details, breadcrumbs and standard events for synthetic private content. Verify symbolication and both install paths. `—` |
+| Withdraw, restart and opt in again | Verify saved choices, old crash queue handling and in-flight trace cleanup. No data from disabled intervals appears later. `—` |
+| Backup and device transfer | Check whether a prior grant or an SDK override returns before the new device has consent. Block on unexpected uploads. `—` |
 
 ## Paired playback and recovery
 

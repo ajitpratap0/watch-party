@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../friends/friend_models.dart';
+import '../telemetry/telemetry.dart';
 
 /// Server base URL. Override with --dart-define=API_BASE=https://...
 /// Default points the Android emulator at `wrangler dev` on the host.
@@ -76,6 +77,7 @@ class PartyInfo {
 class ApiClient {
   ApiClient({
     required this.token,
+    this.telemetry,
     http.Client? httpClient,
     Uri? base,
     this.requestTimeout = const Duration(seconds: 8),
@@ -85,6 +87,12 @@ class ApiClient {
 
   final Uri base;
   final TokenProvider token;
+  final Telemetry? telemetry;
+
+  Future<T> _observed<T>(
+    RoomOperation operation,
+    Future<T> Function() request,
+  ) => telemetry?.observe(operation, request) ?? request();
   final http.Client _http;
 
   /// One budget for token lookup, response headers and the full body. The
@@ -103,7 +111,7 @@ class ApiClient {
     String appId = 'youtube',
     bool chatOn = true,
     bool voiceOn = true,
-  }) async {
+  }) => _observed(RoomOperation.create, () async {
     final res = await _send(
       'POST',
       '/api/parties',
@@ -112,14 +120,15 @@ class ApiClient {
     );
     if (res.statusCode != 201) throw ApiException(res.statusCode, res.body);
     return PartyInfo.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
-  }
+  });
 
-  Future<PartyInfo?> getParty(String code) async {
-    final res = await _send('GET', '/api/parties/${code.toUpperCase()}');
-    if (res.statusCode == 404) return null;
-    if (res.statusCode != 200) throw ApiException(res.statusCode, res.body);
-    return PartyInfo.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
-  }
+  Future<PartyInfo?> getParty(String code) =>
+      _observed(RoomOperation.lookup, () async {
+        final res = await _send('GET', '/api/parties/${code.toUpperCase()}');
+        if (res.statusCode == 404) return null;
+        if (res.statusCode != 200) throw ApiException(res.statusCode, res.body);
+        return PartyInfo.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      });
 
   /// Friends with live presence, pending requests and your friend code.
   Future<FriendsData> friends() async {

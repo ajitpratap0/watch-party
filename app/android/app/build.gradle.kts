@@ -1,5 +1,9 @@
+import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
+
 plugins {
     id("com.android.application")
+    id("com.google.firebase.crashlytics")
+    // Omit the Performance plugin to keep automatic HTTP tracing off.
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -44,6 +48,13 @@ android {
     }
 
     buildTypes {
+        // Generate Crashlytics build IDs locally. Never upload build artifacts.
+        configureEach {
+            configure<CrashlyticsExtension> {
+                mappingFileUploadEnabled = false
+                nativeSymbolUploadEnabled = false
+            }
+        }
         debug {
             if (testKeystore != null) signingConfig = signingConfigs.getByName("phoneTest")
         }

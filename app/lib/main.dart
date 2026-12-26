@@ -9,24 +9,80 @@ import 'package:flutter/foundation.dart'
         LicenseRegistry,
         TargetPlatform,
         defaultTargetPlatform,
-        kIsWeb;
+        kIsWeb,
+        kReleaseMode;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
 import 'api/api_client.dart';
 import 'auth/auth_service.dart';
+import 'build_config.dart';
 import 'firebase_options.dart';
 import 'links/invite_links.dart';
 import 'prefs/app_prefs.dart';
 import 'push/push_service.dart';
 import 'shell/app_shell.dart';
+import 'telemetry/firebase_telemetry.dart';
+import 'telemetry/telemetry.dart';
 import 'theme/syncroom.dart';
 
 /// --dart-define=AUTH_EMULATOR=10.0.2.2:9099 to sign in against the local Auth emulator.
 const _authEmulator = String.fromEnvironment('AUTH_EMULATOR');
 
-Future<void> main() async {
+Future<void> main() => runConfiguredApp(start: _startServices);
+
+/// Validate before the callback can initialize Firebase, auth, links or push.
+Future<void> runConfiguredApp({
+  required Future<void> Function() start,
+  bool releaseMode = kReleaseMode,
+  String apiOrigin = apiBase,
+  String invitationOrigin = inviteBase,
+  String authEmulator = _authEmulator,
+}) async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!isBuildConfigurationValid(
+    releaseMode: releaseMode,
+    apiOrigin: apiOrigin,
+    invitationOrigin: invitationOrigin,
+    authEmulator: authEmulator,
+  )) {
+    runApp(const _BuildConfigurationErrorApp());
+    return;
+  }
+  await start();
+}
+
+class _BuildConfigurationErrorApp extends StatelessWidget {
+  const _BuildConfigurationErrorApp();
+
+  @override
+  Widget build(BuildContext context) => const MaterialApp(
+    title: 'Watch Party',
+    home: Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('This build needs configuration'),
+                SizedBox(height: 16),
+                Text(
+                  'Ask the app provider for a corrected build. Release builds '
+                  'require HTTPS API_BASE and INVITE_BASE origins, with '
+                  'AUTH_EMULATOR unset.',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+Future<void> _startServices() async {
   LicenseRegistry.addLicense(_fontLicenses);
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   if (_authEmulator.isNotEmpty) {
@@ -36,7 +92,20 @@ Future<void> main() async {
   final auth = AuthService();
   final prefs = await AppPrefs.load();
   await prefs.bindAccount(auth.user?.uid);
-  final api = ApiClient(token: auth.idToken);
+  final telemetry =
+      supportsTelemetry(
+        platform: defaultTargetPlatform,
+        web: kIsWeb,
+        release: kReleaseMode,
+        emulator: _authEmulator.isNotEmpty,
+      )
+      ? firebaseTelemetry()
+      : null;
+  if (telemetry != null) {
+    installErrorReporting(telemetry.report);
+    unawaited(telemetry.restore());
+  }
+  final api = ApiClient(token: auth.idToken, telemetry: telemetry);
   final links = InviteLinks.fromPlatform();
   final push = _pushSupported
       ? PushService(api: api, messaging: FirebasePushMessaging(), links: links)
@@ -54,12 +123,15 @@ Future<void> main() async {
     ]);
   };
   runApp(
-    WatchPartyApp(
-      auth: auth,
-      api: api,
-      prefs: prefs,
-      inviteLinks: links,
-      push: push,
+    TelemetryScope(
+      notifier: telemetry,
+      child: WatchPartyApp(
+        auth: auth,
+        api: api,
+        prefs: prefs,
+        inviteLinks: links,
+        push: push,
+      ),
     ),
   );
 }

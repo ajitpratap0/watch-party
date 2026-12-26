@@ -11,8 +11,10 @@ import '../auth/auth_service.dart';
 import '../sync/drift.dart';
 import '../prefs/app_prefs.dart';
 import '../push/push_service.dart';
+import '../telemetry/telemetry.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
+import 'telemetry_settings.dart';
 
 /// SyncRoom "profile & settings": who you are, how sync behaves, sign out.
 class ProfileScreen extends StatefulWidget {
@@ -218,6 +220,34 @@ class ProfileView extends StatelessWidget {
                     ),
                   ),
                   const _NotificationSettings(),
+                  if (TelemetryScope.maybeOf(context)
+                      case final telemetry?) ...[
+                    const SizedBox(height: SyncRoom.section),
+                    if (telemetry.needsRetry)
+                      Semantics(
+                        liveRegion: true,
+                        child: Column(
+                          children: [
+                            const Text(
+                              'Couldn’t confirm sharing is off. Previous settings may return after restart.',
+                            ),
+                            TextButton(
+                              onPressed: () => telemetry.change(
+                                analytics: false,
+                                diagnostics: false,
+                              ),
+                              child: const Text('Retry turning off sharing'),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      TelemetrySettings(
+                        analytics: telemetry.analytics,
+                        diagnostics: telemetry.diagnostics,
+                        onChanged: telemetry.change,
+                      ),
+                  ],
                   const SizedBox(height: SyncRoom.section),
                   const SectionHeader('Coming later'),
                   const _ValueRow(
