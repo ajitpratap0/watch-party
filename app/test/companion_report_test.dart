@@ -65,6 +65,7 @@ class _Socket extends PartyClient {
 
 class _Session extends PartySession {
   _Session(_Socket socket) : super('ABCDEFGH', socket) {
+    socket.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
     socket.connection(ConnectionStatus.connected);
   }
   int now = 10000;
@@ -145,6 +146,18 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('uncalibrated reports never look freshly confirmed', (
+    tester,
+  ) async {
+    final (socket, session) = await mount(tester);
+    session.client.clock.reset();
+    socket.frames.add(const PositionReport(from: 'other', pos: 60, at: 10000));
+    await tester.pump();
+    expect(find.text('Report time unavailable'), findsOneWidget);
+    expect(find.text('Reported just now'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('a future report timestamp never looks freshly confirmed', (
     tester,

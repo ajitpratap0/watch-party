@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/party/companion_room.dart';
 
 import 'support/screens.dart';
 
@@ -45,6 +46,15 @@ void main() {
       view.viewPadding = const FakeViewPadding(top: 75, bottom: 60);
       view.padding = view.viewPadding;
       await tester.pumpWidget(await figmaScreens()[screen]!());
+      if (screen == 'room_companion') {
+        // This layout fixture represents an already calibrated room.
+        tester
+            .widget<CompanionPanel>(find.byType(CompanionPanel))
+            .session
+            .client
+            .clock
+            .addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+      }
       await tester.pump(const Duration(milliseconds: 350));
       expect(tester.takeException(), isNull);
       final send = find.byTooltip('Send');

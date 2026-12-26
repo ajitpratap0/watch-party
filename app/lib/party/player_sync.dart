@@ -37,10 +37,15 @@ class PlayerSync {
   /// How far this player has been from the room, for the drift test.
   final stats = DriftStats();
   final _commandPending = ValueNotifier(false);
+  final _correctionFailed = ValueNotifier(false);
 
   /// Whether a native playback command is still waiting for the renderer.
   /// Commands remain serialized; the UI can offer a renderer retry if needed.
   ValueListenable<bool> get commandPending => _commandPending;
+
+  /// A current correction failed and has not yet succeeded. Fast renderer
+  /// errors and bounded position reads must not reset the manual retry clock.
+  ValueListenable<bool> get correctionFailed => _correctionFailed;
 
   (String?, bool)? _run;
   // A role can pass away and back while a player read is pending. Keep
@@ -54,12 +59,14 @@ class PlayerSync {
     final membership = (session.ready, session.hostId, session.isHost);
     if (_membership != membership) {
       _membership = membership;
+      _correctionFailed.value = false;
       _epoch++;
       _needsCorrect = true;
     }
     final run = (session.state.mediaId, session.isHost);
     if (_run == run) return;
     _run = run;
+    _correctionFailed.value = false;
     stats.clear();
   }
 
@@ -416,6 +423,7 @@ class PlayerSync {
       }
       switch (c) {
         case NoCorrection():
+          _correctionFailed.value = false;
           return;
         case LoadMedia(:final mediaId, :final position, :final playing):
           if (playing) {
@@ -453,11 +461,14 @@ class PlayerSync {
           );
           _suppress();
       }
+      if (_current(s, epoch)) _correctionFailed.value = false;
     } on PlatformException {
       // A WebView can briefly reject calls while initializing. Keep the
       // existing tick able to load the media after the player becomes ready.
+      if (_current(s, epoch)) _correctionFailed.value = true;
       _needsCorrect = true;
     } on TimeoutException {
+      if (_current(s, epoch)) _correctionFailed.value = true;
       _needsCorrect = true;
     } finally {
       _finishCorrection(s);
@@ -497,6 +508,7 @@ class PlayerSync {
     if (_disposed) return;
     _disposed = true;
     _commandPending.dispose();
+    _correctionFailed.dispose();
     _tick.cancel();
     session.removeListener(_trackRun);
     for (final s in _subs) {
