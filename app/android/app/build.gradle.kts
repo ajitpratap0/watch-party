@@ -14,9 +14,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    // Phone-test builds from CI are signed with one fixed test key, so Google
-    // sign-in works (its SHA-1 is registered in Firebase). Set by CI from the
-    // ANDROID_TEST_KEYSTORE_* secrets; local builds fall back to the debug key.
+    // The optional test signing override requires an existing keystore file.
+    // Public CI clears both inputs and uses the runner's default debug key.
+    // For Google sign-in, check the certificate on the installed build.
     val testKeystore = System.getenv("WP_TEST_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
     signingConfigs {
         if (testKeystore != null) {

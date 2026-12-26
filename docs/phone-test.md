@@ -21,12 +21,16 @@ report per phone and record a measured result or an open item for every check.
   host or guest role. Use matching builds with voice enabled and migrations
   through `0007_party_creation_key.sql` applied.
 - [ ] Check the **Build debug APK** or **Build unsigned iOS app** step in the
-  matching CI run. [Install the Android test APK](deployment.md#install-a-test-build).
-  For iPhone, configure the signing team in Xcode and use a signed device
+  matching CI run when it applies.
+- [ ] Confirm both phones use the same Worker. Set `API_BASE` and
+  `INVITE_BASE` for each build as shown in the
+  [connected phone example](#run-a-connected-development-phone).
+- [ ] On Android, [build the APK locally](deployment.md#build-an-app-for-phone-testing)
+  from the recorded revision and [install it](deployment.md#install-a-test-build).
+  Public CI compiles with a temporary debug key and provides no installable
+  APK. Protected internal distribution is not yet configured.
+- [ ] On iPhone, configure the signing team in Xcode and use a signed device
   build. CI supplies an unsigned iOS compile check.
-- [ ] Confirm both phones use the same Worker. CI uses the repository's
-  `API_BASE` variable for API calls and invites, defaulting to
-  `https://watch-party.watchparty-f3678.workers.dev`.
 - [ ] Verify [invite association](deployment.md#invite-links) for a custom
   host. Open a shared invite and confirm a second phone can preview the room.
 - [ ] Create a party and share its eight-character code. Open **Sync stats**
