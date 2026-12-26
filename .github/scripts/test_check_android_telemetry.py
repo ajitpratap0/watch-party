@@ -1,0 +1,131 @@
+"""Run with python3 -B .github/scripts/test_check_android_telemetry.py."""
+
+from pathlib import Path
+import subprocess
+import unittest
+from unittest.mock import patch
+
+import check_android_telemetry as guard
+
+
+DEFAULTS = """
+firebase_analytics_collection_enabled
+firebase_crashlytics_collection_enabled
+firebase_performance_collection_enabled
+google_analytics_automatic_screen_reporting_enabled
+google_analytics_adid_collection_enabled
+google_analytics_default_allow_analytics_storage
+google_analytics_default_allow_ad_storage
+google_analytics_default_allow_ad_user_data
+google_analytics_default_allow_ad_personalization_signals
+""".split()
+FLAGS = [
+    f'<meta-data android:name="{key}" android:value="false"/>' for key in DEFAULTS
+]
+PLUGIN = "io.flutter.plugins.firebase.messaging.FlutterFirebaseMessaging"
+MANIFEST = f"""
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="synthetic">
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <application>
+    {''.join(FLAGS)}
+    <receiver android:name="{PLUGIN}Receiver"/>
+    <provider android:name="{PLUGIN}InitProvider" android:exported="false"/>
+  </application>
+</manifest>
+"""
+APP_ID = "    resource 0x7f010000 string/google_app_id"
+MAPPING_ID = "    resource 0x7f010001 string/com.google.firebase.crashlytics.mapping_file_id"
+
+
+class PackagedDefaultsTest(unittest.TestCase):
+    @patch.dict("os.environ", {"ANDROID_HOME": "/sdk"})
+    @patch("pathlib.Path.is_file", return_value=True)
+    @patch("pathlib.Path.glob")
+    @patch("subprocess.run")
+    def test_valid_package_and_sdk_commands(self, run, glob, _is_file):
+        latest = Path("/sdk/build-tools/36.0.1/aapt2")
+        glob.return_value = [latest, Path("/sdk/build-tools/35.0.0/aapt2")]
+        run.side_effect = [
+            subprocess.CompletedProcess([], 0, stdout=data)
+            for data in (MANIFEST, f"{APP_ID}\n{MAPPING_ID}")
+        ]
+        guard.main()
+        analyzer = Path("/sdk/cmdline-tools/latest/bin/apkanalyzer")
+        apk = Path("build/app/outputs/flutter-apk/app-debug.apk")
+        self.assertEqual(
+            [call.args[0] for call in run.call_args_list],
+            [
+                [analyzer, "manifest", "print", apk],
+                [latest, "dump", "resources", "--no-values", apk],
+            ],
+        )
+        for call in run.call_args_list:
+            self.assertTrue(call.kwargs["capture_output"])
+            self.assertTrue(call.kwargs["check"])
+
+    def test_each_default_must_be_explicit_and_unambiguous(self):
+        for flag in FLAGS:
+            for replacement in (
+                "",
+                flag.replace("false", "true"),
+                flag.replace("/>", ' android:resource="@bool/override"/>'),
+                flag + flag,
+                f"<activity>{flag}</activity>",
+            ):
+                with self.subTest(flag=flag, replacement=replacement):
+                    with self.assertRaises(SystemExit):
+                        guard.check_manifest(MANIFEST.replace(flag, replacement))
+
+    def test_denied_permissions_including_sdk_specific(self):
+        for name in (
+            "com.google.android.gms.permission.AD_ID",
+            "android.permission.ACCESS_ADSERVICES_AD_ID",
+            "android.permission.ACCESS_ADSERVICES_ATTRIBUTION",
+        ):
+            for tag in ("uses-permission", "uses-permission-sdk-23"):
+                node = f'<{tag} android:name="{name}"/>'
+                with self.subTest(name=name, tag=tag), self.assertRaises(SystemExit):
+                    xml = MANIFEST.replace("<application>", node + "<application>")
+                    guard.check_manifest(xml)
+
+    def test_provider_and_messaging_merge(self):
+        provider = "com.google.firebase.provider.FirebaseInitProvider"
+        init = f'<provider android:name="{provider}"/>'
+        for xml in (
+            MANIFEST.replace("</application>", init + "</application>"),
+            MANIFEST.replace("MessagingReceiver", "OtherReceiver"),
+            MANIFEST.replace("MessagingInitProvider", "OtherInitProvider"),
+            MANIFEST.replace("<receiver ", '<receiver android:enabled="false" '),
+            MANIFEST.replace("<provider ", '<provider android:enabled="false" '),
+        ):
+            with self.assertRaises(SystemExit):
+                guard.check_manifest(xml)
+
+    def test_each_resource_requires_an_exact_string_entry(self):
+        for required, other in ((APP_ID, MAPPING_ID), (MAPPING_ID, APP_ID)):
+            for data in (
+                "",
+                required + "_other",
+                required.replace("string/", "id/"),
+                f'  () "{required}"',
+            ):
+                with self.assertRaises(SystemExit):
+                    guard.check_resources(other + "\n" + data)
+
+    def test_tool_failures_and_invalid_xml_do_not_echo_input(self):
+        for error in (
+            FileNotFoundError("synthetic"),
+            subprocess.CalledProcessError(1, "synthetic", stderr="synthetic"),
+        ):
+            with patch("subprocess.run", side_effect=error):
+                with self.assertRaises(SystemExit) as exc:
+                    guard.inspect_apk("apkanalyzer", "manifest", "print")
+            self.assertNotIn("synthetic", str(exc.exception))
+        with self.assertRaises(SystemExit) as exc:
+            guard.check_manifest("<synthetic>")
+        self.assertNotIn("synthetic", str(exc.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

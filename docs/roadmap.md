@@ -13,6 +13,60 @@ second network. Check playback, handover and reconnects from both sides.
 Voice join latency is **paused**. [PR #111](https://github.com/ajitpratap0/watch-party/pull/111)
 records the last measurements. The two-second release target remains open.
 
+## Release decision and sequence
+
+**27 December 2026 · Private Android beta first, signed iOS next.** The
+planned channel is [Firebase App Distribution](deployment.md#private-android-beta-preflight).
+Both platforms need a separate go decision. Hold public release. The
+[starting revision](https://github.com/ajitpratap0/watch-party/commit/3f2291468461a2a4f22f91d5b85c6ad0152b25a4)
+passed [CI](https://github.com/ajitpratap0/watch-party/actions/runs/51986505273).
+It includes the [public build restrictions](https://github.com/ajitpratap0/watch-party/pull/131),
+[600-sample drift tests](https://github.com/ajitpratap0/watch-party/pull/130)
+and [invite feedback](https://github.com/ajitpratap0/watch-party/pull/129).
+We still need signed builds, two-phone results and a resolution of the voice target.
+
+| Order | Owner and work | Exit evidence |
+|---|---|---|
+| 1 · P0 | App and playback reviewers work in parallel. Close expired sessions first, then integrate clock calibration and local player recovery. The CI owner checks failures, skips and public outputs. | Each reviewed change has a green run on the intended revision. Verify the final main build, including Android and unsigned iOS. No public installer or phone-test signing step. |
+| 2 · P0 | Android owner prepares a restricted test build. Worker owner checks migrations, client compatibility and the rollback target. | Record app version, build number, checksum, expected signer and package. Match the Worker revision, deployment and schema to the [run sheet](candidate-run.md). Android release currently selects debug signing. Resolve this before distributing a release build. |
+| 3 · Private Android beta | Run the [Android entry checklist](#private-android-beta-entry) below. The release owner decides whether to invite the named testers. | A limited go requires signed Android evidence, an approved audience, a support contact and explicit limits on unresolved features. Keep wider distribution closed. |
+| 4 · Signed iOS | Provision the approved iOS app identity and capabilities. Repeat account, recovery, link and notification checks. Pair with the Android build across networks. | Verify signed installation, guest and Google entry, Universal Links, APNs and the paired playback results below. Record both platform versions and their common Worker. |
+| 5 · Wider beta | QA runs the eight-person session, accessibility study and install fallback. The product owner reviews the [trust and lifecycle decisions](product-roadmap.md#d--earn-a-wider-beta) before expanding access. | Record outcomes for each participant, the ninth-person retry and the return visit. Confirm approved account recovery, support and privacy disclosures. |
+| 6 · Public release | Release owner reviews the [candidate checklist](#release-candidate-checklist), versioned evidence, platform disclosures and rollback rehearsal. | Every required gate passes on the same app and Worker pair. Obtain an explicit release decision before distribution. Missing evidence stays open. |
+
+### Private Android beta entry
+
+- [ ] Approve the Firebase tester group, expiry and withdrawal procedure.
+  Keep the test signer separate from production. Record its match privately.
+  Public CI supplies no installer. Choose a build number above the previous
+  candidate and verify the API and invite hosts before installing.
+- [ ] Use a clean test phone and a compatible upgrade. Preserve guest access.
+  Check sign-in, sign-out during entry, account replacement, duplicate names,
+  TalkBack and Forget. A previous account must never retain room controls.
+- [ ] On two Android phones, test a YouTube room and a companion room.
+  Take the guest offline, change title and seek, reconnect and check the first
+  Play. Record drift, elapsed recovery and the result of host departure.
+  Record unobserved native stalls separately.
+- [ ] Verify Android App Links, code fallback and delivery to the current
+  account in each app state. A drawer entry after unlock leaves locked
+  visibility and locked tap routing unverified. Do not count a hidden card
+  as a privacy pass.
+- [ ] Verify [optional reporting](candidate-run.md#optional-sharing) with both
+  switches off, each alone, both on, then withdrawn. Block on any unexpected
+  collection or private content in diagnostics.
+- [ ] Reject any cross-account action, misrouted invite, private data exposure,
+  account loss or repeatable crash. Record the remaining risks and the
+  supported features before the owner decides. Keep untested iOS, group
+  capacity and voice targets open for the later milestones.
+
+**If a candidate fails**, stop expansion. Record the first failing step and
+retain redacted evidence. Reproduce it against the last passing build. For a
+Worker rollback, verify that the previous version can read the current schema
+and serve installed clients before routing traffic. For an app rollback,
+pause distribution and prepare a compatible update with a higher build number.
+Repeat the affected journeys and the smoke checks on the replacement pair.
+Never rely on uninstalling the app to restore a guest account.
+
 ## Next work in priority order
 
 | Priority | Work | Next concrete action | Completion evidence |

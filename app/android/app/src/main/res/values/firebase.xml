@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Public Analytics identifier, kept in sync with DefaultFirebaseOptions.android. -->
+    <string name="google_app_id" translatable="false">1:487069065014:android:b0a61ad39cc3911d86dd97</string>
+</resources>

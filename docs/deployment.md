@@ -344,12 +344,78 @@ platform's associated hosts.
 | An invite request succeeds but no notification arrives | Check provider authorization, token registration, notification permission and the recipient's platform setup. Check APNs provisioning on iOS. |
 | A custom-domain invite opens no preview | Align `INVITE_BASE`, Android's manifest host, iOS Associated Domains and the host serving association files. |
 
+## Private Android beta preflight
+
+Use [Firebase App Distribution](https://firebase.google.com/docs/app-distribution/android/distribute-console)
+for a private Android beta. An empty Releases page is only the start.
+Confirm the tester-facing contact address before inviting anyone. Before building
+for testers, record the intended application ID, approved test
+signer, previous build number, API origin, invite origin and Worker revision
+in the private [candidate record](candidate-run.md). Select the audience,
+withdrawal method and support contact. The public workflow does not create
+a distribution build.
+
+1. Choose a higher build number and verify the signer against the intended
+   upgrade path. The current Android `release` configuration still selects
+   debug signing. Keep distribution blocked until the approved signing path
+   exists. Never put signing material in build defines.
+2. Set `API_BASE` to the HTTPS Worker origin. The development default points
+   at the Android emulator. Check `INVITE_BASE` against the Android manifest
+   and the deployed association file. These origins may differ. Use origins
+   without embedded credentials, path prefixes, queries or fragments.
+   Leave `AUTH_EMULATOR` unset. With invalid settings the Dart entry point
+   stops before initializing Firebase, authentication, links or push. Native
+   plugins can attach earlier. Check host ownership, reachability and signing separately.
+3. Check the package `app.watchparty.watch_party`, version code and signer
+   against the approved record. Reject a debuggable app, unexpected signer
+   or a digest that differs from the reviewed APK. Confirm clean install and
+   compatible upgrade on controlled devices. Test sign-in and link routing.
+   Complete the [Android entry checklist](roadmap.md#private-android-beta-entry).
+4. Only after approval, the release owner selects the matching Firebase app
+   and the verified APK. Limit the audience to the approved tester group.
+   Review the recipient list and release notes before distribution, which
+   sends invitations. Keep tester details and download links private.
+5. Record the Firebase release identifier and the build each tester received.
+   For a stop decision, pause new invitations, withdraw access, notify the
+   affected group and check which builds are still installed. Do not assume
+   that withdrawing a download removes an installed copy.
+
+## Optional Firebase reporting
+
+In an Android release, open **Profile & settings → Optional sharing**.
+The choices are stored on the device and apply across account changes.
+Both start off. The basic room, invite and sign-in flows must work with
+both off. Never require sharing as a condition of beta access.
+
+| Choice | What the app submits | What to check |
+|---|---|---|
+| Usage analytics | Attempts to create or look up a room. The two event names are `room_create_attempt` and `room_lookup_attempt`, without parameters. | These count attempts, including lookups that return no room. The SDK also records standard app events. Screen reporting and advertising consent stay off. |
+| Diagnostics | Crashlytics reports and Performance Monitoring. Flutter error callbacks pass a fixed category and the reporting site. The two manual traces are `room_create` and `room_lookup`. | Native reports can include device, build and stack details. Performance also measures lifecycle and rendering. Leave the automatic network plugin out because room paths contain codes. |
+
+Firebase can associate reports with installation identifiers. Never add user
+IDs, exception text, response bodies, chat, URLs, titles, tokens or invitation
+codes to custom events, traces or errors. SDK-generated records need their
+own review on the [candidate](candidate-run.md#optional-sharing).
+Turning sharing off cannot retract reports already sent. Crashlytics may
+buffer reports locally while disabled. The app requests a discard before
+a new grant. Confirm the result after restart on a controlled build.
+
+If a settings write fails, use **Retry turning off sharing** when prompted.
+Check both switches again after restart. Hold distribution if the SDK still
+sends data or an earlier grant returns. Keep iOS collection disabled until
+a separate signed review. Use `FIREBASE_ANALYTICS_WITHOUT_ADID=true` for
+the iOS Swift package build, as in CI.
+
+See [Analytics collection](https://firebase.google.com/docs/analytics/configure-data-collection),
+[Crashlytics opt-in](https://firebase.google.com/docs/crashlytics/android/customize-crash-reports)
+and [Android Performance](https://firebase.google.com/docs/perf-mon/get-started-android).
+
 ## Install a test build
 
 **Android** — [Build a debug APK locally](#build-an-app-for-phone-testing)
 from the revision you want to test. Public CI checks compilation with the
-runner's temporary debug key and publishes no installable APK. Protected
-internal distribution is not yet configured.
+runner's temporary debug key and publishes no installable APK. For a tester
+build, follow the [private beta preflight](#private-android-beta-preflight).
 
 For a development phone with debugging enabled, run these commands from
 `app/`. Replace `DEVICE_ID` with the entry for that phone.
@@ -418,13 +484,13 @@ The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, pushes to
 | Job | Checks or produces |
 | --- | --- |
 | Detect changes | Decides whether a pull request needs an iOS build |
-| Lint workflows | GitHub Actions syntax through actionlint |
+| Lint workflows | GitHub Actions syntax, synthetic job results and public artifact restrictions |
 | Server | Typecheck, Vitest and Worker dry-run bundle |
 | App | Dart formatting, analyzer with fatal infos, unit tests and coverage |
 | End-to-end | Dart app client against a local Worker and Firebase Auth emulator |
 | Android | Compiles a debug APK with the runner's default debug key. No APK is uploaded. |
 | iOS | Unsigned debug build and packaged invite/Google callback settings |
-| CI passed | Aggregates job results for the required check |
+| CI passed | Requires all jobs to succeed except an explicitly filtered iOS build on a pull request |
 
 iOS runs for pull requests changing iOS files, app pubspec files, Firebase
 options or the CI workflow. It also runs on `main` pushes and manual runs.
