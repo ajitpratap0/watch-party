@@ -20,7 +20,7 @@ class ApiException implements Exception {
   final int status;
   final String body;
   @override
-  String toString() => 'ApiException($status): $body';
+  String toString() => 'ApiException($status)';
 }
 
 /// No response arrived before the request deadline. A mutation may already

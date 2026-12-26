@@ -35,6 +35,68 @@ void main() {
       semantics.dispose();
     },
   );
+  testWidgets('literal names cannot collide with generated room cues', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final prefs = await testRecentRooms({
+      'ABCDEFGH': 'Movie night',
+      'HGFEDCBA': 'Movie night',
+      'K7Q2MXAB': 'Blue Pine · Movie night',
+    });
+    await tester.pumpWidget(
+      app(
+        prefs,
+        Scaffold(
+          body: HomeScreen(
+            api: fakeApi(),
+            userName: 'Tester',
+            isGuest: false,
+            onManageApps: () {},
+          ),
+        ),
+      ),
+    );
+    final labels = prefs.recentRooms.map(prefs.recentRoomLabel).toList();
+    expect(labels.toSet(), hasLength(3));
+    expect(labels.last, 'Blue Pine · Movie night');
+    for (final label in labels) {
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+    }
+    expect(find.textContaining('ABCDEFGH'), findsNothing);
+    expect(find.textContaining('HGFEDCBA'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    semantics.dispose();
+  });
+
+  testWidgets('a room called New party cannot hide the create action', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      app(
+        await testRecentRooms({'ABCDEFGH': 'New party'}),
+        Scaffold(
+          body: HomeScreen(
+            api: fakeApi(),
+            userName: 'Tester',
+            isGuest: false,
+            onManageApps: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.bySemanticsLabel('New party'), findsOneWidget);
+    expect(find.bySemanticsLabel('Pine · New party'), findsOneWidget);
+    await tester.tap(find.text('New party'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CreatePartyScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    semantics.dispose();
+  });
+
   for (final scale in [1.0, 2.0]) {
     testWidgets('recent room full name and actions at text $scale', (
       tester,

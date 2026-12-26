@@ -14,6 +14,7 @@ import '../sync/protocol.dart' show maxTitleLength;
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import 'invite_friends.dart';
+import 'account_room_guard.dart';
 import 'party_screen.dart';
 
 /// The YouTube video id in a link or a bare id, or null.
@@ -132,7 +133,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     }
     final prefs = PrefsScope.of(context);
     final pending = prefs.pendingCreation;
-    if (_accountGeneration != pending.generation) {
+    if (!prefs.roomsAllowed || _accountGeneration != pending.generation) {
       setState(() => _error = 'Your account changed. Go back and start again.');
       return null;
     }
@@ -209,10 +210,21 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
             PrefsScope.of(context).pendingCreation.generation) {
       return;
     }
+    final prefs = PrefsScope.of(context);
+    final generation = prefs.accountGeneration;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => InviteSheet(code: p.id, title: p.title, api: widget.api),
+      builder: (_) => AccountRoomGuard(
+        prefs: prefs,
+        generation: generation,
+        builder: (_, current) => InviteSheet(
+          code: p.id,
+          title: p.title,
+          api: widget.api,
+          isCurrent: current,
+        ),
+      ),
     );
   }
 
@@ -237,30 +249,37 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
             PrefsScope.of(context).pendingCreation.generation) {
       return;
     }
+    final prefs = PrefsScope.of(context);
+    final generation = prefs.accountGeneration;
     await Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
-        builder: (_) => PartyScreen(
-          api: widget.api,
-          code: p.id,
-          title: p.title,
-          app: _app,
-          initialVideoId: companion == null
-              ? youtubeIdFrom(link)
-              : companion.mediaIdFor(
-                  link: link,
-                  nowMs: DateTime.now().millisecondsSinceEpoch,
-                ),
-          initialTitle: companion == null
-              ? null
-              : showTitle.substring(
-                  0,
-                  showTitle.length > maxTitleLength
-                      ? maxTitleLength
-                      : showTitle.length,
-                ),
-          voiceOn: p.voiceOn,
-          chatOn: p.chatOn,
-        ),
+        builder: (_) {
+          if (!prefs.roomsAllowed || prefs.accountGeneration != generation) {
+            return const AccountEndedRoom();
+          }
+          return PartyScreen(
+            api: widget.api,
+            code: p.id,
+            title: p.title,
+            app: _app,
+            initialVideoId: companion == null
+                ? youtubeIdFrom(link)
+                : companion.mediaIdFor(
+                    link: link,
+                    nowMs: DateTime.now().millisecondsSinceEpoch,
+                  ),
+            initialTitle: companion == null
+                ? null
+                : showTitle.substring(
+                    0,
+                    showTitle.length > maxTitleLength
+                        ? maxTitleLength
+                        : showTitle.length,
+                  ),
+            voiceOn: p.voiceOn,
+            chatOn: p.chatOn,
+          );
+        },
       ),
     );
   }
@@ -701,7 +720,14 @@ class _ModeTile extends StatelessWidget {
 
 /// "Invite to watch party": the room code to read out or copy.
 class InviteSheet extends StatelessWidget {
-  const InviteSheet({super.key, required this.code, this.title, this.api});
+  const InviteSheet({
+    super.key,
+    required this.code,
+    this.title,
+    this.api,
+    this.isCurrent,
+  });
+  final bool Function()? isCurrent;
   final String code;
 
   /// Signed-in API: adds "Invite friends" (push) under the link.
@@ -715,6 +741,10 @@ class InviteSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final api = this.api;
+    bool current() =>
+        context.mounted &&
+        isCurrent?.call() != false &&
+        ModalRoute.of(context)?.isCurrent != false;
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(
@@ -764,6 +794,7 @@ class InviteSheet extends StatelessWidget {
               icon: Icons.share,
               label: 'Share invite',
               onPressed: () {
+                if (!current()) return;
                 Navigator.of(context).pop();
                 shareInvite(code);
               },
@@ -774,6 +805,7 @@ class InviteSheet extends StatelessWidget {
                 icon: Icons.content_copy,
                 label: 'Copy room code',
                 onPressed: () {
+                  if (!current()) return;
                   final messenger = ScaffoldMessenger.of(context);
                   Clipboard.setData(ClipboardData(text: code));
                   Navigator.of(context).pop();
@@ -785,7 +817,7 @@ class InviteSheet extends StatelessWidget {
             ),
             if (api != null) ...[
               const SizedBox(height: SyncRoom.gutterXl),
-              InviteFriendsPanel(api: api, code: code),
+              InviteFriendsPanel(api: api, code: code, isCurrent: isCurrent),
             ],
           ],
         ),

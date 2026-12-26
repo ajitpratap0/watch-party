@@ -19,6 +19,7 @@ import '../sync/sync_report.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import '../voice/voice_service.dart';
+import 'account_room_guard.dart';
 import 'companion_room.dart';
 import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
 import 'party_session.dart';
@@ -141,7 +142,32 @@ class PartyScreen extends StatefulWidget {
   final bool chatOn;
 
   @override
-  State<PartyScreen> createState() => _PartyScreenState();
+  State<PartyScreen> createState() => _AccountRoomState();
+}
+
+// Keep the route in place, but dispose its live room when its account ends.
+// This also works while another route covers it and never pops that route.
+class _AccountRoomState extends State<PartyScreen> {
+  int? _generation;
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = PrefsScope.of(context);
+    _generation ??= prefs.accountGeneration;
+    bool current() =>
+        mounted && prefs.roomsAllowed && prefs.accountGeneration == _generation;
+    if (current()) return _ActiveRoom(widget, current);
+    return const AccountEndedRoom();
+  }
+}
+
+class _ActiveRoom extends StatefulWidget {
+  const _ActiveRoom(this.screen, this.isCurrent);
+  final PartyScreen screen;
+  final bool Function() isCurrent;
+
+  @override
+  State<_ActiveRoom> createState() => _PartyScreenState();
 }
 
 /// A line in the chat stream that isn't a message ("Priya joined").
@@ -151,12 +177,14 @@ class RoomEvent {
   final String text;
 }
 
-class _PartyScreenState extends State<PartyScreen> {
+class _PartyScreenState extends State<_ActiveRoom> {
+  PartyScreen get _screen => widget.screen;
   late final PartySession session;
   late YoutubePlayerController player;
   late PlayerSync sync;
   late final CloudflareVoice voice;
   late final VoiceAvailability _voiceAvailability;
+  bool get _accountCurrent => mounted && widget.isCurrent();
   final _chatInput = TextEditingController();
   final _videoInput = TextEditingController();
 
@@ -179,35 +207,36 @@ class _PartyScreenState extends State<PartyScreen> {
   @override
   void initState() {
     super.initState();
-    _pendingVideo = widget.initialVideoId;
+    _pendingVideo = _screen.initialVideoId;
     session = PartySession(
-      widget.code,
-      widget.clientFactory?.call() ??
-          PartyClient(uri: () => widget.api.partySocketUri(widget.code)),
-      chatOn: widget.chatOn,
-      voiceOn: widget.voiceOn,
+      _screen.code,
+      _screen.clientFactory?.call() ??
+          PartyClient(uri: () => _screen.api.partySocketUri(_screen.code)),
+      isCurrent: () => _accountCurrent,
+      chatOn: _screen.chatOn,
+      voiceOn: _screen.voiceOn,
     );
     player = _newPlayer();
     sync = PlayerSync(session, player);
     voice = CloudflareVoice(
-      api: widget.api,
-      code: widget.code,
+      api: _screen.api,
+      code: _screen.code,
       announce: session.sendRaw,
     );
     session.voice = voice;
-    _voiceAvailability = VoiceAvailability(session, widget.api.voiceEnabled)
+    _voiceAvailability = VoiceAvailability(session, _screen.api.voiceEnabled)
       ..addListener(_onVoiceAvailability);
     session.addListener(_onSession);
     _roomFeedback = session.client.messages.listen(_onRoomFeedback);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _checkHealth());
     // First time in a room: a good moment to ask for invite notifications.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) PushScope.maybeOf(context)?.requestPermissionOnce();
+      if (_accountCurrent) PushScope.maybeOf(context)?.requestPermissionOnce();
     });
   }
 
   YoutubePlayerController _newPlayer() =>
-      widget.playerFactory?.call() ??
+      _screen.playerFactory?.call() ??
       YoutubePlayerController(
         params: const YoutubePlayerParams(
           showFullscreenButton: true,
@@ -227,7 +256,7 @@ class _PartyScreenState extends State<PartyScreen> {
 
   void _retryPlayer(YoutubePlayerController expected) {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
-    if (!mounted ||
+    if (!_accountCurrent ||
         (lifecycle != null && lifecycle != AppLifecycleState.resumed) ||
         ModalRoute.isCurrentOf(context) == false ||
         !identical(player, expected) ||
@@ -279,7 +308,7 @@ class _PartyScreenState extends State<PartyScreen> {
         session.ready &&
         session.isHost &&
         session.state.mediaId == null) {
-      session.load(_pendingVideo!, title: widget.initialTitle);
+      session.load(_pendingVideo!, title: _screen.initialTitle);
       if (session.ready) _pendingVideo = null;
     }
     // Joins and leaves show as small lines in the chat.
@@ -316,16 +345,16 @@ class _PartyScreenState extends State<PartyScreen> {
 
   /// "Resync now": jump straight to where the room is.
   Future<void> _resync(YoutubePlayerController current) async {
-    if (!mounted || !identical(current, player)) return;
+    if (!_accountCurrent || !identical(current, player)) return;
     final accepted = await sync.tryManualResync(() {
       _tracker.reset();
       return manualResyncPlayback(
         session,
         current,
-        isActive: () => mounted && identical(current, player),
+        isActive: () => _accountCurrent && identical(current, player),
       );
     });
-    if (!accepted && mounted && identical(current, player)) {
+    if (!accepted && mounted && _accountCurrent && identical(current, player)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Already syncing. Try again in a moment.'),
@@ -335,6 +364,7 @@ class _PartyScreenState extends State<PartyScreen> {
   }
 
   void _loadVideo() {
+    if (!_accountCurrent) return;
     final id = youtubeIdFrom(_videoInput.text);
     if (id == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -349,6 +379,7 @@ class _PartyScreenState extends State<PartyScreen> {
   }
 
   void _sendChat() {
+    if (!_accountCurrent) return;
     if (_recoverableChats.length + (_pendingChat == null ? 0 : 1) >=
         _maxRecoverableChats) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -389,7 +420,7 @@ class _PartyScreenState extends State<PartyScreen> {
   }
 
   void _onRoomFeedback(ServerMessage message) {
-    if (!mounted) return;
+    if (!_accountCurrent) return;
     switch (message) {
       case ChatReceived():
         // This only establishes that matching text is visible in the room.
@@ -425,13 +456,23 @@ class _PartyScreenState extends State<PartyScreen> {
     }
   }
 
+  Widget _accountOverlay(
+    Widget Function(BuildContext, bool Function()) builder,
+  ) {
+    final prefs = PrefsScope.of(context);
+    return AccountRoomGuard(
+      prefs: prefs,
+      generation: prefs.accountGeneration,
+      builder: builder,
+    );
+  }
+
   void _reviewChat() {
-    if (!mounted) return;
+    if (!_accountCurrent) return;
     final texts = List<String>.of(_recoverableChats);
     if (texts.isEmpty) return;
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
+    final review = _accountOverlay(
+      (dialogContext, current) => AlertDialog(
         title: const Text('Messages to review'),
         content: SingleChildScrollView(
           child: Column(
@@ -454,7 +495,12 @@ class _PartyScreenState extends State<PartyScreen> {
                   onPressed: _chatInput.text.isEmpty
                       ? () {
                           // The draft may have changed while this dialog was open.
-                          if (!mounted || _chatInput.text.isNotEmpty) return;
+                          if (!current() ||
+                              !_accountCurrent ||
+                              ModalRoute.of(dialogContext)?.isCurrent != true ||
+                              _chatInput.text.isNotEmpty) {
+                            return;
+                          }
                           _chatInput.text = text;
                           setState(() => _recoverableChats.remove(text));
                           Navigator.of(dialogContext).pop();
@@ -464,7 +510,11 @@ class _PartyScreenState extends State<PartyScreen> {
                 ),
                 TextButton(
                   onPressed: () {
-                    if (!mounted) return;
+                    if (!current() ||
+                        !_accountCurrent ||
+                        ModalRoute.of(dialogContext)?.isCurrent != true) {
+                      return;
+                    }
                     setState(() => _recoverableChats.remove(text));
                     Navigator.of(dialogContext).pop();
                   },
@@ -476,37 +526,62 @@ class _PartyScreenState extends State<PartyScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
+            onPressed: () {
+              if (current() &&
+                  ModalRoute.of(dialogContext)?.isCurrent == true) {
+                Navigator.of(dialogContext).pop();
+              }
+            },
             child: const Text('Close'),
           ),
         ],
       ),
     );
+    showDialog<void>(context: context, builder: (_) => review);
   }
 
-  void _showInvite() => showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    builder: (_) =>
-        InviteSheet(code: widget.code, title: widget.title, api: widget.api),
-  );
+  void _showInvite() {
+    if (!_accountCurrent) return;
+    final sheet = _accountOverlay(
+      (_, current) => InviteSheet(
+        code: _screen.code,
+        title: _screen.title,
+        api: _screen.api,
+        isCurrent: () => current() && _accountCurrent,
+      ),
+    );
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => sheet,
+    );
+  }
 
-  void _showStats() => showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => SyncStatsSheet(
-      session: session,
-      stats: sync.stats,
-      voice: voice,
-      localPlaying: () => player.value.playerState == PlayerState.playing,
-    ),
-  );
+  void _showStats() {
+    if (!_accountCurrent) return;
+    final sheet = _accountOverlay(
+      (_, current) => SyncStatsSheet(
+        session: session,
+        stats: sync.stats,
+        voice: voice,
+        isCurrent: () => current() && _accountCurrent,
+        localPlaying: () =>
+            _accountCurrent && player.value.playerState == PlayerState.playing,
+      ),
+    );
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => sheet,
+    );
+  }
 
-  void _showRemote() => showModalBottomSheet<void>(
-    context: context,
-    builder: (_) => _RemoteSheet(session: session),
-  );
+  void _showRemote() {
+    if (!_accountCurrent) return;
+    final sheet = _accountOverlay((_, _) => _RemoteSheet(session: session));
+    showModalBottomSheet<void>(context: context, builder: (_) => sheet);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -521,7 +596,7 @@ class _PartyScreenState extends State<PartyScreen> {
               CompanionApp.forMediaId(session.state.mediaId) != null;
           final waiting =
               session.state.mediaId == null &&
-              CompanionApp.forAppId(session.appId ?? widget.app.id) != null;
+              CompanionApp.forAppId(session.appId ?? _screen.app.id) != null;
           return companion || waiting
               ? const SizedBox.shrink()
               : _YoutubeDecorations(session: session);
@@ -529,10 +604,10 @@ class _PartyScreenState extends State<PartyScreen> {
       ),
     );
     return RoomView(
-      title: widget.title,
-      app: widget.app,
+      title: _screen.title,
+      app: _screen.app,
       session: session,
-      player: widget.playerBuilder?.call(surface) ?? surface,
+      player: _screen.playerBuilder?.call(surface) ?? surface,
       playerController: current,
       playerRecovery: PlayerRecovery(
         session: session,
@@ -674,7 +749,8 @@ class RoomView extends StatelessWidget {
                     ExcludeSemantics(
                       excluding: covered,
                       child: _RoomHeader(
-                        title: title,
+                        title: PrefsScope.of(context)
+                            .roomLabel(session.code, title),
                         app: roomApp,
                         session: session,
                         health: health,
@@ -2136,11 +2212,13 @@ class SyncStatsSheet extends StatefulWidget {
     required this.stats,
     required this.voice,
     required this.localPlaying,
+    this.isCurrent,
   });
   final PartySession session;
   final DriftStats stats;
   final VoiceService voice;
   final bool Function() localPlaying;
+  final bool Function()? isCurrent;
 
   @override
   State<SyncStatsSheet> createState() => _StatsSheetState();
@@ -2148,6 +2226,7 @@ class SyncStatsSheet extends StatefulWidget {
 
 class _StatsSheetState extends State<SyncStatsSheet> {
   late final Timer _tick;
+  bool get _current => mounted && widget.isCurrent?.call() != false;
 
   @override
   void initState() {
@@ -2272,7 +2351,9 @@ class _StatsSheetState extends State<SyncStatsSheet> {
   }
 
   Future<void> _copy() async {
-    if (_copying) return;
+    if (!_current || _copying || ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     final report = _snapshot().toText();
     setState(() {
       _copying = true;
@@ -2285,7 +2366,7 @@ class _StatsSheetState extends State<SyncStatsSheet> {
     } catch (_) {
       notice = 'Couldn’t copy. Try again.';
     }
-    if (!mounted) return;
+    if (!_current) return;
     setState(() {
       _copying = false;
       _notice = notice;
@@ -2477,10 +2558,16 @@ class _StatsSheetState extends State<SyncStatsSheet> {
                 OutlinedButton(
                   onPressed: _copying || report.sampleCount == 0
                       ? null
-                      : () => setState(() {
-                          widget.stats.clear();
-                          _notice = null;
-                        }),
+                      : () {
+                          if (!_current ||
+                              ModalRoute.of(context)?.isCurrent == false) {
+                            return;
+                          }
+                          setState(() {
+                            widget.stats.clear();
+                            _notice = null;
+                          });
+                        },
                   child: const Text('Reset'),
                 ),
                 FilledButton.icon(
