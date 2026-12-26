@@ -128,9 +128,9 @@ From `app/android/`, inspect the signing report.
 
 In Firebase, open **Project settings → Your apps**, select Android app
 `app.watchparty.watch_party` and add the SHA-1 fingerprint for the certificate
-that signs the installed build. Repeat for the release certificate when one
-is provisioned. A locally built debug APK and the CI phone-test APK can use
-different certificates.
+that signs the installed build. For local testing, check the development
+machine's debug certificate. Skip the CI runner's temporary certificate.
+Repeat for the release certificate when one is provisioned.
 
 The debug keystore can also be inspected directly.
 
@@ -271,14 +271,15 @@ messages. A deployment cannot retract existing messages or cached cards.
 
 ### Android App Links
 
-The checked-in `ANDROID_CERT_SHA256` in `server/wrangler.jsonc` identifies
-the CI phone-test signer for the private beta. Deploying this setting lets
-Android verify invite links for builds signed with that certificate and
-the package name below. A debug build signed locally may use a different key.
+The Worker's `ANDROID_CERT_SHA256` setting in `server/wrangler.jsonc` lists
+the signing certificate fingerprints for Android App Links. Check that
+the installed app's package name and signing certificate match the deployed
+association file. A local debug build may use a different key.
 
 Before distributing through Play, add the Play app signing certificate’s
-SHA-256 fingerprint. Separate fingerprints with commas while both builds
-need access. Remove the phone-test fingerprint when the beta ends.
+SHA-256 fingerprint. Separate fingerprints with commas while multiple
+approved builds need access. Omit temporary CI certificates and retire the
+test fingerprint when the beta ends.
 
 After deployment, inspect the association file.
 
@@ -327,7 +328,7 @@ platform's associated hosts.
 | Symptom | Next check |
 | --- | --- |
 | `/health` succeeds but signed-in API calls return HTTP 401 | Match the app's Firebase project and the Worker's `FIREBASE_PROJECT_ID`. Production app builds should omit `AUTH_EMULATOR`. |
-| Google sign-in fails on one Android build | Compare that build's signing SHA-1 with the fingerprints registered in Firebase. Local and CI debug builds can use different keys. |
+| Google sign-in fails on one Android build | Compare the installed build's signing SHA-1 with the fingerprints registered in Firebase. |
 | Voice is hidden | Check the room's voice setting and `/api/voice`, then confirm both Realtime settings are configured. |
 | Voice allocation returns HTTP 429 | Wait for a reservation to expire. Repeated taps do not clear the hourly quota. |
 | A deployment reports a missing table or column | Check the target database and the migration step's output, including `0006` for voice and `0007` for creation retries. |
@@ -337,18 +338,17 @@ platform's associated hosts.
 
 ## Install a test build
 
-**Android** — Open a successful [CI run on main](https://github.com/ajitpratap0/watch-party/actions/workflows/ci.yml?query=branch%3Amain).
-Check the commit you want, download `watch-party-debug-apk` from the run’s
-artifacts and unzip it. The archive contains `app-debug.apk`. The workflow
-keeps the artifact for 14 days. If it has expired, build from the same
-revision using the commands below.
+**Android** — [Build a debug APK locally](#build-an-app-for-phone-testing)
+from the revision you want to test. Public CI checks compilation with the
+runner's temporary debug key and publishes no installable APK. Protected
+internal distribution is not yet configured.
 
 For a development phone with debugging enabled, run these commands from
-the extracted folder. Replace `DEVICE_ID` with the entry for that phone.
+`app/`. Replace `DEVICE_ID` with the entry for that phone.
 
 ```sh
 adb devices -l
-adb -s DEVICE_ID install -r app-debug.apk
+adb -s DEVICE_ID install -r build/app/outputs/flutter-apk/app-debug.apk
 ```
 
 Keep the phone unlocked and accept the install prompt if it appears.
@@ -378,12 +378,11 @@ flutter build apk --debug \
 The APK is written to `app/build/app/outputs/flutter-apk/app-debug.apk`.
 Follow [the Flutter app guide](../app/README.md) for platform work.
 
-Android CI can use the fixed phone-test key supplied by
-`ANDROID_TEST_KEYSTORE_B64` and `ANDROID_TEST_KEYSTORE_PASSWORD`. The workflow
-exposes the key through `WP_TEST_KEYSTORE` and
-`WP_TEST_KEYSTORE_PASSWORD`, and Gradle uses alias `watchparty-test`. Local
-debug builds fall back to the debug key. The checked-in release build also
-uses debug signing, so provision release signing before store distribution.
+Local Android builds use the development machine's debug keystore by default.
+For updates on the same phone, keep using the same signing key.
+
+**Release signing is not configured.** The Android `release` build type
+still uses debug signing. Do not distribute that build as a production release.
 
 The CI iOS command is an unsigned build check.
 
@@ -415,7 +414,7 @@ The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, pushes to
 | Server | Typecheck, Vitest and Worker dry-run bundle |
 | App | Dart formatting, analyzer with fatal infos, unit tests and coverage |
 | End-to-end | Dart app client against a local Worker and Firebase Auth emulator |
-| Android | Debug APK using the configured phone-test Worker and optional test signing key |
+| Android | Compiles a debug APK with the runner's default debug key. No APK is uploaded. |
 | iOS | Unsigned debug build and packaged invite/Google callback settings |
 | CI passed | Aggregates job results for the required check |
 
@@ -423,13 +422,12 @@ iOS runs for pull requests changing iOS files, app pubspec files, Firebase
 options or the CI workflow. It also runs on `main` pushes and manual runs.
 The workflow selects Xcode `latest-stable` on `macos-15-intel` for that job.
 
-The `API_BASE` repository variable controls the phone-test Worker used by
-Android and iOS builds. Its default is the checked-in Worker host. Both build
-defines use that value.
+CI uses the `API_BASE` repository variable for both `API_BASE` and
+`INVITE_BASE` in Android and iOS builds. It defaults to the checked-in
+Worker host.
 
 | Artifact | Retention |
 | --- | --- |
-| `watch-party-debug-apk` | 14 days |
 | `app-coverage` containing `lcov.info` | 7 days |
 | `e2e-logs` on integration failure | 7 days |
 
