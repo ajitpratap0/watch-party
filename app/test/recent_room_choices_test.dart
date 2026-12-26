@@ -78,55 +78,60 @@ void main() {
     );
     expect(label, isNot('Movie night'));
     final api = fakeApi();
-    for (final code in ['K7Q2MXAB', 'UNKNOWN1']) {
+    for (final (code, title, expected) in [
+      ('K7Q2MXAB', 'Movie night', label),
+      ('K7Q2MXAB', 'Renamed room', 'Renamed room'),
+      ('UNKNOWN1', 'Movie night', 'Movie night'),
+    ]) {
       await tester.pumpWidget(
         app(
           prefs,
           JoinPartyScreen(
-            key: ValueKey(code),
+            key: ValueKey((code, title)),
             api: api,
-            party: PartyInfo(
-              id: code,
-              title: 'Movie night',
-              hostUserId: 'host',
-            ),
+            party: PartyInfo(id: code, title: title, hostUserId: 'host'),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.text(code == 'K7Q2MXAB' ? label : 'Movie night'),
-        findsOneWidget,
-      );
+      expect(find.text(expected), findsOneWidget);
+      if (expected != label) expect(find.text(label), findsNothing);
     }
     final session = FakeSession();
     final health = ValueNotifier(SyncHealth.ok);
     final chat = TextEditingController();
     final video = TextEditingController();
-    await tester.pumpWidget(
-      app(
-        prefs,
-        RoomView(
-          title: 'Movie night',
-          app: StreamingApp.youtube,
-          session: session,
-          player: const SizedBox(height: 100),
-          health: health,
-          voice: null,
-          events: const [],
-          chatInput: chat,
-          videoInput: video,
-          onSend: () {},
-          onLoadVideo: () {},
-          onResync: () {},
-          onStats: () {},
-          onInvite: () {},
-          onPassRemote: () {},
+    Future<void> showRoom(String title) async {
+      await tester.pumpWidget(
+        app(
+          prefs,
+          RoomView(
+            title: title,
+            app: StreamingApp.youtube,
+            session: session,
+            player: const SizedBox(height: 100),
+            health: health,
+            voice: null,
+            events: const [],
+            chatInput: chat,
+            videoInput: video,
+            onSend: () {},
+            onLoadVideo: () {},
+            onResync: () {},
+            onStats: () {},
+            onInvite: () {},
+            onPassRemote: () {},
+          ),
         ),
-      ),
-    );
-    await tester.pump();
+      );
+      await tester.pump();
+    }
+
+    await showRoom('Movie night');
     expect(find.text(label), findsOneWidget);
+    await showRoom('Renamed room');
+    expect(find.text('Renamed room'), findsOneWidget);
+    expect(find.text(label), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     health.dispose();
