@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -99,6 +100,42 @@ class _ObserveDeviceRequests extends http.BaseClient {
 void main() {
   final base = Platform.environment['WP_API'];
   final emulator = Platform.environment['WP_AUTH_EMULATOR'] ?? '127.0.0.1:9099';
+
+  test(
+    'a friend invite reports an unavailable sender only after acceptance',
+    () async {
+      final url = Uri.parse(base!);
+      expect(url.host, isIn(['127.0.0.1', 'localhost', '::1']));
+      final host = ApiClient(base: url, token: await emulatorGuest(emulator));
+      final guest = ApiClient(base: url, token: await emulatorGuest(emulator));
+      await host.setName('Test host');
+      await guest.setName('Test guest');
+      final room = await host.createParty(voiceOn: false);
+      await host.addFriend((await guest.friends()).code);
+      final recipient = (await host.friends()).outgoing.single.id;
+
+      Future<void> expectFailure(int status, String error) async {
+        await expectLater(
+          host.inviteFriends(room.id, [recipient]),
+          throwsA(
+            isA<ApiException>()
+                .having((e) => e.status, 'status', status)
+                .having((e) => jsonDecode(e.body)['error'], 'error', error),
+          ),
+        );
+      }
+
+      await expectFailure(403, 'not_friends');
+      await guest.acceptFriend((await guest.friends()).incoming.single.id);
+      await expectFailure(503, 'push_unavailable');
+      expect((await guest.getParty(room.id))?.id, room.id);
+    },
+    skip:
+        base == null ||
+            Platform.environment['WP_EXPECT_PUSH_DISABLED'] != 'true'
+        ? 'requires a local Worker without FCM_SERVICE_ACCOUNT'
+        : false,
+  );
 
   test(
     'offline account cleanup retries after the device changes owner',

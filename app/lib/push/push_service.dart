@@ -623,10 +623,11 @@ class _PushBannerState extends State<PushBanner> {
     final code = p.joinCode!;
     BuildContext? bannerContext;
     _bannerVisible = () => bannerContext?.mounted == true;
-    final text = [
-      p.title,
-      p.body,
-    ].whereType<String>().where((s) => s.isNotEmpty).join('\n');
+    // Queued alerts may still carry names or room titles from older Workers.
+    final title = p.type == 'party_started'
+        ? 'A watch party has started'
+        : 'You’re invited to a watch party';
+    final text = '$title\nOpen SyncRoom to join.';
     _banner = messenger.showSnackBar(
       SnackBar(
         content: Builder(
@@ -644,11 +645,7 @@ class _PushBannerState extends State<PushBanner> {
             }
             return Row(
               children: [
-                Expanded(
-                  child: Text(
-                    text.isEmpty ? 'You’re invited to a watch party' : text,
-                  ),
-                ),
+                Expanded(child: Text(text)),
                 SnackBarAction(
                   label: 'Join',
                   onPressed: () {

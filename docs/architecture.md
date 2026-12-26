@@ -291,11 +291,18 @@ gate requires every guest's p95 absolute drift below 0.25 seconds in a
 ten-minute run including phones in India and abroad. Check sampling gaps
 before interpreting that number.
 
-Notification permission is requested on first room entry, once per app run.
-Push sign-out cleanup attempts to remove registrations even after a lost
-registration response. A late write or offline removal can still leave a
-registration behind. Shareable links, parties and friend lists work without
-FCM. Missing or invalid FCM configuration skips pushes and logs the problem.
+The app remembers the first room-entry permission request across restarts.
+Sign-out attempts to remove registrations even after a lost response. A
+late write or offline removal can still leave a registration behind.
+
+[Invite requests](../server/src/push.ts) check room access and friendship
+before checking local sender configuration. Missing configuration or a key
+that fails to import returns `503 push_unavailable` before quota reservation.
+Automatic alerts skip that send without claiming the host's interval.
+After acceptance, provider authorization and delivery run in the background.
+The app renders its own generic foreground text even for queued older alerts.
+It cannot change text already displayed by the operating system.
+
 The [push account tests](../app/test/push_account_test.dart) cover account
 transitions, and the [ownership integration test](../app/integration_server_test/push_ownership_e2e_test.dart)
 checks late cleanup against reassigned devices.

@@ -18,6 +18,8 @@ String inviteErrorMessage(ApiException e) {
     code = (jsonDecode(e.body) as Map<String, dynamic>)['error'] as String?;
   } catch (_) {}
   return switch (code) {
+    'push_unavailable' =>
+      'Notifications are unavailable. Share the room link or code.',
     'rate_limited' =>
       'You’ve sent a lot of invites. Try again in a few minutes.',
     'not_friends' => 'Some of them aren’t on your friends list anymore.',
