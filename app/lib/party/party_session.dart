@@ -31,10 +31,12 @@ class PartySession extends ChangeNotifier {
     this.client, {
     this._chatOn = true,
     this._voiceOn = true,
+    this.isCurrent,
   }) {
     _subs.add(client.messages.listen(_onMessage));
     _subs.add(
       client.status.listen((s) {
+        if (!_active) return;
         status = s;
         if (s != ConnectionStatus.connected) _welcomed = false;
         if (client.roomFull) roomFull = true;
@@ -46,6 +48,9 @@ class PartySession extends ChangeNotifier {
 
   final String code;
   final PartyClient client;
+  final bool Function()? isCurrent;
+  bool _disposed = false;
+  bool get _active => !_disposed && isCurrent?.call() != false;
   final _subs = <StreamSubscription<dynamic>>[];
 
   ConnectionStatus status = ConnectionStatus.connecting;
@@ -55,6 +60,7 @@ class PartySession extends ChangeNotifier {
   /// membership snapshot before accepting input. A write can fail before
   /// the client's asynchronous status notification reaches this session.
   bool get ready =>
+      _active &&
       status == ConnectionStatus.connected &&
       client.currentStatus == ConnectionStatus.connected &&
       _welcomed &&
@@ -117,6 +123,7 @@ class PartySession extends ChangeNotifier {
   int? get _at => clockReady ? serverNow() : null;
 
   void _onMessage(ServerMessage m) {
+    if (!_active) return;
     switch (m) {
       case Welcome():
         _welcomed = true;
@@ -188,33 +195,38 @@ class PartySession extends ChangeNotifier {
 
   // --- host controls -------------------------------------------------------
   void load(String mediaId, {String? title}) =>
-      client.send(Outgoing.load(mediaId, title: title));
-  void countdown([double? pos]) => client.send(Outgoing.countdown(pos));
+      sendRaw(Outgoing.load(mediaId, title: title));
+  void countdown([double? pos]) => sendRaw(Outgoing.countdown(pos));
 
   /// Companion mode, anyone: "I'm at [pos]".
-  void reportPosition(double pos) => client.send(Outgoing.at(pos));
-  void play(double pos) => client.send(Outgoing.play(pos, _at));
-  void pause(double pos) => client.send(Outgoing.pause(pos, _at));
-  void seek(double pos) => client.send(Outgoing.seek(pos, _at));
+  void reportPosition(double pos) => sendRaw(Outgoing.at(pos));
+  void play(double pos) => sendRaw(Outgoing.play(pos, _at));
+  void pause(double pos) => sendRaw(Outgoing.pause(pos, _at));
+  void seek(double pos) => sendRaw(Outgoing.seek(pos, _at));
   void heartbeat(double pos, bool playing) =>
-      client.send(Outgoing.heartbeat(pos, playing, _at));
-  void handOver(String userId) => client.send(Outgoing.handOver(userId));
+      sendRaw(Outgoing.heartbeat(pos, playing, _at));
+  void handOver(String userId) => sendRaw(Outgoing.handOver(userId));
 
-  void sendRaw(Map<String, Object?> message) => client.send(message);
+  void sendRaw(Map<String, Object?> message) {
+    if (_active) client.send(message);
+  }
 
   /// Send a quick reaction (one of [reactions]) to everyone.
-  void react(String emoji) => client.send(Outgoing.react(emoji));
+  void react(String emoji) => sendRaw(Outgoing.react(emoji));
 
   void sendChat(String text) {
     if (!chatOn) return;
     final t = text.trim();
     if (ready && t.isNotEmpty && t.length <= maxChatLength) {
-      client.send(Outgoing.chat(t));
+      sendRaw(Outgoing.chat(t));
     }
   }
 
   @override
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    status = ConnectionStatus.closed;
     for (final s in _subs) {
       s.cancel();
     }

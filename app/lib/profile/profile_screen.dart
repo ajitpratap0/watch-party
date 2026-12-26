@@ -67,7 +67,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (user != null) await prefs.bindAccount(user.uid);
       }
     });
-    if (mounted && auth.user == null) Navigator.of(context).pop();
+    if (mounted &&
+        auth.user == null &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.of(context).pop();
+    }
   }
 
   @override

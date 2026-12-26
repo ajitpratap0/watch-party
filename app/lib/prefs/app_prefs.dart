@@ -47,6 +47,10 @@ class AppPrefs extends ChangeNotifier {
   /// Capture before async account work and compare before remembering a room.
   int get accountGeneration => pendingCreation.generation;
 
+  /// Unbound screenshot/test callers remain supported; a bound signed-out
+  /// installation cannot create or join rooms during account cleanup.
+  bool get roomsAllowed => !_accountBound || _account != null;
+
   /// Bind private history and pending creation before rendering or signing out.
   Future<void> bindAccount(String? account) async {
     final pending = pendingCreation.bindAccount(account);
@@ -204,10 +208,44 @@ class AppPrefs extends ChangeNotifier {
     return _roomCues[value % _roomCues.length];
   }
 
+  /// Reuse a local cue only for the same known room and current title.
+  String roomLabel(String code, String title) {
+    for (final room in _recent) {
+      if (room.code == code && room.title == title) {
+        return recentRoomLabel(room);
+      }
+    }
+    return title;
+  }
+
   /// Same label on Home and Friends, without exposing a room's private code.
   String recentRoomLabel(RecentRoom room) {
+    // Reserve literal names and Home's create action before assigning cues.
+    // Sorting makes collision resolution independent of recency and restart.
+    final used = {'New party', ..._recent.map((r) => r.title)};
+    final rooms = [..._recent]..sort((a, b) => a.code.compareTo(b.code));
+    final labels = <String, String>{};
+    for (final current in rooms) {
+      final matching = _recent.where((r) => r.title == current.title);
+      if (matching.length < 2 && current.title != 'New party') {
+        labels[current.code] = current.title;
+        continue;
+      }
+      var label = _cuedRoomLabel(current);
+      while (used.contains(label)) {
+        label = '${_roomCue(current.code)} · $label';
+      }
+      used.add(label);
+      labels[current.code] = label;
+    }
+    if (!_recent.any((r) => r.code == room.code && r.title == room.title)) {
+      return room.title;
+    }
+    return labels[room.code]!;
+  }
+
+  String _cuedRoomLabel(RecentRoom room) {
     final matching = _recent.where((r) => r.title == room.title).toList();
-    if (matching.length < 2) return room.title;
     final cue = _roomCue(room.code);
     final collisions = matching.where((r) => _roomCue(r.code) == cue).toList()
       ..sort((a, b) => a.code.compareTo(b.code));

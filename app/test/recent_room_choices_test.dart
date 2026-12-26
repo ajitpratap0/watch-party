@@ -10,6 +10,9 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:watch_party/api/api_client.dart';
+import 'package:watch_party/apps/streaming_apps.dart';
+import 'package:watch_party/party/party_screen.dart';
+import 'package:watch_party/party/sync_health.dart';
 import 'package:watch_party/friends/friends_screen.dart';
 import 'package:watch_party/home/home_screen.dart';
 import 'package:watch_party/party/join_party_screen.dart';
@@ -38,6 +41,100 @@ Widget _home(ApiClient api) => HomeScreen(
 );
 
 void main() {
+  test('collision cues remain unique after reorder and restart', () async {
+    final prefs = await testRecentRooms({
+      'ABCDEFGH': 'Movie night',
+      'HGFEDCBA': 'Movie night',
+      'K7Q2MXAB': 'Blue Pine · Movie night',
+      'P3ZD8ABC': 'Pine · Blue Pine · Movie night',
+      'OTHERONE': 'New party',
+      'ORDINARY': 'Ordinary room',
+    });
+    Map<String, String> labels(AppPrefs p) => {
+      for (final room in p.recentRooms) room.code: p.recentRoomLabel(room),
+    };
+    final before = labels(prefs);
+    expect(before.values.toSet(), hasLength(6));
+    expect(before['K7Q2MXAB'], 'Blue Pine · Movie night');
+    expect(before['P3ZD8ABC'], 'Pine · Blue Pine · Movie night');
+    expect(before['ORDINARY'], 'Ordinary room');
+    expect(before['OTHERONE'], isNot('New party'));
+    await prefs.rememberRoom('HGFEDCBA', 'Movie night');
+    expect(labels(prefs), before);
+    final restarted = AppPrefs(await SharedPreferences.getInstance());
+    await restarted.bindAccount('account-a');
+    expect(labels(restarted), before);
+  });
+
+  testWidgets('known matching room keeps its cue in preview and active room', (
+    tester,
+  ) async {
+    final prefs = await testRecentRooms({
+      'ABCDEFGH': 'Movie night',
+      'K7Q2MXAB': 'Movie night',
+    });
+    final label = prefs.recentRoomLabel(
+      prefs.recentRooms.singleWhere((room) => room.code == 'K7Q2MXAB'),
+    );
+    expect(label, isNot('Movie night'));
+    final api = fakeApi();
+    for (final code in ['K7Q2MXAB', 'UNKNOWN1']) {
+      await tester.pumpWidget(
+        app(
+          prefs,
+          JoinPartyScreen(
+            key: ValueKey(code),
+            api: api,
+            party: PartyInfo(
+              id: code,
+              title: 'Movie night',
+              hostUserId: 'host',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(code == 'K7Q2MXAB' ? label : 'Movie night'),
+        findsOneWidget,
+      );
+    }
+    final session = FakeSession();
+    final health = ValueNotifier(SyncHealth.ok);
+    final chat = TextEditingController();
+    final video = TextEditingController();
+    await tester.pumpWidget(
+      app(
+        prefs,
+        RoomView(
+          title: 'Movie night',
+          app: StreamingApp.youtube,
+          session: session,
+          player: const SizedBox(height: 100),
+          health: health,
+          voice: null,
+          events: const [],
+          chatInput: chat,
+          videoInput: video,
+          onSend: () {},
+          onLoadVideo: () {},
+          onResync: () {},
+          onStats: () {},
+          onInvite: () {},
+          onPassRemote: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text(label), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    health.dispose();
+    chat.dispose();
+    video.dispose();
+    session.dispose();
+  });
+
   testWidgets('Tab exposes focus on the matching Forget between Join buttons', (
     tester,
   ) async {

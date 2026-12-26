@@ -211,7 +211,7 @@ class _InviteLinkJoinerState extends State<InviteLinkJoiner> {
         },
       );
       if (mounted && request == _request && error != null) {
-        messenger?.showSnackBar(SnackBar(content: Text('$error ($code)')));
+        messenger?.showSnackBar(SnackBar(content: Text(error)));
       }
     } finally {
       if (request == _request) _lookingUp = null;
