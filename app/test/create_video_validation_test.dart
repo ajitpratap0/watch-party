@@ -78,6 +78,18 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('a valid selection does not promise provider playback', (
+    tester,
+  ) async {
+    await mount(tester);
+    await enterLink(tester, 'https://youtu.be/dQw4w9WgXcQ');
+    expect(find.text('Selected for this room'), findsOneWidget);
+    expect(find.text('Ready to sync • plays for everyone'), findsNothing);
+    expect(creations, isEmpty);
+    expect(destination.room, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final supported in ['', 'dQw4w9WgXcQ', 'https://youtu.be/dQw4w9WgXcQ']) {
     testWidgets('Launch preserves optional or supported input "$supported"', (
       tester,

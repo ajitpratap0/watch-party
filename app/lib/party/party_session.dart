@@ -38,7 +38,10 @@ class PartySession extends ChangeNotifier {
       client.status.listen((s) {
         if (!_active) return;
         status = s;
-        if (s != ConnectionStatus.connected) _welcomed = false;
+        if (s != ConnectionStatus.connected) {
+          _welcomed = false;
+          _clockReadyNotified = false;
+        }
         if (client.roomFull) roomFull = true;
         notifyListeners();
       }),
@@ -55,6 +58,7 @@ class PartySession extends ChangeNotifier {
 
   ConnectionStatus status = ConnectionStatus.connecting;
   bool _welcomed = false;
+  bool _clockReadyNotified = false;
 
   /// Keep the last room visible while reconnecting, but wait for a new
   /// membership snapshot before accepting input. A write can fail before
@@ -168,7 +172,10 @@ class PartySession extends ChangeNotifier {
         positionReports[m.from] = m;
         _reportClocks[m.from] = state;
       case Pong():
-        return; // handled by the client's clock
+        // The client calibrates before publishing this message. Refresh input
+        // and sync status once per connection, without rebuilding on every ping.
+        if (!clockReady || _clockReadyNotified) return;
+        _clockReadyNotified = true;
     }
     notifyListeners();
   }

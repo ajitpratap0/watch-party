@@ -72,28 +72,29 @@ class _CompanionChannel implements WebSocketChannel {
   Stream<dynamic> get stream => incoming.stream;
   @override
   Future<void> get ready async {}
-  void welcome({String host = 'me'}) => incoming.add(
-    jsonEncode({
-      't': 'welcome',
-      'you': {'id': 'me', 'name': 'Me'},
-      'host': host,
-      'members': [
-        {'id': 'me', 'name': 'Me'},
-        {'id': 'other', 'name': 'Other'},
-      ],
-      'state': {
-        'mediaId': 'nf:80100172',
-        'mediaTitle': 'Stranger Things',
-        'playing': false,
-        'position': 754,
-        'refTime': 0,
-        'rate': 1,
-        'version': 4,
-      },
-      'voice': [],
-      'now': 0,
-    }),
-  );
+  void welcome({String host = 'me', bool playing = false, int refTime = 0}) =>
+      incoming.add(
+        jsonEncode({
+          't': 'welcome',
+          'you': {'id': 'me', 'name': 'Me'},
+          'host': host,
+          'members': [
+            {'id': 'me', 'name': 'Me'},
+            {'id': 'other', 'name': 'Other'},
+          ],
+          'state': {
+            'mediaId': 'nf:80100172',
+            'mediaTitle': 'Stranger Things',
+            'playing': playing,
+            'position': 754,
+            'refTime': refTime,
+            'rate': 1,
+            'version': 4,
+          },
+          'voice': [],
+          'now': 0,
+        }),
+      );
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -284,6 +285,7 @@ void main() {
     }) async {
       final prefs = await testPrefs();
       final s = _RecordingSession()..nowMs = now;
+      s.client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
       const me = Member(id: 'u1', name: 'Kabir');
       const other = Member(id: 'u2', name: 'Priya');
       s.show(
@@ -296,6 +298,44 @@ void main() {
         app(prefs, Scaffold(body: CompanionPanel(session: s))),
       );
       return s;
+    }
+
+    for (final host in [false, true]) {
+      testWidgets('paused controls work before calibration (host=$host)', (
+        tester,
+      ) async {
+        final session = await pumpPanel(
+          tester,
+          state: _state(playing: false),
+          now: -86400000,
+          host: host,
+        );
+        session.client.clock.reset();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(session.clockReady, isFalse);
+        expect(find.text('HOST • PAUSED'), findsOneWidget);
+        await tester.tap(find.text('+1'));
+        await tester.pump();
+        await tester.tap(find.text('I’m here'));
+        expect(session.sent, ['at 755.0']);
+        if (host) {
+          await tester.tap(find.textContaining('Start 3-2-1'));
+          expect(session.sent, ['at 755.0', 'countdown 755.0']);
+          session.state = _state(position: 755, refTime: 20000, version: 5);
+          session.changed();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(find.text('Calibrating clock…'), findsOneWidget);
+          expect(
+            tester.widget<PrimaryPill>(find.byType(PrimaryPill)).onPressed,
+            isNull,
+          );
+          final report = tester.widget<GlassPillButton>(
+            find.widgetWithText(GlassPillButton, 'I’m here'),
+          );
+          expect(report.onPressed, isNull);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
     }
 
     testWidgets('shows the countdown, then the host clock', (tester) async {
@@ -506,6 +546,163 @@ void main() {
         },
       );
     }
+
+    for (final localNow in [-86400000, 86400000]) {
+      for (final host in ['me', 'other']) {
+        testWidgets(
+          'playing clock waits for calibration on welcome and reconnect ($localNow, $host)',
+          (tester) async {
+            final channels = <_CompanionChannel>[];
+            final client = PartyClient(
+              uri: () async => Uri.parse('ws://test'),
+              now: () => localNow,
+              connect: (_) {
+                final channel = _CompanionChannel();
+                channels.add(channel);
+                return channel;
+              },
+            );
+            final session = PartySession('ABCDEF', client);
+            addTearDown(() async {
+              session.dispose();
+              await client.close();
+              for (final channel in channels) {
+                await channel.incoming.close();
+              }
+            });
+            await tester.pump();
+            channels.single.welcome(host: host, playing: true, refTime: 10000);
+            await tester.pump();
+            await tester.pumpWidget(
+              app(
+                await testPrefs(),
+                Scaffold(
+                  body: ListenableBuilder(
+                    listenable: session,
+                    builder: (_, _) => CompanionPanel(session: session),
+                  ),
+                ),
+              ),
+            );
+            for (var connection = 0; connection < 2; connection++) {
+              expect(session.ready, isTrue);
+              expect(session.clockReady, isFalse);
+              expect(find.text('Calibrating clock…'), findsOneWidget);
+              expect(find.text('HOST • PLAYING'), findsNothing);
+              expect(find.byKey(const ValueKey('countdown')), findsNothing);
+              expect(
+                tester
+                    .widget<Text>(find.byKey(const ValueKey('host-clock')))
+                    .data,
+                '12:34',
+              );
+              expect(
+                tester
+                    .widget<GlassPillButton>(
+                      find.widgetWithText(GlassPillButton, 'I’m here'),
+                    )
+                    .onPressed,
+                isNull,
+              );
+              if (host == 'me') {
+                expect(
+                  tester
+                      .widget<PrimaryPill>(find.byType(PrimaryPill))
+                      .onPressed,
+                  isNull,
+                );
+                expect(
+                  tester
+                      .widget<GlassIconButton>(
+                        find.byWidgetPredicate(
+                          (w) =>
+                              w is GlassIconButton &&
+                              w.tooltip == 'Pause room clock',
+                        ),
+                      )
+                      .onPressed,
+                  isNull,
+                );
+              }
+              // The real client calibrates before publishing this pong.
+              channels.last.incoming.add(
+                jsonEncode({'t': 'pong', 'c': localNow, 's': 12000}),
+              );
+              await tester.pump();
+              expect(session.clockReady, isTrue);
+              expect(find.text('Calibrating clock…'), findsNothing);
+              expect(find.text('HOST • PLAYING'), findsOneWidget);
+              expect(
+                tester
+                    .widget<Text>(find.byKey(const ValueKey('host-clock')))
+                    .data,
+                '12:36',
+              );
+              final report = tester
+                  .widget<GlassPillButton>(
+                    find.widgetWithText(GlassPillButton, 'I’m here'),
+                  )
+                  .onPressed!;
+              final pause = host == 'me'
+                  ? tester
+                        .widget<GlassIconButton>(
+                          find.byWidgetPredicate(
+                            (w) =>
+                                w is GlassIconButton &&
+                                w.tooltip == 'Pause room clock',
+                          ),
+                        )
+                        .onPressed
+                  : null;
+              final countdown = host == 'me'
+                  ? tester
+                        .widget<PrimaryPill>(find.byType(PrimaryPill))
+                        .onPressed
+                  : null;
+              channels.last.sink.sent.clear();
+              // A retained callback must recheck readiness before a rebuild.
+              client.clock.reset();
+              report();
+              pause?.call();
+              countdown?.call();
+              expect(channels.last.sink.sent, isEmpty);
+              if (connection == 0) {
+                channels.last.incoming.addError(StateError('offline'));
+                await tester.pump();
+                await tester.pump(const Duration(milliseconds: 600));
+                expect(channels, hasLength(2));
+                channels.last.welcome(
+                  host: host,
+                  playing: true,
+                  refTime: 10000,
+                );
+                await tester.pump();
+              }
+            }
+            await tester.pumpWidget(const SizedBox.shrink());
+          },
+        );
+      }
+    }
+
+    testWidgets('countdown starts displaying only after calibration', (
+      tester,
+    ) async {
+      final s = await pumpPanel(
+        tester,
+        state: _state(refTime: 10000 + countdownMs),
+        now: -86400000,
+      );
+      s.client.clock.reset();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byKey(const ValueKey('countdown')), findsNothing);
+      expect(find.text('Calibrating clock…'), findsOneWidget);
+      s.nowMs = 12000;
+      s.client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('2'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets('member reports show as chips', (tester) async {
       final s = await pumpPanel(
