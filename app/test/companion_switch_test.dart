@@ -6,6 +6,10 @@ import 'package:watch_party/sync/protocol.dart';
 import 'support/harness.dart';
 
 class _Session extends FakeSession {
+  _Session() {
+    client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+  }
+
   final reports = <double>[];
   final countdowns = <double?>[];
   int now = 10000;

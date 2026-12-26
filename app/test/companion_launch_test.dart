@@ -11,6 +11,10 @@ import 'package:watch_party/sync/protocol.dart';
 import 'support/harness.dart';
 
 class _GuestSession extends FakeSession {
+  _GuestSession() {
+    client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+  }
+
   int now = 10000;
 
   @override

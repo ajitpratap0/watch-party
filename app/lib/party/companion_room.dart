@@ -173,21 +173,26 @@ class _CompanionPanelState extends State<CompanionPanel> {
 
   double _mine(double room) => (room + _delta) < 0 ? 0 : room + _delta;
 
+  bool _positionReady(PartySession source, PlaybackState snapshot) =>
+      mounted &&
+      source == session &&
+      source.ready &&
+      identical(source.state, snapshot) &&
+      (!snapshot.playing || source.clockReady);
+
   void _report(double room, PartySession source, PlaybackState snapshot) {
-    if (source == session &&
-        source.ready &&
-        identical(source.state, snapshot)) {
+    if (_positionReady(source, snapshot)) {
       source.reportPosition(_mine(room));
     }
   }
 
-  void _pause(double room) {
-    if (session.ready && session.isHost) session.pause(room);
+  void _pause(double room, PartySession source, PlaybackState snapshot) {
+    if (_positionReady(source, snapshot) && source.isHost) source.pause(room);
   }
 
-  void _countdown(double room) {
-    if (!session.ready || !session.isHost) return;
-    session.countdown(_mine(room));
+  void _countdown(double room, PartySession source, PlaybackState snapshot) {
+    if (!_positionReady(source, snapshot) || !source.isHost) return;
+    source.countdown(_mine(room));
     // A write can fail synchronously or be lost before the server accepts it.
     // Keep the adjustment until the authoritative playback update rebases it.
   }
@@ -198,7 +203,10 @@ class _CompanionPanelState extends State<CompanionPanel> {
     final s = theme.colorScheme;
     final source = session;
     final state = source.state;
-    final now = session.serverNow();
+    final calibrated = source.clockReady;
+    // A paused position is fixed. A playing one needs a measured server clock;
+    // until then retain only the authoritative snapshot, never local wall time.
+    final now = calibrated ? source.serverNow() : state.refTime;
     if (_previousState == null ||
         !sameCompanionPosition(_previousState!, state, now)) {
       _delta = 0;
@@ -208,9 +216,11 @@ class _CompanionPanelState extends State<CompanionPanel> {
     final app = CompanionApp.forMediaId(state.mediaId)!;
     final badge = StreamingApp.byId(app.appId) ?? StreamingApp.youtube;
     final room = state.expectedPosition(now);
-    final remaining = state.countdownRemaining(now);
+    final remaining = calibrated ? state.countdownRemaining(now) : 0;
+    if (!calibrated) _countdownVersion = null;
     if (remaining > 0) _countdownVersion = state.version;
     final justStarted =
+        calibrated &&
         _countdownVersion == state.version &&
         remaining == 0 &&
         state.playing &&
@@ -219,6 +229,9 @@ class _CompanionPanelState extends State<CompanionPanel> {
     final title = state.mediaTitle ?? app.name;
 
     String advice() {
+      if (state.playing && !calibrated) {
+        return 'Waiting for the room clock before matching playback.';
+      }
       if (session.isHost) return offsetAdvice(_delta.toDouble());
       if (remaining > 0) {
         return 'Press play in ${app.name} when the countdown ends.';
@@ -239,7 +252,7 @@ class _CompanionPanelState extends State<CompanionPanel> {
         : 'I’m here';
 
     Widget reportChip(Member member, PositionReport report) {
-      final ageMs = now - report.at;
+      final ageMs = calibrated ? now - report.at : -1;
       final seconds = ageMs ~/ 1000;
       final String age;
       if (seconds < 1) {
@@ -357,7 +370,11 @@ class _CompanionPanelState extends State<CompanionPanel> {
                                 .copyWith(fontSize: 30, height: 1.1),
                           ),
                           Text(
-                            state.playing ? 'HOST • PLAYING' : 'HOST • PAUSED',
+                            state.playing && !calibrated
+                                ? 'Calibrating clock…'
+                                : state.playing
+                                ? 'HOST • PLAYING'
+                                : 'HOST • PAUSED',
                             style: SyncRoom.monoSmall(
                               state.playing ? s.secondary : s.onSurfaceVariant,
                             ).copyWith(fontSize: 10),
@@ -372,7 +389,9 @@ class _CompanionPanelState extends State<CompanionPanel> {
             value: _mine(room),
             onStep: (d) => setState(() => _delta += d),
             reportLabel: reportLabel,
-            onSend: session.ready ? () => _report(room, source, state) : null,
+            onSend: _positionReady(source, state)
+                ? () => _report(room, source, state)
+                : null,
           ),
           Padding(
             padding: const EdgeInsets.only(top: 4),
@@ -392,9 +411,9 @@ class _CompanionPanelState extends State<CompanionPanel> {
                   child: PrimaryPill(
                     label: 'Start 3-2-1 from ${formatClock(_mine(room))}',
                     icon: Icons.timer,
-                    onPressed: !session.ready || remaining > 0
+                    onPressed: !_positionReady(source, state) || remaining > 0
                         ? null
-                        : () => _countdown(room),
+                        : () => _countdown(room, source, state),
                   ),
                 ),
                 if (state.playing && remaining == 0) ...[
@@ -402,7 +421,9 @@ class _CompanionPanelState extends State<CompanionPanel> {
                   GlassIconButton(
                     icon: Icons.pause,
                     tooltip: 'Pause room clock',
-                    onPressed: session.ready ? () => _pause(room) : null,
+                    onPressed: _positionReady(source, state)
+                        ? () => _pause(room, source, state)
+                        : null,
                   ),
                 ],
               ],

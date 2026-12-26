@@ -13,6 +13,10 @@ import 'support/harness.dart';
 import 'support/screens.dart';
 
 class _Session extends FakeSession {
+  _Session() {
+    client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+  }
+
   final sent = <String>[];
   @override
   int serverNow() => 0;

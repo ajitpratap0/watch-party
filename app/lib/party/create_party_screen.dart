@@ -652,7 +652,7 @@ class _VideoPreview extends StatelessWidget {
               children: [
                 Text('YouTube video', style: theme.textTheme.titleMedium),
                 Text(
-                  'Ready to sync • plays for everyone',
+                  'Selected for this room',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: s.secondary,
                   ),

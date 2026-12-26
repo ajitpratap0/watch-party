@@ -263,7 +263,9 @@ class _PartyScreenState extends State<_ActiveRoom> {
         !session.ready ||
         session.state.mediaId == null ||
         isCompanionId(session.state.mediaId) ||
-        (!_youtubeInitializing(player) && !sync.commandPending.value)) {
+        (!_youtubeInitializing(player) &&
+            !sync.commandPending.value &&
+            !sync.correctionFailed.value)) {
       return;
     }
     final replacement = _newPlayer();
@@ -613,6 +615,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
         session: session,
         player: current,
         commandPending: sync.commandPending,
+        correctionFailed: sync.correctionFailed,
         typing: MediaQuery.viewInsetsOf(context).bottom > 0,
         onRetry: () => _retryPlayer(current),
       ),
@@ -1048,6 +1051,9 @@ class _SyncStatus extends StatelessWidget {
     } else if (!app.playsInApp) {
       label = 'Companion mode';
       color = s.secondary;
+    } else if (!session.clockReady) {
+      label = 'Calibrating clock…';
+      color = s.onSurfaceVariant;
     } else if (health.phase == SyncPhase.syncing) {
       label = 'Syncing • ${offBy()}';
       color = s.primary;
@@ -1082,6 +1088,7 @@ class PlayerRecovery extends StatefulWidget {
     required this.typing,
     required this.onRetry,
     this.commandPending,
+    this.correctionFailed,
   });
   final PartySession session;
   final YoutubePlayerController player;
@@ -1091,6 +1098,9 @@ class PlayerRecovery extends StatefulWidget {
   /// Native work still awaiting completion; buffering by itself is not a fault.
   final ValueListenable<bool>? commandPending;
 
+  /// Failed corrections remain eligible until a current correction succeeds.
+  final ValueListenable<bool>? correctionFailed;
+
   @override
   State<PlayerRecovery> createState() => _PlayerRecoveryState();
 }
@@ -1099,7 +1109,7 @@ class _PlayerRecoveryState extends State<PlayerRecovery>
     with WidgetsBindingObserver {
   Timer? _deadline;
   StreamSubscription<YoutubePlayerValue>? _values;
-  (String, String?, bool)? _title;
+  (String, String?, bool, String?, bool)? _title;
   bool _foreground = true;
   int _generation = 0;
   bool _timedOut = false;
@@ -1113,7 +1123,8 @@ class _PlayerRecoveryState extends State<PlayerRecovery>
       widget.session.state.mediaId != null &&
       !isCompanionId(widget.session.state.mediaId) &&
       (_youtubeInitializing(widget.player) ||
-          (widget.commandPending?.value ?? false));
+          (widget.commandPending?.value ?? false) ||
+          (widget.correctionFailed?.value ?? false));
 
   @override
   void initState() {
@@ -1124,6 +1135,7 @@ class _PlayerRecoveryState extends State<PlayerRecovery>
     WidgetsBinding.instance.addObserver(this);
     widget.session.addListener(_watch);
     widget.commandPending?.addListener(_watch);
+    widget.correctionFailed?.addListener(_watch);
     _listen();
   }
 
@@ -1164,6 +1176,8 @@ class _PlayerRecoveryState extends State<PlayerRecovery>
             state.mediaId!,
             state.mediaTitle,
             _youtubeInitializing(widget.player),
+            widget.session.hostId,
+            widget.session.isHost,
           )
         : null;
     if (title == _title) return;
@@ -1193,6 +1207,11 @@ class _PlayerRecoveryState extends State<PlayerRecovery>
       widget.commandPending?.addListener(_watch);
       _reset();
     }
+    if (oldWidget.correctionFailed != widget.correctionFailed) {
+      oldWidget.correctionFailed?.removeListener(_watch);
+      widget.correctionFailed?.addListener(_watch);
+      _reset();
+    }
     if (oldWidget.player != widget.player) {
       unawaited(_values?.cancel());
       _reset();
@@ -1206,6 +1225,7 @@ class _PlayerRecoveryState extends State<PlayerRecovery>
     _reset();
     WidgetsBinding.instance.removeObserver(this);
     widget.commandPending?.removeListener(_watch);
+    widget.correctionFailed?.removeListener(_watch);
     widget.session.removeListener(_watch);
     unawaited(_values?.cancel());
     super.dispose();
