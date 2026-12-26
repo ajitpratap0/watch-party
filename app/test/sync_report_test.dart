@@ -96,6 +96,54 @@ void main() {
     );
   });
 
+  for (final belowCount in [570, 569]) {
+    test('default retention with $belowCount readings strictly under gate', () {
+      final stats = DriftStats()..add(sample(0, -99, corrected: true));
+      expect(stats.capacity, 600);
+      for (var i = 1; i <= 600; i++) {
+        final magnitude = i <= belowCount ? 0.2499 : 0.25;
+        stats.add(
+          sample(
+            i * 1000 + (i >= 300 ? 20000 : 0),
+            i.isOdd ? -magnitude : magnitude,
+            corrected: i == 300,
+          ),
+        );
+      }
+
+      final snapshot = report(stats, now: 620000);
+      expect(stats.samples, hasLength(600));
+      expect(stats.corrections, 1);
+      expect(snapshot.sampleCount, 600);
+      expect(snapshot.corrections, 1);
+      expect(snapshot.p95, belowCount == 570 ? 0.2499 : 0.25);
+      expect(snapshot.p95UnderTarget, belowCount == 570);
+      expect(snapshot.underGate, belowCount / 600);
+      expect(snapshot.worst, 0.25);
+      expect(snapshot.firstSampleAtMs, 1000);
+      expect(snapshot.lastSampleAtMs, 620000);
+      expect(snapshot.sampleSpanMs, 619000);
+      expect(snapshot.longestGapMs, 21000);
+
+      final text = snapshot.toText();
+      final csv = text.substring(
+        text.indexOf('at_ms,drift_s,corrected,rtt_ms'),
+      );
+      expect(csv, stats.toCsv());
+      expect(csv.split('\n'), hasLength(601));
+      expect(csv, isNot(contains('0,-99.000,1,42')));
+      expect(csv, contains('320000,0.250,1,42'));
+      expect(text, contains('# retention latest 600 samples'));
+      expect(text, contains('# p95_abs_drift_s 0.250'));
+      expect(text, contains('# p95_under_250_ms ${belowCount == 570}'));
+      expect(text, isNot(contains('passed')));
+      expect(text, isNot(contains('# room')));
+      stats.clear();
+      expect(snapshot.toText(), text);
+      expect(report(stats).sampleCount, 0);
+    });
+  }
+
   for (final age in [-1, 0, 2500, 2501]) {
     test('current drift uses a non-future sample at age $age ms', () {
       final stats = DriftStats()..add(sample(10000, -0.123));
