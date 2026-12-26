@@ -169,26 +169,13 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - name: Use the phone-test signing key when available
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_TEST_KEYSTORE_B64 }}
-        run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/test.jks"
-            echo "WP_TEST_KEYSTORE=$RUNNER_TEMP/test.jks" >> "$GITHUB_ENV"
-          fi
+      # Compile with the runner's debug key. Keep installable builds out of CI artifacts.
       - name: Build debug APK
-        env:
-          WP_TEST_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_TEST_KEYSTORE_PASSWORD }}
         run: |
+          unset WP_TEST_KEYSTORE WP_TEST_KEYSTORE_PASSWORD
           flutter build apk --debug \
             --dart-define="API_BASE=$PHONE_WORKER" \
             --dart-define="INVITE_BASE=$PHONE_WORKER"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: watch-party-debug-apk
-          path: app/build/app/outputs/flutter-apk/app-debug.apk
-          retention-days: 14
 
   # macOS minutes cost 10x on private repos, so iOS builds only run when iOS
   # inputs change, on main, or on demand.
