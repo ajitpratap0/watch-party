@@ -36,6 +36,37 @@ void main() {
     base: Uri.parse('https://test.invalid'),
   );
 
+  for (final status in [401, 429, 503]) {
+    for (final body in [
+      'synthetic-private-body https://private.invalid/j/K7Q2MXAB',
+      '{"error":"too_many_requests","userId":"synthetic-private-user",'
+          '"url":"https://private.invalid/j/K7Q2MXAB",'
+          '"token":"synthetic-private-token"}',
+    ]) {
+      test('API error rendering omits response details at status $status '
+          'for ${body.startsWith('{') ? 'JSON' : 'text'}', () async {
+        transport = _Client(
+          (_) async =>
+              http.StreamedResponse(Stream.value(utf8.encode(body)), status),
+        );
+        await expectLater(
+          api(() async => 'synthetic-auth-token').getParty('K7Q2MXAB'),
+          throwsA(
+            isA<ApiException>()
+                .having((e) => e.status, 'typed status', status)
+                .having((e) => e.body, 'typed body', body)
+                .having(
+                  (e) => e.toString(),
+                  'safe error rendering',
+                  'ApiException($status)',
+                ),
+          ),
+        );
+        expect(transport.requests, hasLength(1));
+      });
+    }
+  }
+
   Future<void> timeout<T>(WidgetTester tester, Future<T> request) async {
     Object? error;
     var succeeded = false;

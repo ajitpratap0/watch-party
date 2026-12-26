@@ -38,9 +38,11 @@ class InviteFriendsPanel extends StatefulWidget {
     required this.api,
     required this.code,
     this.repository,
+    this.isCurrent,
   });
   final ApiClient api;
   final String code;
+  final bool Function()? isCurrent;
 
   /// Tests pass one; otherwise the panel loads its own.
   final FriendsRepository? repository;
@@ -57,6 +59,7 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
   bool _busy = false;
   String? _message;
   bool _failed = false;
+  bool get _current => mounted && widget.isCurrent?.call() != false;
 
   @override
   void initState() {
@@ -82,7 +85,9 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
           widget.code.toUpperCase();
 
   Future<void> _send() async {
-    if (_busy) return;
+    if (!_current || _busy || ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     final ids = _selected.toList();
     if (ids.isEmpty) return;
     setState(() {
@@ -110,7 +115,7 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
       failed = true;
       message = 'Couldn’t reach SyncRoom. Try again.';
     }
-    if (!mounted) return;
+    if (!_current) return;
     setState(() {
       _busy = false;
       _message = message;
@@ -164,10 +169,16 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
                         _inThisRoom(f) ||
                         (full && !_selected.contains(f.id))
                     ? null
-                    : (v) => setState(() {
-                        v ? _selected.add(f.id) : _selected.remove(f.id);
-                        _message = null;
-                      }),
+                    : (v) {
+                        if (!_current ||
+                            ModalRoute.of(context)?.isCurrent == false) {
+                          return;
+                        }
+                        setState(() {
+                          v ? _selected.add(f.id) : _selected.remove(f.id);
+                          _message = null;
+                        });
+                      },
               ),
           ],
         ),

@@ -100,6 +100,48 @@ void main() {
     return (links, observer);
   }
 
+  for (final outcome in ['missing', 'server error', 'transport error']) {
+    testWidgets('failed invite feedback omits private details: $outcome', (
+      tester,
+    ) async {
+      const code = 'K7Q2MXAB';
+      const privateUrl = 'https://private.invalid/j/K7Q2MXAB';
+      const privateBody = 'synthetic-private-response-body';
+      var requests = 0;
+      final paths = <String>[];
+      final (links, observer) = await mount(tester, (request) async {
+        requests++;
+        paths.add(request.url.path);
+        if (outcome == 'transport error') {
+          throw StateError('$privateUrl $privateBody');
+        }
+        return http.Response(
+          '$privateUrl $privateBody',
+          outcome == 'missing' ? 404 : 503,
+        );
+      });
+      links.open(code);
+      await tester.pumpAndSettle();
+      expect(requests, 1);
+      expect(paths, ['/api/parties/$code']);
+      expect(observer.previews, 0);
+      expect(find.byType(JoinPartyScreen), findsNothing);
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(
+        find.text(
+          outcome == 'missing'
+              ? 'No room with that code'
+              : 'Couldn’t reach SyncRoom. Check your connection.',
+        ),
+        findsOneWidget,
+      );
+      for (final privateValue in [code, privateUrl, privateBody]) {
+        expect(find.textContaining(privateValue), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('observing initial navigation preserves a signed-out invite', (
     tester,
   ) async {

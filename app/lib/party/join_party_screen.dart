@@ -6,6 +6,7 @@ import '../apps/streaming_apps.dart';
 import '../prefs/app_prefs.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
+import 'account_room_guard.dart';
 import 'party_screen.dart';
 
 /// A room preview. Watching in another app never requires linking an account.
@@ -66,7 +67,9 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
   }
 
   bool _isCurrentAccount(AppPrefs prefs) =>
-      identical(prefs, _prefs) && prefs.accountGeneration == _accountGeneration;
+      identical(prefs, _prefs) &&
+      prefs.roomsAllowed &&
+      prefs.accountGeneration == _accountGeneration;
 
   @override
   void initState() {
@@ -84,16 +87,22 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
     if (!_isCurrentAccount(prefs)) return;
     prefs.rememberRoom(widget.party.id, widget.party.title);
     final preview = ModalRoute.of(context);
+    final generation = prefs.accountGeneration;
     final roomClosed = Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
-        builder: (_) => PartyScreen(
-          api: widget.api,
-          code: widget.party.id,
-          title: widget.party.title,
-          app: widget.service ?? StreamingApp.youtube,
-          chatOn: widget.party.chatOn,
-          voiceOn: widget.party.voiceOn,
-        ),
+        builder: (_) {
+          if (!prefs.roomsAllowed || prefs.accountGeneration != generation) {
+            return const AccountEndedRoom();
+          }
+          return PartyScreen(
+            api: widget.api,
+            code: widget.party.id,
+            title: widget.party.title,
+            app: widget.service ?? StreamingApp.youtube,
+            chatOn: widget.party.chatOn,
+            voiceOn: widget.party.voiceOn,
+          );
+        },
       ),
     );
     if (preview is JoinPartyRoute) preview._roomClosed = roomClosed;

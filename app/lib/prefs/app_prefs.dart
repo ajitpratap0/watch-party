@@ -47,6 +47,10 @@ class AppPrefs extends ChangeNotifier {
   /// Capture before async account work and compare before remembering a room.
   int get accountGeneration => pendingCreation.generation;
 
+  /// Unbound screenshot/test callers remain supported; a bound signed-out
+  /// installation cannot create or join rooms during account cleanup.
+  bool get roomsAllowed => !_accountBound || _account != null;
+
   /// Bind private history and pending creation before rendering or signing out.
   Future<void> bindAccount(String? account) async {
     final pending = pendingCreation.bindAccount(account);
