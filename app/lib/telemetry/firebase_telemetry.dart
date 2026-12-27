@@ -28,12 +28,15 @@ String failureName(AppFailure failure) => switch (failure) {
 
 Telemetry firebaseTelemetry() {
   const key = 'optional_sharing_v1';
+  const pending = 'optional_sharing_withdrawal_pending_v1';
+  final prefs = SharedPreferencesAsync();
   return Telemetry(
     backend: _FirebaseBackend(),
-    read: () => SharedPreferencesAsync().getInt(key),
-    write: (bits) => bits == 0
-        ? SharedPreferencesAsync().remove(key)
-        : SharedPreferencesAsync().setInt(key, bits),
+    read: () => prefs.getInt(key),
+    write: (bits) => bits == 0 ? prefs.remove(key) : prefs.setInt(key, bits),
+    withdrawalPending: () async => await prefs.getBool(pending) ?? false,
+    setWithdrawalPending: (value) =>
+        value ? prefs.setBool(pending, true) : prefs.remove(pending),
   );
 }
 

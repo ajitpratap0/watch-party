@@ -369,10 +369,10 @@ in the private [candidate record](candidate-run.md). Select the audience,
 withdrawal method and support contact. The public workflow does not create
 a distribution build.
 
-1. Choose a higher build number and verify the signer against the intended
-   upgrade path. The current Android `release` configuration still selects
-   debug signing. Keep distribution blocked until the approved signing path
-   exists. Never put signing material in build defines.
+1. Choose a higher build number and verify the approved signer against the
+   intended upgrade path. Android release builds are unsigned. Keep the
+   phone-test and production keys out of this build. Never put signing
+   material in build defines.
 2. Set `API_BASE` to the HTTPS Worker origin. The development default points
    at the Android emulator. Check `INVITE_BASE` against the Android manifest
    and the deployed association file. These origins may differ. Use origins
@@ -380,6 +380,23 @@ a distribution build.
    Leave `AUTH_EMULATOR` unset. With invalid settings the Dart entry point
    stops before initializing Firebase, authentication, links or push. Native
    plugins can attach earlier. Check host ownership, reachability and signing separately.
+
+   From `app/`, build a single APK using the values from the candidate record.
+   Use a JDK that runs release lint. With the current Android plugins,
+   JDK 17 failed in `lintVitalAnalyzeRelease` on `List.removeLast()`.
+   The same check passed on JDK 27. Keep lint enabled.
+
+   ```sh
+   flutter pub get --enforce-lockfile
+   flutter build apk --release --build-number="$VERSION_CODE" \
+     --dart-define="API_BASE=$API_BASE" \
+     --dart-define="INVITE_BASE=$INVITE_BASE"
+   ```
+
+   Keep `build/app/outputs/flutter-apk/app-release.apk` private. Record
+   its unsigned file digest and source revision. Have the approved signer
+   produce a separate signed file.
+   Set `APK` to that file. Signing changes the file digest.
 3. Check the **signed** APK offline from the repository root on macOS or
    Linux. Set `ANDROID_HOME` to the SDK with Android command-line tools
    (`latest`) and stable Build Tools. Use the public certificate SHA-256 from
@@ -394,7 +411,10 @@ a distribution build.
 
    The check requires one approved non-debug signer, package
    `app.watchparty.watch_party`, an increasing version code, a non-debuggable
-   app and packaged reporting safeguards. Record the printed **file** SHA-256
+   standalone app and packaged reporting safeguards. A split or a base
+   that requires companion APKs fails this check. The verifier inspects the
+   backup exclusions for legacy backup, cloud restore and device transfer
+   inside the APK. Record the printed **file** SHA-256
    privately. Recheck that digest immediately before upload. Verify the
    source revision and build origins separately. Test clean installation,
    compatible upgrade, sign-in and links on controlled devices. Complete
@@ -436,8 +456,11 @@ installation must ask again before sharing. Check for uploads from native
 startup onward, including the interval before Dart runs.
 
 If a settings write fails, use **Retry turning off sharing** when prompted.
-Check both switches again after restart. Hold distribution if the SDK still
-sends data or an earlier grant returns. Keep iOS collection disabled until
+The app records a pending withdrawal before replacing a saved grant. If it
+finds that marker after restart, it turns both options off and retries cleanup.
+Test a restart before tapping Retry. If both the marker write and grant
+removal fail, the previous choice can survive. Hold distribution if the
+SDK still sends data or an earlier grant returns. Keep iOS collection disabled until
 a separate signed review. Use `FIREBASE_ANALYTICS_WITHOUT_ADID=true` for
 the iOS Swift package build, as in CI.
 
@@ -487,11 +510,11 @@ flutter build apk --debug \
 The APK is written to `app/build/app/outputs/flutter-apk/app-debug.apk`.
 Follow [the Flutter app guide](../app/README.md) for platform work.
 
-Local Android builds use the development machine's debug keystore by default.
+Local Android debug builds use the development machine's debug keystore by default.
 For updates on the same phone, keep using the same signing key.
 
-**Release signing is not configured.** The Android `release` build type
-still uses debug signing. Do not distribute that build as a production release.
+**Release builds are unsigned.** Follow the [private beta preflight](#private-android-beta-preflight)
+before installing or distributing a separately signed APK.
 
 The CI iOS command is an unsigned build check.
 
@@ -523,7 +546,7 @@ The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, pushes to
 | Server | Typecheck, Vitest and Worker dry-run bundle |
 | App | Dart formatting, analyzer with fatal infos, unit tests and coverage |
 | End-to-end | Dart app client against a local Worker and Firebase Auth emulator |
-| Android | Compiles a debug APK with the runner's default debug key. Checks packaged reporting defaults and backup references. No APK is uploaded. |
+| Android | Compiles a debug APK with the runner's default debug key. Checks packaged reporting defaults and the contents of backup policies. No APK is uploaded. |
 | iOS | Checks Runner Release settings and an unsigned debug build with packaged messaging, links, Google callback and privacy defaults |
 | CI passed | Requires all jobs to succeed except an explicitly filtered iOS build on a pull request |
 

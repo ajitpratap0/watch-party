@@ -50,11 +50,24 @@ void main() {
   late _Backend backend;
   late Telemetry telemetry;
   int? saved;
+  bool pending = false;
+  bool failMarkerCreation = false;
+  bool failMarkerRead = false;
+  bool failMarkerRemoval = false;
   bool failRead = false;
   bool failWrite = false;
   Completer<void>? writing;
   Telemetry create() => Telemetry(
     backend: backend,
+    withdrawalPending: () async {
+      if (failMarkerRead) throw StateError('marker read');
+      return pending;
+    },
+    setWithdrawalPending: (bool value) async {
+      if (value && failMarkerCreation) throw StateError('marker');
+      if (!value && failMarkerRemoval) throw StateError('marker removal');
+      pending = value;
+    },
     read: () async {
       if (failRead) throw StateError('read');
       return saved;
@@ -77,6 +90,9 @@ void main() {
 
   setUp(() async {
     saved = null;
+    pending = false;
+    failMarkerCreation = false;
+    failMarkerRead = failMarkerRemoval = false;
     failWrite = failRead = false;
     writing = null;
     backend = _Backend();
@@ -279,6 +295,154 @@ void main() {
         containsAll(['usage false', 'diagnostics false purge true']),
       );
     }
+  });
+
+  void expectOnlyDisables() {
+    const disabled = ['usage false', 'diagnostics false purge true'];
+    expect(
+      backend.calls,
+      everyElement(isIn(disabled)),
+      reason: 'No enable, event, trace or error report before fresh consent',
+    );
+    expect(backend.calls, containsAll(disabled));
+    expect(telemetry.analytics || telemetry.diagnostics, isFalse);
+  }
+
+  Future<void> restartWithoutSharing() async {
+    // Start a new controller with only the persisted state.
+    backend = _Backend();
+    telemetry = create();
+    await telemetry.restore();
+    expect(await client(404, 'private').getParty('PRIVATE6'), isNull);
+    telemetry.report(AppFailure.framework);
+    await settle();
+    expectOnlyDisables();
+  }
+
+  for (final (grants, keepUsage) in [
+    (1, false),
+    (2, false),
+    (3, false),
+    (3, true),
+  ]) {
+    test('restart before retry never restores a failed withdrawal '
+        '(grants=$grants, keepUsage=$keepUsage)', () async {
+      expect(
+        await choose(usage: grants & 1 != 0, diagnostics: grants & 2 != 0),
+        isTrue,
+      );
+      failWrite = true;
+      expect(await choose(usage: keepUsage), isFalse);
+      expect(saved, grants);
+      expect(telemetry.needsRetry, isTrue);
+      expect(telemetry.analytics || telemetry.diagnostics, isFalse);
+
+      failWrite = false;
+      await restartWithoutSharing();
+      expect(telemetry.needsRetry, isFalse);
+      expect(saved, 0);
+      expect(pending, isFalse);
+    });
+  }
+
+  test(
+    'restart with a still-failing withdrawal allows only cleanup until retry',
+    () async {
+      expect(await choose(usage: true, diagnostics: true), isTrue);
+      failWrite = true;
+      expect(await choose(), isFalse);
+      await restartWithoutSharing();
+      expect(saved, 3);
+      expect(pending, isTrue);
+      expect(telemetry.needsRetry, isTrue);
+      backend.calls.clear();
+      expect(await choose(usage: true), isFalse);
+      expect(await choose(diagnostics: true), isFalse);
+      expect(backend.calls, isEmpty);
+
+      failWrite = false;
+      expect(await choose(), isTrue);
+      expect(saved, 0);
+      expect(pending, isFalse);
+      expect(telemetry.needsRetry, isFalse);
+      expectOnlyDisables();
+      await restartWithoutSharing();
+
+      backend.calls.clear();
+      expect(await choose(usage: true), isTrue);
+      expect(await client(404, 'private').getParty('PRIVATE7'), isNull);
+      telemetry.report(AppFailure.framework);
+      await settle();
+      expect(backend.calls, ['usage true', 'event lookup']);
+    },
+  );
+
+  test(
+    'a failed withdrawal marker still clears the grant and permits retry',
+    () async {
+      expect(await choose(usage: true, diagnostics: true), isTrue);
+      backend.calls.clear();
+      failMarkerCreation = true;
+      expect(await choose(), isFalse);
+      expect(saved, 0);
+      expect(pending, isFalse);
+      expect(telemetry.needsRetry, isTrue);
+      expect(telemetry.analytics || telemetry.diagnostics, isFalse);
+      expect(await choose(diagnostics: true), isFalse);
+      failMarkerCreation = false;
+      expect(await choose(), isTrue);
+      expect(telemetry.needsRetry, isFalse);
+      expectOnlyDisables();
+      await restartWithoutSharing();
+    },
+  );
+
+  test(
+    'an unreadable withdrawal marker cannot restore a saved grant',
+    () async {
+      expect(await choose(usage: true, diagnostics: true), isTrue);
+      failMarkerRead = true;
+      await restartWithoutSharing();
+      expect(saved, 0);
+      failMarkerRead = false;
+      await restartWithoutSharing();
+    },
+  );
+
+  test(
+    'a failed marker removal keeps both choices off through restart',
+    () async {
+      expect(await choose(usage: true, diagnostics: true), isTrue);
+      failMarkerRemoval = true;
+      expect(await choose(usage: true), isFalse);
+      expect((saved, pending), (0, true));
+      await restartWithoutSharing();
+      expect(telemetry.needsRetry, isTrue);
+      expect(await choose(usage: true), isFalse);
+      failMarkerRemoval = false;
+      expect(await choose(), isTrue);
+      expect((saved, pending), (0, false));
+      expectOnlyDisables();
+    },
+  );
+
+  test('restart during a delayed grant update respects the pending withdrawal', () async {
+    expect(await choose(usage: true, diagnostics: true), isTrue);
+    writing = Completer<void>();
+    final withdrawal = choose(usage: true);
+    await settle();
+    // Capture exactly what would survive process death. Drain the old
+    // controller before restoring that snapshot so it cannot race the new one.
+    final snapshot = (saved, pending);
+    writing!.complete();
+    expect(await withdrawal, isTrue);
+    expect((saved, pending), (1, false));
+    expect(snapshot, (3, true));
+    (saved, pending) = snapshot;
+    writing = null;
+    await restartWithoutSharing();
+    expect((saved, pending), (0, false));
+    expect(telemetry.needsRetry, isFalse);
   });
 
   testWidgets(

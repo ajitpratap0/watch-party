@@ -35,6 +35,7 @@ Record only the outcome and a link to redacted evidence.
 | Diagnostics alone | Check authorized test reports after restart, lifecycle and rendering metrics, and two manual traces. No request paths or analytics events. `—` |
 | Both enabled | Check native error details, breadcrumbs and standard events for synthetic private content. Verify symbolication and both install paths. `—` |
 | Withdraw, restart and opt in again | Verify saved choices, old crash queue handling and in-flight trace cleanup. No data from disabled intervals appears later. `—` |
+| Interrupted withdrawal | On a controlled test build, simulate a failed grant update and restart before Retry. Check that both options stay off, cleanup can finish and collection needs a fresh opt-in. Record any native activity before the UI loads. `—` |
 | Cloud restore / direct phone transfer | Start from both switches on. Verify each destination starts with both off, including native startup, and no old reports arrive after a new opt-in. Record separately. `—` / `—` |
 
 ## Paired playback and recovery

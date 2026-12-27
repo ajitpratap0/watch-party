@@ -27,24 +27,84 @@ DENIED = {
     "android.permission.ACCESS_ADSERVICES_ATTRIBUTION",
 }
 MESSAGING = "io.flutter.plugins.firebase.messaging.FlutterFirebaseMessaging"
+RESOURCE = re.compile(r"^[ \t]*resource[ \t]+(0x[\da-fA-F]{8})[ \t]+(\S+)", re.MULTILINE)
+BACKUP_POLICIES = {
+    "xml/backup_rules": "fullBackupContent",
+    "xml/data_extraction_rules": "dataExtractionRules",
+}
+EXCLUSIONS = {
+    ("file", "datastore/FlutterSharedPreferences.preferences_pb"),
+    ("sharedpref", "com.google.android.gms.measurement.prefs.xml"),
+    ("sharedpref", "com.google.firebase.crashlytics.xml"),
+    ("sharedpref", "FirebasePerfSharedPrefs.xml"),
+    ("file", ".com.google.firebase.crashlytics.files.v1"),
+    ("file", ".crashlytics.v3"),
+    ("database", "google_app_measurement_local.db"),
+    ("database", "google_app_measurement.db"),
+}
+
+
+def resource_index(table):
+    # Retain only resource IDs/names and the two policies' file entries.
+    headers = []
+    policies = {name: [] for name in BACKUP_POLICIES}
+    current = None
+    for line in table.splitlines():
+        if match := RESOURCE.match(line):
+            headers.append(match[0])
+            current = policies.get(match[2])
+        elif current is not None and line.lstrip().startswith("("):
+            current.append(line.strip())
+        else:
+            current = None
+    return "\n".join(headers), policies
 
 
 def check_backup_references(app, table):
     # apkanalyzer can print @ref/0x... for a compiled XML reference.
     # Resolve it against this APK's table, never a hardcoded build ID.
-    entries = re.findall(
-        r"^[ \t]*resource[ \t]+(0x[\da-fA-F]{8})[ \t]+(\S+)", table, re.MULTILINE
-    )
-    for key, resource in (
-        ("fullBackupContent", "xml/backup_rules"),
-        ("dataExtractionRules", "xml/data_extraction_rules"),
-    ):
+    entries = RESOURCE.findall(table)
+    for resource, key in BACKUP_POLICIES.items():
         ids = [value.lower() for value, name in entries if name == resource]
         if len(ids) != 1 or sum(value.lower() == ids[0] for value, _ in entries) != 1:
             raise SystemExit(f"Missing or ambiguous packaged policy for {key}.")
         ref = app.get(ANDROID + key, "")
         if ref != "@" + resource and ref.lower() not in ("@" + ids[0], "@ref/" + ids[0]):
             raise SystemExit(f"Unexpected packaged backup policy for {key}.")
+
+
+def check_backup_contents(policies, read_xml):
+    # Release builds can shorten paths. Only accept one default XML file per
+    # referenced policy, so a device-specific override cannot go unchecked.
+    for resource, entries in policies.items():
+        match = re.fullmatch(
+            r"\(\) \(file\) (res/(?:[\w-]+/)*[\w-]+\.xml) type=XML",
+            entries[0] if len(entries) == 1 else "",
+        )
+        if not match:
+            raise SystemExit("Missing or ambiguous packaged backup XML file.")
+        try:
+            root = ElementTree.fromstring(read_xml("/" + match[1]))
+        except ElementTree.ParseError:
+            raise SystemExit("Could not decode packaged backup XML.") from None
+        groups = [root]
+        if resource == "xml/data_extraction_rules":
+            tags = sorted(node.tag for node in root)
+            if root.tag != "data-extraction-rules" or tags != ["cloud-backup", "device-transfer"]:
+                raise SystemExit("Unexpected packaged backup transfer groups.")
+            groups = list(root)
+        elif root.tag != "full-backup-content":
+            raise SystemExit("Unexpected packaged legacy backup policy.")
+        for group in groups:
+            if (
+                len(group) != len(EXCLUSIONS)
+                or any(
+                    node.tag != "exclude" or len(node) or set(node.attrib) != {"domain", "path"}
+                    for node in group
+                )
+                or {(node.get("domain"), node.get("path")) for node in group} != EXCLUSIONS
+            ):
+                raise SystemExit("Unexpected packaged backup exclusions.")
 
 
 def check_manifest(xml, table):
@@ -120,9 +180,12 @@ def main():
     if not tools:
         raise SystemExit("Android SDK Build Tools missing aapt2.")
     xml = inspect_apk(analyzer, "manifest", "print")
-    table = inspect_apk(tools[max(tools)], "dump", "resources", "--no-values")
+    table, policies = resource_index(inspect_apk(tools[max(tools)], "dump", "resources"))
     check_manifest(xml, table)
     check_resources(table)
+    check_backup_contents(
+        policies, lambda path: inspect_apk(analyzer, "resources", "xml", "--file", path)
+    )
 
 
 if __name__ == "__main__":

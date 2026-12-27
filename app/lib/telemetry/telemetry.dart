@@ -23,11 +23,15 @@ class Telemetry extends ChangeNotifier {
     required this._backend,
     required this._read,
     required this._write,
+    required this._withdrawalPending,
+    required this._setWithdrawalPending,
   });
 
   final TelemetryBackend _backend;
   final Future<int?> Function() _read;
   final Future<void> Function(int) _write;
+  final Future<bool> Function() _withdrawalPending;
+  final Future<void> Function(bool) _setWithdrawalPending;
   static const _usage = 1;
   static const _diagnostic = 2;
   int _choices = 0;
@@ -43,6 +47,11 @@ class Telemetry extends ChangeNotifier {
     if (_busy) return;
     _busy = true;
     try {
+      // An interrupted withdrawal takes precedence over the previous grant.
+      if (await _withdrawalPending()) {
+        await _failClosed();
+        return;
+      }
       final saved = await _read() ?? 0;
       final choices = saved >= 0 && saved <= 3 ? saved : 0;
       await _apply(choices, restoring: true);
@@ -80,8 +89,9 @@ class Telemetry extends ChangeNotifier {
     // Switch off promptly even on slow storage. On a new grant, ask the
     // native SDK to discard old reports *before* persisting consent.
     _choices &= next;
+    final withdrawing = !restoring && (_choices != before || _needsRetry);
     await Future.wait([
-      if (!restoring && (_choices != before || _needsRetry)) _write(_choices),
+      if (withdrawing) _saveWithdrawal(_choices),
       if (!usage && (restoring || _needsRetry || before & _usage != 0))
         _backend.analytics(false),
       if (_needsRetry ||
@@ -95,8 +105,15 @@ class Telemetry extends ChangeNotifier {
     if (diagnostic && (restoring || before & _diagnostic == 0)) {
       await _backend.diagnostics(true, purge: false);
     }
+    if (withdrawing) await _setWithdrawalPending(false);
     _choices = next;
     _needsRetry = false;
+  }
+
+  Future<void> _saveWithdrawal(int choices) async {
+    // Mark before updating the grant, in parallel with stopping collection.
+    await _setWithdrawalPending(true);
+    await _write(choices);
   }
 
   Future<void> _disableDiagnostics() async {
@@ -113,10 +130,12 @@ class Telemetry extends ChangeNotifier {
     // A broken adapter must not prevent the other adapter from switching off.
     try {
       await Future.wait([
+        Future.sync(() => _setWithdrawalPending(true)),
         Future.sync(() => _write(0)),
         Future.sync(() => _backend.analytics(false)),
         _disableDiagnostics(),
       ]);
+      await _setWithdrawalPending(false);
       _needsRetry = false;
     } catch (_) {
       _needsRetry = true;
