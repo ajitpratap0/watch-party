@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction, Tristate;
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -34,7 +36,167 @@ class _Firebase extends Fake implements FirebaseAuth {
   }
 }
 
+class _NameAuth extends AuthService {
+  _NameAuth() : super(auth: _Firebase(fails: false));
+  final updates = <String>[];
+
+  @override
+  Future<void> updateName(String name) async => updates.add(name);
+}
+
 void main() {
+  for (final (first, stale) in [
+    ('Cancel', 'Done'),
+    ('Save', 'Cancel'),
+    ('Done', 'Save'),
+  ]) {
+    testWidgets('name editor ignores late $stale after $first', (tester) async {
+      final auth = _NameAuth();
+      final api = fakeApi({'PUT /api/me': {}});
+      await tester.pumpWidget(
+        app(await testPrefs(), const Scaffold(body: Text('Home'))),
+      );
+      Navigator.of(tester.element(find.text('Home'))).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ProfileScreen(auth: auth, api: api),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      await tester.enterText(field, '  New name  ');
+      final submit = tester.widget<TextField>(field).onSubmitted!;
+      final actions = <String, VoidCallback>{
+        'Save': tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Save'))
+            .onPressed!,
+        'Cancel': tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Cancel'))
+            .onPressed!,
+        'Done': () => submit('  New name  '),
+      };
+      actions[first]!();
+      // The dialog is still mounted while the route animates out.
+      actions[stale]!();
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileScreen), findsOneWidget);
+      expect(field, findsNothing);
+      // The same callback can also arrive after its controller was disposed.
+      actions[stale]!();
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileScreen), findsOneWidget);
+      expect(auth.updates, first == 'Cancel' ? isEmpty : ['New name']);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('landscape keyboard leaves the name input visible', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(650, 320);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final auth = AuthService(auth: _Firebase(fails: false));
+    await tester.pumpWidget(
+      app(await testPrefs(), ProfileScreen(auth: auth, api: fakeApi())),
+    );
+    await tester.scrollUntilVisible(find.text('Edit'), 150);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 170);
+    await tester.pumpAndSettle();
+    expect(find.byType(EditableText).hitTestable(), findsOneWidget);
+    await tester.ensureVisible(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('name editing remains usable above a large keyboard', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(supportsAnnounce: false);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final auth = AuthService(auth: _Firebase(fails: false));
+    await tester.pumpWidget(
+      app(await testPrefs(), ProfileScreen(auth: auth, api: fakeApi())),
+    );
+    await tester.ensureVisible(find.text('Edit'));
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+    await tester.enterText(field, '   ');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    final warning = find.text('Enter a name');
+    expect(warning, findsOneWidget);
+    await tester.ensureVisible(warning);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .getSemantics(warning)
+          .getSemanticsData()
+          .flagsCollection
+          .isLiveRegion,
+      isTrue,
+    );
+    await tester.ensureVisible(field);
+    await tester.pumpAndSettle();
+    expect(field.hitTestable(), findsOneWidget);
+    await tester.enterText(field, 'Updated name');
+    await tester.pump();
+    expect(warning, findsNothing);
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    await tester.scrollUntilVisible(find.text('alice'), -200);
+    expect(find.text('alice'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mute preference has a named switch and a full row target', (
+    tester,
+  ) async {
+    final prefs = await testPrefs();
+    await tester.pumpWidget(
+      app(
+        prefs,
+        ProfileScreen(
+          auth: AuthService(auth: _Firebase(fails: false)),
+          api: fakeApi(),
+        ),
+      ),
+    );
+    final title = find.text('Join rooms muted');
+    await tester.ensureVisible(title);
+    await tester.pumpAndSettle();
+    final toggle = tester.getSemantics(title).getSemanticsData();
+    expect(toggle.label, contains('Join rooms muted'));
+    expect(toggle.hasAction(SemanticsAction.tap), isTrue);
+    expect(toggle.flagsCollection.isToggled, Tristate.isFalse);
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    expect(prefs.joinMuted, isTrue);
+    expect(
+      tester.getSemantics(title).getSemanticsData().flagsCollection.isToggled,
+      Tristate.isTrue,
+    );
+  });
+
   for (final fails in [false, true]) {
     testWidgets(
       'profile sign-out ${fails ? 'failure recovers history' : 'success stays signed out'}',
@@ -81,13 +243,11 @@ void main() {
           fails ? findsOneWidget : findsNothing,
         );
         if (fails) {
-          await tester.scrollUntilVisible(
-            find.text('Something went wrong. Please try again.'),
-            -300,
-          );
+          final error = find.text('Something went wrong. Please try again.');
+          expect(error.hitTestable(), findsOneWidget);
           expect(
-            find.text('Something went wrong. Please try again.'),
-            findsOneWidget,
+            tester.getSemantics(error).flagsCollection.isLiveRegion,
+            isTrue,
           );
           expect(find.textContaining('private failure detail'), findsNothing);
         }

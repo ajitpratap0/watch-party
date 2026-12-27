@@ -1,14 +1,132 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/party/party_screen.dart';
 import 'package:watch_party/party/sync_health.dart';
 import 'package:watch_party/sync/protocol.dart';
+import 'package:watch_party/voice/voice_service.dart';
 
 import 'support/harness.dart';
 import 'support/screens.dart';
 
 void main() {
+  void narrowWithLargeText(WidgetTester tester) {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  }
+
+  testWidgets('companion time adjustments announce units and direction', (
+    tester,
+  ) async {
+    await tester.pumpWidget(await figmaScreens()['room_companion']!());
+    for (final (step, label) in [
+      ('−10', 'Subtract 10 seconds from your manual time'),
+      ('−1', 'Subtract 1 second from your manual time'),
+      ('+1', 'Add 1 second to your manual time'),
+      ('+10', 'Add 10 seconds to your manual time'),
+    ]) {
+      final control = find.widgetWithText(TextButton, step);
+      await tester.ensureVisible(control);
+      await tester.pump();
+      final node = tester.getSemantics(control);
+      expect(node.label, label);
+      expect(node.flagsCollection.isButton, isTrue);
+    }
+    await tester.tap(find.text('+10'));
+    await tester.pump();
+    expect(find.textContaining('10s ahead'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('companion pause and voice join have full touch targets', (
+    tester,
+  ) async {
+    await tester.pumpWidget(await figmaScreens()['room_companion']!());
+    final room = tester.widget<RoomView>(find.byType(RoomView));
+    room.voice!.status.value = VoiceStatus.off;
+    await tester.pump();
+    final pause = find.byTooltip('Pause room clock');
+    expect(tester.getSize(pause).shortestSide, greaterThanOrEqualTo(48));
+    for (final action in [pause, find.text('Join voice')]) {
+      await tester.ensureVisible(action);
+      await tester.pump();
+      expect(action.hitTestable(), findsOneWidget);
+      expect(
+        tester.getSemantics(action).rect.shortestSide,
+        greaterThanOrEqualTo(48),
+        reason: action.toString(),
+      );
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'a narrow host can read voice status and use both actions at double text',
+    (tester) async {
+      narrowWithLargeText(tester);
+      await tester.pumpWidget(await figmaScreens()['room_companion']!());
+      final room = tester.widget<RoomView>(find.byType(RoomView));
+      room.voice!.status.value = VoiceStatus.off;
+      await tester.pump();
+      final status = find.text('VOICE • 2');
+      expect(
+        tester.renderObject<RenderParagraph>(status).didExceedMaxLines,
+        isFalse,
+      );
+      for (final action in [
+        find.text('Join voice'),
+        find.byTooltip('Pass remote'),
+      ]) {
+        await tester.ensureVisible(action);
+        await tester.pump();
+        expect(action.hitTestable(), findsOneWidget);
+      }
+      expect(find.byTooltip('Send').hitTestable(), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'quick reactions stay together on a narrow screen at double text',
+    (tester) async {
+      narrowWithLargeText(tester);
+      await tester.pumpWidget(await figmaScreens()['room_synced']!());
+      final first = tester.getCenter(find.byTooltip('Heart reaction')).dy;
+      for (final name in ['Heart', 'Laugh', 'Fire', 'Celebrate', 'Thumbs up']) {
+        final control = find.byTooltip('$name reaction');
+        expect(tester.getCenter(control).dy, first);
+        expect(control.hitTestable(), findsOneWidget);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'guest can still read the latest room update above a tall keyboard',
+    (tester) async {
+      narrowWithLargeText(tester);
+      await tester.pumpWidget(await figmaScreens()['room_synced']!());
+      final chat = find.byWidgetPredicate(
+        (w) => w is TextField && w.textInputAction == TextInputAction.send,
+      );
+      await tester.enterText(chat, 'Draft');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 344);
+      await tester.pumpAndSettle();
+      expect(find.text('Rohan joined the room').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Send').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Mute').hitTestable(), findsOneWidget);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Leave room').hitTestable(), findsOneWidget);
+      expect(find.text('Draft'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   for (final fixture in ['room_synced', 'room_companion']) {
     testWidgets('host editor stays usable over a tall keyboard in $fixture', (
       tester,

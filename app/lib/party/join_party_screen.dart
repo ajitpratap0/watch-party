@@ -79,14 +79,20 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
     });
   }
 
+  void _dismissPreview() {
+    // Join can replace this route before the old controls leave the tree.
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    Navigator.maybePop(context);
+  }
+
   void _join() {
     if (!mounted) return;
     final prefs = PrefsScope.of(context);
-    // Navigator previews can outlive the account shell. Check before saving
-    // history or replacing any route, even if auth changed before a rebuild.
-    if (!_isCurrentAccount(prefs)) return;
-    prefs.rememberRoom(widget.party.id, widget.party.title);
     final preview = ModalRoute.of(context);
+    // A queued tap can outlive the account or arrive during dismissal.
+    // Check both before saving history or replacing the current route.
+    if (!_isCurrentAccount(prefs) || preview?.isCurrent != true) return;
+    prefs.rememberRoom(widget.party.id, widget.party.title);
     final generation = prefs.accountGeneration;
     final roomClosed = Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
@@ -127,7 +133,7 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
                   padding: const EdgeInsets.fromLTRB(12, 4, 20, 4),
                   child: Row(
                     children: [
-                      if (canExit) const BackButton(),
+                      if (canExit) BackButton(onPressed: _dismissPreview),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Semantics(
@@ -220,7 +226,7 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
                         if (canExit) ...[
                           const SizedBox(height: 6),
                           TextButton(
-                            onPressed: () => Navigator.maybePop(context),
+                            onPressed: _dismissPreview,
                             child: const Text('Maybe later'),
                           ),
                         ],
@@ -248,6 +254,8 @@ class _RoomTicket extends StatelessWidget {
     final colors = theme.colorScheme;
     final service = app;
     final title = PrefsScope.of(context).roomLabel(party.id, party.title);
+    // Keep the room identity above the fixed actions on short displays.
+    final compact = MediaQuery.sizeOf(context).height < 600;
     final description = switch (service?.playsInApp) {
       true => 'Watch here. The host controls playback for everyone.',
       false =>
@@ -263,43 +271,51 @@ class _RoomTicket extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: Image.asset(
-              service?.playsInApp == true
-                  ? 'assets/images/train.webp'
-                  : 'assets/images/rooftop-cinema.jpg',
-              fit: BoxFit.cover,
-              excludeFromSemantics: true,
-              errorBuilder: (_, _, _) => ColoredBox(
-                color: colors.surfaceContainerHigh,
-                child: Icon(
-                  Icons.local_movies_outlined,
-                  color: colors.primary,
-                  size: 42,
+          if (!compact)
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Image.asset(
+                service?.playsInApp == true
+                    ? 'assets/images/train.webp'
+                    : 'assets/images/rooftop-cinema.jpg',
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+                errorBuilder: (_, _, _) => ColoredBox(
+                  color: colors.surfaceContainerHigh,
+                  child: Icon(
+                    Icons.local_movies_outlined,
+                    color: colors.primary,
+                    size: 42,
+                  ),
                 ),
               ),
             ),
-          ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 22, 20, 16),
+            padding: EdgeInsets.fromLTRB(20, compact ? 10 : 22, 20, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'YOUR INVITATION',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.primary,
-                    letterSpacing: 1.4,
-                    fontWeight: FontWeight.w800,
+                if (!compact) ...[
+                  Text(
+                    'YOUR INVITATION',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.primary,
+                      letterSpacing: 1.4,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
+                  const SizedBox(height: 8),
+                ],
                 Semantics(
                   header: true,
-                  child: Text(title, style: theme.textTheme.displayMedium),
+                  child: Text(
+                    title,
+                    style: compact
+                        ? theme.textTheme.titleLarge
+                        : theme.textTheme.displayMedium,
+                  ),
                 ),
-                const SizedBox(height: 12),
+                SizedBox(height: compact ? 4 : 12),
                 Text(
                   'ROOM ${party.id}',
                   style: SyncRoom.monoSmall(colors.onSurfaceVariant)

@@ -84,49 +84,56 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('leaving and returning to Home cancels its pending selection', (
-    tester,
-  ) async {
-    final response = Completer<http.Response>();
-    var requests = 0;
-    final api = _api((request) async {
-      if (request.url.path == '/api/friends') {
-        return http.Response('{"code":"TESTER"}', 200);
-      }
-      requests++;
-      return requests == 1 ? response.future : _party('ABCDEFGH');
-    });
-    await tester.pumpWidget(
-      app(
-        await testRecentRooms({'ABCDEFGH': 'Recent A'}),
-        SignedInShell(
-          userName: 'Tester',
-          isGuest: false,
-          api: api,
-          onProfile: () {},
-        ),
-      ),
+  for (final beforeFrame in [false, true]) {
+    testWidgets(
+      beforeFrame
+          ? 'leaving Home cancels its pending selection before the next frame'
+          : 'leaving and returning to Home cancels its pending selection',
+      (tester) async {
+        final response = Completer<http.Response>();
+        var requests = 0;
+        final api = _api((request) async {
+          if (request.url.path == '/api/friends') {
+            return http.Response('{"code":"TESTER"}', 200);
+          }
+          requests++;
+          return requests == 1 ? response.future : _party('ABCDEFGH');
+        });
+        await tester.pumpWidget(
+          app(
+            await testRecentRooms({'ABCDEFGH': 'Recent A'}),
+            SignedInShell(
+              userName: 'Tester',
+              isGuest: false,
+              api: api,
+              onProfile: () {},
+            ),
+          ),
+        );
+        await tester.tap(find.text('Recent A'));
+        await tester.pump();
+        await tester.tap(find.text('Apps'));
+        if (beforeFrame) response.complete(_party('ABCDEFGH'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(JoinPartyScreen), findsNothing);
+        await tester.tap(find.text('Home'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        if (!beforeFrame) response.complete(_party('ABCDEFGH'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(JoinPartyScreen), findsNothing);
+        await tester.tap(find.text('Recent A'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(requests, 2);
+        expect(find.byType(JoinPartyScreen), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
     );
-    await tester.tap(find.text('Recent A'));
-    await tester.pump();
-    await tester.tap(find.text('Apps'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('Home'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byType(CircularProgressIndicator), findsNothing);
-    response.complete(_party('ABCDEFGH'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byType(JoinPartyScreen), findsNothing);
-    await tester.tap(find.text('Recent A'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(requests, 2);
-    expect(find.byType(JoinPartyScreen), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+  }
 
   Future<_Observer> mount(WidgetTester tester, ApiClient api) async {
     final observer = _Observer();

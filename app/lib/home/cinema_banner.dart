@@ -29,12 +29,16 @@ class CinemaMark extends StatelessWidget {
       ),
       const SizedBox(width: 9),
       Flexible(
-        child: Text(
-          'SyncRoom',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            fontSize: 21,
-            letterSpacing: -.9,
-            fontWeight: FontWeight.w700,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            'SyncRoom',
+            maxLines: 1,
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              fontSize: 21,
+              letterSpacing: -.9,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       ),

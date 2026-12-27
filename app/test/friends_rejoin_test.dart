@@ -436,9 +436,15 @@ void main() {
     );
   }
 
-  for (final returnToFriends in [false, true]) {
+  for (final (leave, returnToFriends, fails) in [
+    ('Apps', false, false),
+    ('Apps', true, false),
+    ('Back', false, false),
+    ('Back', false, true),
+  ]) {
     testWidgets(
-      'leaving Friends cancels its lookup${returnToFriends ? ' even after returning' : ''}',
+      'leaving Friends via $leave cancels its ${fails ? 'error' : 'lookup'}'
+      '${returnToFriends ? ' even after returning' : ''}',
       (tester) async {
         await prepare(tester);
         final response = Completer<http.Response>();
@@ -461,15 +467,24 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(_join(0));
         await tester.pump();
-        await tester.tap(find.text('Apps'));
-        await tester.pumpAndSettle();
+        if (leave == 'Back') {
+          expect(await tester.binding.handlePopRoute(), isTrue);
+          // The request can finish before the shell rebuilds the inactive tab.
+        } else {
+          await tester.tap(find.text('Apps'));
+          await tester.pumpAndSettle();
+        }
         if (returnToFriends) {
           await tester.tap(find.text('Friends'));
           await tester.pumpAndSettle();
         }
-        response.complete(_party('ABCDEFGH'));
+        response.complete(
+          fails ? http.Response('missing', 404) : _party('ABCDEFGH'),
+        );
         await tester.pumpAndSettle();
         expect(find.byType(JoinPartyScreen), findsNothing);
+        expect(find.textContaining('No room with that code'), findsNothing);
+        if (leave == 'Back') expect(find.text('Start party'), findsOneWidget);
         if (!returnToFriends) {
           await tester.tap(find.text('Friends'));
           await tester.pumpAndSettle();

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/api/api_client.dart';
@@ -130,6 +131,88 @@ void main() {
     expect(find.byType(JoinPartyScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('dismissing a preview cancels late accessibility activation', (
+    tester,
+  ) async {
+    final prefs = await testPrefs();
+    await prefs.bindAccount('A');
+    await mount(tester, prefs);
+    final join = tester.getSemantics(find.text('Join watch room'));
+    expect(join.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    await tester.tap(find.text('Maybe later'));
+    // The semantics tree updates on the next frame after dismissal.
+    tester.binding.renderViews.single.owner!.semanticsOwner!.performAction(
+      join.id,
+      SemanticsAction.tap,
+    );
+    await tester.pumpAndSettle();
+    expect(prefs.recentRooms, isEmpty);
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Watching'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final action in ['Back', 'Maybe later']) {
+    for (final timing in [
+      'before first frame',
+      'during animation',
+      'after transition',
+    ]) {
+      testWidgets('queued $action cannot close the room $timing', (
+        tester,
+      ) async {
+        final prefs = await testPrefs();
+        await prefs.bindAccount('A');
+        await mount(tester, prefs);
+        final exit = tester.getSemantics(
+          action == 'Back' ? find.byTooltip(action) : find.text(action),
+        );
+        expect(exit.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+        await tester.tap(find.text('Join watch room'));
+        if (timing == 'during animation') await tester.pump();
+        if (timing == 'after transition') await tester.pumpAndSettle();
+        tester.binding.renderViews.single.owner!.semanticsOwner!.performAction(
+          exit.id,
+          SemanticsAction.tap,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Watching'), findsOneWidget);
+        expect(find.text('Home'), findsNothing);
+        expect(prefs.recentRooms.single.code, 'ABCDEFGH');
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets(
+      'short landscape previews show room identity before joining at ${scale}x',
+      (tester) async {
+        tester.view.physicalSize = const Size(568, 320);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final prefs = await testPrefs();
+        await prefs.bindAccount('A');
+        await mount(tester, prefs);
+        expect(find.text('Invited room').hitTestable(), findsOneWidget);
+        expect(find.text('ROOM ABCDEFGH').hitTestable(), findsOneWidget);
+        expect(find.text('Join watch room').hitTestable(), findsOneWidget);
+        expect(find.text('Maybe later').hitTestable(), findsOneWidget);
+        final instructions = find.textContaining('Press Play yourself');
+        await tester.ensureVisible(instructions);
+        await tester.pumpAndSettle();
+        expect(instructions.hitTestable(), findsOneWidget);
+        await tester.tap(find.text('Maybe later'));
+        await tester.pumpAndSettle();
+        expect(find.text('Home'), findsOneWidget);
+        expect(prefs.recentRooms, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   for (final bind in [false, true]) {
     testWidgets('fresh ${bind ? 'account' : 'cold'} preview can still join', (

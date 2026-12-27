@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -306,6 +307,218 @@ void main() {
       expect(repo.error, isNotNull);
       expect(repo.data?.code, 'K7Q2MXA');
     });
+  });
+
+  testWidgets(
+    'a watching friend can be removed without a long press at large text',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      const name = 'Aarav with a very long last name Singh';
+      final fixture = sampleFriends();
+      final friends = fixture['friends'] as List<Map<String, Object?>>;
+      fixture['friends'] = [
+        for (var i = 0; i < 20; i++)
+          {...friends.last, 'name': 'Friend $i', 'id': 'friend-$i'},
+        {...friends.first, 'name': name, 'id': 'last'},
+      ];
+      final (api, calls) = recordingApi(
+        (req) => http.Response(jsonEncode(fixture), 200),
+      );
+      await tester.pumpWidget(
+        app(
+          await testPrefs(),
+          Scaffold(
+            body: FriendsScreen(api: api, userName: 'Alex'),
+          ),
+        ),
+      );
+      addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text(name), 250);
+      final action = find.bySemanticsLabel('Remove $name from friends');
+      await tester.scrollUntilVisible(action, 160);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .getSemantics(action)
+            .getSemanticsData()
+            .hasAction(SemanticsAction.tap),
+        isTrue,
+      );
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(find.text('Remove $name?'), findsOneWidget);
+      await tester.tap(find.text('Keep'));
+      await tester.pumpAndSettle();
+      expect(calls.where((call) => call.startsWith('DELETE')), isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('request actions state whose request will change', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      app(
+        await testPrefs(),
+        Scaffold(
+          body: FriendsScreen(
+            api: fakeApi({'GET /api/friends': sampleFriends()}),
+            userName: 'Alex',
+          ),
+        ),
+      ),
+    );
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+    await tester.pumpAndSettle();
+    for (final label in [
+      'Accept friend request from Meera',
+      'Decline friend request from Meera',
+      'Cancel friend request to Dev',
+    ]) {
+      final action = find.bySemanticsLabel(label);
+      expect(action, findsOneWidget, reason: label);
+      expect(
+        tester
+            .getSemantics(action)
+            .getSemanticsData()
+            .hasAction(SemanticsAction.tap),
+        isTrue,
+      );
+    }
+  });
+
+  testWidgets('a late add success cannot pop a screen over the request sheet', (
+    tester,
+  ) async {
+    final pending = Completer<http.Response>();
+    final (api, _) = recordingApi((request) async {
+      if (request.method == 'GET') {
+        return http.Response(jsonEncode(sampleFriends()), 200);
+      }
+      return pending.future;
+    });
+    await tester.pumpWidget(
+      app(
+        await testPrefs(),
+        Scaffold(
+          body: FriendsScreen(api: api, userName: 'Alex'),
+        ),
+      ),
+    );
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add friend'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'ABC2345');
+    await tester.tap(find.text('Send request'));
+    await tester.pump();
+    final nav = Navigator.of(tester.element(find.byType(TextField)));
+    nav.push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('Other screen')),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    pending.complete(
+      http.Response('{"status":"pending","user":{"name":"Pia"}}', 201),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(find.text('Other screen'), findsOneWidget);
+    expect(find.text('Request sent to Pia'), findsNothing);
+    nav.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Add friend'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  testWidgets('a late rejection does not mark an edited friend code invalid', (
+    tester,
+  ) async {
+    final pending = Completer<http.Response>();
+    final codes = <String>[];
+    final (api, _) = recordingApi((request) {
+      if (request.method == 'GET') {
+        return http.Response(jsonEncode(sampleFriends()), 200);
+      }
+      codes.add(
+        (jsonDecode(request.body) as Map<String, dynamic>)['code'] as String,
+      );
+      if (codes.length == 1) return pending.future;
+      return http.Response('{"status":"pending","user":{"name":"Pia"}}', 201);
+    });
+    await tester.pumpWidget(
+      app(
+        await testPrefs(),
+        Scaffold(
+          body: FriendsScreen(api: api, userName: 'Alex'),
+        ),
+      ),
+    );
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add friend'));
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+    final send = find.text('Send request');
+    await tester.enterText(field, 'ABC2345');
+    await tester.tap(send);
+    await tester.pump();
+    await tester.enterText(field, 'DEF3456');
+    await tester.testTextInput.receiveAction(TextInputAction.go);
+    await tester.pump();
+    expect(codes, ['ABC2345']);
+    pending.complete(http.Response('{"error":"not_found"}', 404));
+    await tester.pumpAndSettle();
+    expect(find.text('No one has that code'), findsNothing);
+    expect(find.text('DEF3456'), findsOneWidget);
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(codes, ['ABC2345', 'DEF3456']);
+    expect(find.text('Request sent to Pia'), findsOneWidget);
+    expect(field, findsNothing);
+  });
+
+  testWidgets('friend code errors are announced and clear during correction', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      app(
+        await testPrefs(),
+        Scaffold(
+          body: FriendsScreen(
+            api: fakeApi({'GET /api/friends': sampleFriends()}),
+            userName: 'Alex',
+          ),
+        ),
+      ),
+    );
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add friend'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('7-character friend code'), findsOneWidget);
+    await tester.tap(find.text('Send request'));
+    await tester.pumpAndSettle();
+    final error = find.text('Enter a friend code first');
+    expect(tester.getSemantics(error).flagsCollection.isLiveRegion, isTrue);
+    await tester.enterText(find.byType(TextField), 'ABCDEFG');
+    await tester.pump();
+    expect(error, findsNothing);
+    expect(
+      tester.getSemantics(find.byType(EditableText)).getSemanticsData().label,
+      contains('Friend code'),
+    );
   });
 
   testWidgets('screen shows live friends, requests and accepts', (

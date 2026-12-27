@@ -757,14 +757,14 @@ class RoomView extends StatelessWidget {
                     chatOn &&
                     box.maxWidth >= 620 &&
                     box.maxWidth > box.maxHeight;
-                // A tall IME can leave only enough space for the host editor
-                // and the pinned chat dock. Keep the native view mounted.
-                final compactHost =
+                // A tall IME can leave only enough space for the host editor or
+                // the latest messages above the dock. Keep the player mounted.
+                final compactTyping =
                     typing &&
-                    session.isHost &&
-                    !wide &&
                     box.maxHeight <
                         220 + MediaQuery.textScalerOf(context).scale(64);
+                final compactMedia =
+                    compactTyping && !wide && (chatOn || session.isHost);
                 final stageWidth = wide ? box.maxWidth * .55 : box.maxWidth;
                 final playerHeight = math.min(
                   (stageWidth - 2 * SyncRoom.pageMargin) * 9 / 16,
@@ -867,7 +867,9 @@ class RoomView extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Offstage(
-                        offstage: compactHost,
+                        // The fullscreen portal inherits accessibility from
+                        // its owner even while the keyboard covers the room.
+                        offstage: compactMedia && !covered,
                         child: _RoomMedia(
                           key: const ValueKey('room-media'),
                           session: session,
@@ -897,9 +899,9 @@ class RoomView extends StatelessWidget {
                               _SyncCard(health: health, onResync: onResync),
                             if (session.isHost && mediaId == null) hostField,
                             if (!typing) _Reactions(onReact: session.react),
-                            if (!chatOn && !compactHost) actions,
+                            if (!chatOn && !compactMedia) actions,
                             if (session.isHost && mediaId != null) hostField,
-                            if (!chatOn && compactHost) actions,
+                            if (!chatOn && compactMedia) actions,
                           ],
                         ),
                       ),
@@ -908,7 +910,7 @@ class RoomView extends StatelessWidget {
                 );
                 return Column(
                   children: [
-                    if (box.maxHeight > 200 && !compactHost)
+                    if (box.maxHeight > 200 && !compactTyping)
                       ExcludeSemantics(
                         excluding: covered,
                         child: _RoomHeader(
@@ -927,12 +929,19 @@ class RoomView extends StatelessWidget {
                       child: LayoutBuilder(
                         builder: (context, available) {
                           final height = available.maxHeight;
+                          // Reserve the extra line height in the dock without
+                          // squeezing the stage when the keyboard is up.
+                          final lineHeight = MediaQuery.textScalerOf(context)
+                              .scale(24);
+                          final extra = showActions
+                              ? math.max(0.0, lineHeight - 24)
+                              : 0.0;
                           final chatSpace = chatOn
                               ? math.min(
                                   height,
                                   math.min(
-                                    196.0,
-                                    math.max(108.0, height * .44),
+                                    196.0 + extra,
+                                    math.max(108.0, height * .44 + extra),
                                   ),
                                 )
                               : 0.0;
@@ -1675,107 +1684,115 @@ class _RoomControlsState extends State<_RoomControls> {
         border: Border.all(color: Glass.ring),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         child: LayoutBuilder(
-          builder: (context, constraints) => Row(
+          builder: (context, constraints) => OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
+            overflowAlignment: OverflowBarAlignment.center,
+            spacing: SyncRoom.gutterSm,
+            overflowSpacing: 4,
             children: [
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Tooltip(
-                    message: status == VoiceStatus.failed
-                        ? v?.hourlyLimitReached == true
-                              ? _voiceLimitMessage(context, v!)
-                              : 'Voice didn’t connect. Tap Join voice to retry.'
-                        : '',
-                    child: pending
-                        ? Semantics(
-                            liveRegion: true,
-                            label: _cancelling
-                                ? 'Cancelling voice connection'
-                                : 'Connecting to voice',
-                            child: ExcludeSemantics(
-                              child: Row(
-                                children: [
-                                  const SizedBox.square(
-                                    dimension: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Flexible(
-                                    child: Text(
-                                      _cancelling
-                                          ? 'Cancelling…'
-                                          : 'Connecting…',
-                                    ),
-                                  ),
-                                ],
+              Tooltip(
+                message: status == VoiceStatus.failed
+                    ? v?.hourlyLimitReached == true
+                          ? _voiceLimitMessage(context, v!)
+                          : 'Voice didn’t connect. Tap Join voice to retry.'
+                    : '',
+                child: pending
+                    ? Semantics(
+                        liveRegion: true,
+                        label: _cancelling
+                            ? 'Cancelling voice connection'
+                            : 'Connecting to voice',
+                        child: ExcludeSemantics(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               ),
-                            ),
-                          )
-                        : StatusPill(
-                            label,
-                            tone: inCall || v == null
-                                ? PillTone.mint
-                                : PillTone.neutral,
-                            icon: v == null ? Icons.groups : Icons.graphic_eq,
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  _cancelling ? 'Cancelling…' : 'Connecting…',
+                                ),
+                              ),
+                            ],
                           ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: SyncRoom.gutterSm),
-              if (v != null) ...[
-                if (pending)
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                    ),
-                    onPressed: _cancelling ? null : () => _cancelJoin(v),
-                    child: const Text('Cancel'),
-                  )
-                else if (inCall) ...[
-                  GlassIconButton(
-                    size: 48,
-                    icon: Icons.call_end,
-                    tooltip: 'Leave voice',
-                    iconColor: s.error,
-                    onPressed: v.leave,
-                  ),
-                ] else
-                  GlassPillButton(
-                    dense: true,
-                    icon: Icons.mic,
-                    label: 'Join voice',
-                    onPressed: () => _joinVoice(v),
-                  ),
-                const SizedBox(width: 4),
-              ],
-              if (session.isHost && session.members.length > 1) ...[
-                if (v != null ||
-                    (constraints.maxWidth < 360 &&
-                        MediaQuery.textScalerOf(context).scale(14) > 14))
-                  Semantics(
-                    label: 'Pass remote',
-                    button: true,
-                    onTap: onPassRemote,
-                    child: ExcludeSemantics(
-                      child: GlassIconButton(
-                        icon: Icons.swap_horiz,
-                        tooltip: 'Pass remote',
-                        size: 48,
-                        onPressed: onPassRemote,
+                        ),
+                      )
+                    : StatusPill(
+                        label,
+                        tone: inCall || v == null
+                            ? PillTone.mint
+                            : PillTone.neutral,
+                        icon: v == null ? Icons.groups : Icons.graphic_eq,
                       ),
-                    ),
-                  )
-                else
-                  GlassPillButton(
-                    dense: true,
-                    label: 'Pass remote',
-                    onPressed: onPassRemote,
-                  ),
-              ],
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (v != null) ...[
+                    if (pending)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                        ),
+                        onPressed: _cancelling ? null : () => _cancelJoin(v),
+                        child: const Text('Cancel'),
+                      )
+                    else if (inCall) ...[
+                      GlassIconButton(
+                        size: 48,
+                        icon: Icons.call_end,
+                        tooltip: 'Leave voice',
+                        iconColor: s.error,
+                        onPressed: v.leave,
+                      ),
+                    ] else
+                      Flexible(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: GlassPillButton(
+                            dense: true,
+                            icon: Icons.mic,
+                            label: 'Join voice',
+                            onPressed: () => _joinVoice(v),
+                          ),
+                        ),
+                      ),
+                    const SizedBox(width: 4),
+                  ],
+                  if (session.isHost && session.members.length > 1) ...[
+                    if (v != null ||
+                        (constraints.maxWidth < 360 &&
+                            MediaQuery.textScalerOf(context).scale(14) > 14))
+                      Semantics(
+                        label: 'Pass remote',
+                        button: true,
+                        onTap: onPassRemote,
+                        child: ExcludeSemantics(
+                          child: GlassIconButton(
+                            icon: Icons.swap_horiz,
+                            tooltip: 'Pass remote',
+                            size: 48,
+                            onPressed: onPassRemote,
+                          ),
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: GlassPillButton(
+                          label: 'Pass remote',
+                          onPressed: onPassRemote,
+                        ),
+                      ),
+                  ],
+                ],
+              ),
             ],
           ),
         ),
@@ -1842,30 +1859,36 @@ class _Reactions extends StatelessWidget {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: SyncRoom.pageMargin),
-      child: Wrap(
-        alignment: WrapAlignment.spaceEvenly,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text(
-            'React',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          for (final (icon, color, emoji, name) in _items)
-            IconButton(
-              icon: Icon(icon),
-              style: IconButton.styleFrom(
-                minimumSize: const Size.square(48),
-                visualDensity: VisualDensity.standard,
+      child: LayoutBuilder(
+        builder: (context, box) => Wrap(
+          alignment: WrapAlignment.spaceEvenly,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            // Let the named reaction buttons keep a single row when the
+            // optional caption would push the last one below the stage.
+            if (box.maxWidth >=
+                48 * _items.length + MediaQuery.textScalerOf(context).scale(40))
+              Text(
+                'React',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
-              color: theme.brightness == Brightness.dark
-                  ? color
-                  : Color.alphaBlend(Colors.black54, color),
-              tooltip: '$name reaction',
-              onPressed: () => onReact(emoji),
-            ),
-        ],
+            for (final (icon, color, emoji, name) in _items)
+              IconButton(
+                icon: Icon(icon),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size.square(48),
+                  visualDensity: VisualDensity.standard,
+                ),
+                color: theme.brightness == Brightness.dark
+                    ? color
+                    : Color.alphaBlend(Colors.black54, color),
+                tooltip: '$name reaction',
+                onPressed: () => onReact(emoji),
+              ),
+          ],
+        ),
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -28,8 +29,9 @@ void main() {
 
   Future<NavigatorState> mount(
     WidgetTester tester,
-    Future<http.Response> Function(http.Request) respond,
-  ) async {
+    Future<http.Response> Function(http.Request) respond, {
+    bool enterCode = true,
+  }) async {
     final api = ApiClient(
       base: Uri.parse('http://test'),
       token: () async => 'test',
@@ -55,7 +57,7 @@ void main() {
     );
     await tester.tap(find.text('Enter code'));
     await settle(tester);
-    await tester.enterText(find.byType(TextField), 'ABCDEFGH');
+    if (enterCode) await tester.enterText(find.byType(TextField), 'ABCDEFGH');
     return Navigator.of(tester.element(find.byType(TextField)));
   }
 
@@ -86,6 +88,79 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   }
+
+  testWidgets('a queued Close does not pop a route covering the code sheet', (
+    tester,
+  ) async {
+    final navigator = await mount(tester, (_) async => _party('ABCDEFGH'));
+    final close = tester
+        .widget<CloseButton>(find.byType(CloseButton))
+        .onPressed!;
+    final covered = cover(tester, navigator);
+    close();
+    await covered;
+    expect(find.text('Another page'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    navigator.pop();
+    await settle(tester);
+    expectIdle(tester);
+  });
+
+  testWidgets('a close action cancels lookup with the keyboard open', (
+    tester,
+  ) async {
+    tester.view.physicalSize = phone;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final response = Completer<http.Response>();
+    await mount(tester, (_) => response.future);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 330);
+    await tester.pumpAndSettle();
+    expect(find.text('Preview room').hitTestable(), findsOneWidget);
+    await submit(tester);
+    final close = find.byTooltip('Close');
+    expect(close.hitTestable(), findsOneWidget);
+    await tester.tap(close);
+    await settle(tester);
+    response.complete(_party('ABCDEFGH'));
+    await settle(tester);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byType(JoinPartyScreen), findsNothing);
+    expect(find.text('Enter code'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'the empty code field shows its whole label at double text size',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await mount(tester, (_) async => _party('ABCDEFGH'), enterCode: false);
+      final label = find.descendant(
+        of: find.byType(TextField),
+        matching: find.textContaining('or invite'),
+      );
+      await tester.ensureVisible(label);
+      await tester.pumpAndSettle();
+      expect(
+        tester.renderObject<RenderParagraph>(label).didExceedMaxLines,
+        isFalse,
+      );
+      final fieldBounds = tester.getRect(find.byType(TextField));
+      expect(
+        tester.getTopLeft(label).dy,
+        greaterThanOrEqualTo(fieldBounds.top),
+      );
+      expect(
+        tester.getBottomRight(label).dy,
+        lessThanOrEqualTo(fieldBounds.bottom),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('a successful code lookup opens once despite duplicate submits', (
     tester,
