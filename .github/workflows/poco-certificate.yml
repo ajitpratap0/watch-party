@@ -1,0 +1,167 @@
+name: Check POCO phone-test certificate
+
+"on":
+  workflow_dispatch: {}
+
+permissions: {}
+
+# Leave dispatch blocked until the owner pins a reviewed main SHA and an
+# independent environment reviewer. Neither value is a dispatch input.
+env:
+  REVIEWED_SHA: ${{ vars.POCO_CERT_REVIEWED_SHA }}
+  REVIEWER_ID: ${{ vars.POCO_CERT_REVIEWER_ID }}
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      # Referencing an absent environment directly could create one without rules.
+      - &guard
+        name: Verify the reviewed revision and approval policy
+        shell: python
+        run: |
+          import http.client
+          import json
+          import os
+          import re
+
+          env = os.environ
+          repo = "ajitpratap0/watch-party"
+          gate = "poco-certificate"
+
+          def require(condition):
+              if not condition:
+                  raise ValueError()
+
+          def read(path):
+              # Public metadata only. No token, redirects or response logging.
+              client = http.client.HTTPSConnection("api.github.com", timeout=10)
+              try:
+                  client.request("GET", "/repos/" + repo + path, headers={
+                      "User-Agent": "watch-party-certificate-check",
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2026-03-10",
+                  })
+                  response = client.getresponse()
+                  require(response.status == 200)
+                  return json.load(response)
+              finally:
+                  client.close()
+
+          try:
+              require(env["GITHUB_EVENT_NAME"] == "workflow_dispatch")
+              require(env["GITHUB_REPOSITORY"] == repo and env["GITHUB_REPOSITORY_ID"] == "1490151297")
+              require(env["GITHUB_REF"] == "refs/heads/main" and env["GITHUB_REF_PROTECTED"] == "true")
+              require(env["GITHUB_RUN_ATTEMPT"] == "1" and not env.get("RUNNER_DEBUG"))
+              require(env["GITHUB_JOB"] in ("preflight", "certificate"))
+              sha = env["REVIEWED_SHA"]
+              require(re.fullmatch("[0-9a-f]{40}", sha) and sha == env["GITHUB_SHA"] == env["GITHUB_WORKFLOW_SHA"])
+              reviewer = int(env["REVIEWER_ID"])
+              require(reviewer > 0 and reviewer != int(env["GITHUB_ACTOR_ID"]))
+
+              target = read("/environments/" + gate)
+              require(target["name"] == gate and target["id"] > 0)
+              policy = target["deployment_branch_policy"]
+              require(policy["protected_branches"] is True and policy["custom_branch_policies"] is False)
+              rule, = [r for r in target["protection_rules"] if r["type"] == "required_reviewers"]
+              require(rule["prevent_self_review"] is True)
+              user, = rule["reviewers"]
+              require(user["type"] == "User" and user["reviewer"]["id"] == reviewer)
+
+              if env["GITHUB_JOB"] == "certificate":
+                  # Require an explicit independent approval of this environment.
+                  review, = read("/actions/runs/" + str(int(env["GITHUB_RUN_ID"])) + "/approvals")
+                  require(review["state"] == "approved" and review["user"]["id"] == reviewer)
+                  approved, = review["environments"]
+                  require(approved["id"] == target["id"] and approved["name"] == gate)
+
+              main = read("/branches/main")
+              require(main["protected"] is True and main["commit"]["sha"] == sha)
+          except Exception:
+              raise SystemExit("Certificate check blocked by policy.") from None
+
+  # Isolate the approval from the lookup. Environment secrets with the same
+  # names would otherwise take precedence over the old repository inputs.
+  approval:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    environment:
+      name: poco-certificate
+      deployment: false
+    steps:
+      - run: "true"
+
+  certificate:
+    needs: approval
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - *guard
+      - name: Prepare the certificate reader without credentials
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/CertificateCheck.java" <<'JAVA'
+          import java.io.ByteArrayInputStream;
+          import java.security.KeyStore;
+          import java.security.MessageDigest;
+          import java.security.cert.X509Certificate;
+          import java.util.Arrays;
+          import java.util.Base64;
+          import java.util.HexFormat;
+
+          final class CertificateCheck {
+              // SHA-256 of the installed POCO signer's DER certificate.
+              static final String EXPECTED = "593c8bd421f41b446c96645e06c72de9537125b4ef6835e8e3b2ffb29274b242";
+              static final String ALIAS = "watchparty-test";
+
+              static boolean matches(KeyStore store, byte[] expected) throws Exception {
+                  if (!store.entryInstanceOf(ALIAS, KeyStore.PrivateKeyEntry.class)) return false;
+                  if (!(store.getCertificate(ALIAS) instanceof X509Certificate leaf)) return false;
+                  byte[] digest = MessageDigest.getInstance("SHA-256").digest(leaf.getEncoded());
+                  return MessageDigest.isEqual(digest, expected);
+              }
+
+              static boolean inspect() throws Exception {
+                  String input = System.getenv("STORE_B64");
+                  String password = System.getenv("STORE_PASSWORD");
+                  if (input == null || input.isBlank() || password == null || password.isEmpty()) {
+                      throw new IllegalArgumentException();
+                  }
+                  byte[] bytes = Base64.getDecoder().decode(input.replaceAll("\\s", ""));
+                  char[] pass = password.toCharArray();
+                  try {
+                      KeyStore store = KeyStore.getInstance(bytes[0] == 0x30 ? "PKCS12" : "JKS");
+                      store.load(new ByteArrayInputStream(bytes), pass);
+                      return matches(store, HexFormat.of().parseHex(EXPECTED));
+                  } finally {
+                      Arrays.fill(bytes, (byte) 0);
+                      Arrays.fill(pass, '\0');
+                  }
+              }
+
+              public static void main(String[] args) {
+                  try {
+                      if (inspect()) {
+                          System.out.println("MATCH");
+                          return;
+                      }
+                      System.out.println("MISMATCH");
+                      System.exit(1);
+                  } catch (Exception ignored) {
+                      System.out.println("UNAVAILABLE");
+                      System.exit(2);
+                  }
+              }
+          }
+          JAVA
+          "$JAVA_HOME_17_X64/bin/javac" -d "$RUNNER_TEMP" "$RUNNER_TEMP/CertificateCheck.java"
+
+      - name: Compare only the phone-test certificate
+        shell: bash
+        env:
+          STORE_B64: ${{ secrets.ANDROID_TEST_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_TEST_KEYSTORE_PASSWORD }}
+        run: |
+          exec "$JAVA_HOME_17_X64/bin/java" -XX:-UsePerfData -cp "$RUNNER_TEMP" CertificateCheck 2>/dev/null
