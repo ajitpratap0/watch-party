@@ -59,9 +59,9 @@ android {
             if (testKeystore != null) signingConfig = signingConfigs.getByName("phoneTest")
         }
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Hand off an unsigned APK for separate, approved signing.
+            // Neither the runner's debug key nor phoneTest belongs here.
+            signingConfig = null
         }
     }
 }

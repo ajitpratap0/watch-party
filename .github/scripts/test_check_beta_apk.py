@@ -10,7 +10,9 @@ import unittest
 from unittest.mock import patch
 
 import check_beta_apk as guard
-from test_check_android_telemetry import APP_ID, COMPILED, FLAGS, MAPPING_ID, TABLE
+from test_check_android_telemetry import (
+    APP_ID, COMPILED, FLAGS, LEGACY, MAPPING_ID, MODERN, TABLE,
+)
 
 
 PACKAGE = "app.watchparty.watch_party"
@@ -57,6 +59,8 @@ class BetaApkTest(unittest.TestCase):
             "apksigner": CERT,
             "apkanalyzer": XML,
             "aapt2": TABLE,
+            "/res/xml/backup_rules.xml": LEGACY,
+            "/res/Ab.xml": MODERN,
         }
         runner = patch("subprocess.run", side_effect=self.run_sdk)
         self.run_mock = runner.start()
@@ -69,7 +73,8 @@ class BetaApkTest(unittest.TestCase):
         snapshot = Path(command[-1])
         self.assertNotEqual(snapshot, self.apk)
         self.assertEqual(snapshot.read_bytes(), DATA)
-        output = self.output[Path(command[0]).name]
+        key = command[-2] if command[1:3] == ["resources", "xml"] else Path(command[0]).name
+        output = self.output[key]
         return subprocess.CompletedProcess(command, 0, stdout=output, stderr="private fixture")
 
     def reject(self, args=None):
@@ -98,7 +103,9 @@ class BetaApkTest(unittest.TestCase):
             [
                 [self.tools / "apksigner", "verify", "--print-certs", snapshot],
                 [self.analyzer, "manifest", "print", snapshot],
-                [self.tools / "aapt2", "dump", "resources", "--no-values", snapshot],
+                [self.tools / "aapt2", "dump", "resources", snapshot],
+                [self.analyzer, "resources", "xml", "--file", "/res/xml/backup_rules.xml", snapshot],
+                [self.analyzer, "resources", "xml", "--file", "/res/Ab.xml", snapshot],
             ],
         )
         self.assertFalse(Path(snapshot).exists())
@@ -175,10 +182,51 @@ class BetaApkTest(unittest.TestCase):
                     )
                     self.reject()
 
+    def test_reject_split_apks_and_bases_requiring_splits(self):
+        for attribute in (
+            'split="config.en"',
+            'split=""',
+            'configForSplit="feature"',
+            'android:isFeatureSplit="true"',
+            'android:isSplitRequired="true"',
+            'android:isSplitRequired="@bool/override"',
+            'android:requiredSplitTypes="base__abi,base__density"',
+            'android:requiredSplitTypes=""',
+        ):
+            with self.subTest(attribute=attribute):
+                self.output["apkanalyzer"] = XML.replace("<manifest ", f"<manifest {attribute} ")
+                self.reject()
+        for element in ('<uses-split android:name="feature"/>', "<uses-split/>"):
+            with self.subTest(element=element):
+                self.output["apkanalyzer"] = XML.replace("</manifest>", element + "</manifest>")
+                self.reject()
+        self.output["apkanalyzer"] = XML.replace(
+            "<application ", '<application android:isSplitRequired="true" '
+        )
+        self.reject()
+
+    def test_accept_standalone_abi_apk_without_required_splits(self):
+        self.apk = self.apk.rename(self.root / "app-arm64-v8a-release.apk")
+        self.args[1] = str(self.apk)
+        self.args[5] = "2042"
+        self.output["apkanalyzer"] = XML.replace(
+            'android:versionCode="42"',
+            'android:versionCode="2042" android:isFeatureSplit="false" '
+            'android:isSplitRequired="false" android:splitTypes="base__abi"',
+        )
+        with redirect_stdout(io.StringIO()) as out:
+            guard.main(self.args)
+        self.assertIn(f"PASS package={PACKAGE} versionCode=2042 ", out.getvalue())
+
     def test_require_both_resources(self):
         for table in (APP_ID, MAPPING_ID):
             self.output["aapt2"] = TABLE.replace(table, "")
             self.reject()
+
+    def test_reject_altered_backup_policy_even_when_manifest_ids_match(self):
+        for path in ("/res/xml/backup_rules.xml", "/res/Ab.xml"):
+            with self.subTest(path=path), patch.dict(self.output, {path: "<private fixture>"}):
+                self.reject()
 
     def test_sdk_failure_does_not_disclose_input_or_diagnostics(self):
         for error in (
@@ -208,7 +256,8 @@ class BetaApkTest(unittest.TestCase):
 
             def mutate(command, target=target, **kwargs):
                 result = self.run_sdk(command, **kwargs)
-                if Path(command[0]).name == "aapt2":
+                # Mutate after the final SDK read, before the identity checks.
+                if command[-2] == "/res/Ab.xml":
                     path = self.apk if target == "source" else Path(command[-1])
                     path.chmod(0o600)
                     path.write_bytes(b"changed")

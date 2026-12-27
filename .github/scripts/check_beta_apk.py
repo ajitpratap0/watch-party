@@ -9,7 +9,13 @@ import stat
 import subprocess
 import tempfile
 
-from check_android_telemetry import ANDROID, check_manifest, check_resources
+from check_android_telemetry import (
+    ANDROID,
+    check_backup_contents,
+    check_manifest,
+    check_resources,
+    resource_index,
+)
 
 
 PACKAGE = "app.watchparty.watch_party"
@@ -88,6 +94,18 @@ def check_package(xml, code, table):
     ):
         raise SystemExit("Unexpected APK package or version code.")
     app = root.find("application")
+    # The beta channel delivers one file. A standalone ABI build can offer
+    # splitTypes, but it must not be a split or depend on another APK.
+    if (
+        "split" in root.attrib
+        or "configForSplit" in root.attrib
+        or root.get(ANDROID + "isFeatureSplit", "false") != "false"
+        or root.get(ANDROID + "isSplitRequired", "false") != "false"
+        or ANDROID + "requiredSplitTypes" in root.attrib
+        or root.find("uses-split") is not None
+        or app.get(ANDROID + "isSplitRequired", "false") != "false"
+    ):
+        raise SystemExit("Expected a standalone APK with no required splits.")
     flags = ("debuggable", "testOnly")
     if any(app.get(ANDROID + key, "false") != "false" for key in flags):
         raise SystemExit("Expected a non-debuggable, non-test-only application.")
@@ -111,9 +129,12 @@ def verify(snapshot, fingerprint, code):
     report = inspect(build / "apksigner", "verify", "--print-certs", snapshot)
     check_signer(report, fingerprint)
     xml = inspect(analyzer, "manifest", "print", snapshot)
-    table = inspect(build / "aapt2", "dump", "resources", "--no-values", snapshot)
+    table, policies = resource_index(inspect(build / "aapt2", "dump", "resources", snapshot))
     check_package(xml, code, table)
     check_resources(table)
+    check_backup_contents(
+        policies, lambda path: inspect(analyzer, "resources", "xml", "--file", path, snapshot)
+    )
 
 
 def file_identity(info):
