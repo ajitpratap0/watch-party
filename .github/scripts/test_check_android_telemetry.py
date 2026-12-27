@@ -40,11 +40,38 @@ APP_ID = "    resource 0x7f010000 string/google_app_id"
 MAPPING_ID = "    resource 0x7f010001 string/com.google.firebase.crashlytics.mapping_file_id"
 
 
+RULES = "    resource 0x7f120000 xml/backup_rules"
+EXTRACTION = "    resource 0x7f120001 xml/data_extraction_rules"
+TABLE = "\n".join((APP_ID, MAPPING_ID, RULES, EXTRACTION))
+COMPILED = MANIFEST.replace("@xml/backup_rules", "@ref/0x7f120000").replace(
+    "@xml/data_extraction_rules", "@ref/0x7f120001"
+)
+
+
 class PackagedDefaultsTest(unittest.TestCase):
     def test_packaged_backup_rules_must_be_attached(self):
         for name in ("backup_rules", "data_extraction_rules"):
             with self.subTest(name=name), self.assertRaises(SystemExit):
-                guard.check_manifest(MANIFEST.replace("@xml/" + name, "false"))
+                guard.check_manifest(MANIFEST.replace("@xml/" + name, "false"), TABLE)
+
+    def test_compiled_policy_ids_must_match_the_packaged_xml_resources(self):
+        guard.check_manifest(COMPILED, TABLE)
+        guard.check_manifest(COMPILED.replace("@ref/", "@"), TABLE)
+        guard.check_manifest(MANIFEST, TABLE)
+        for table in (
+            TABLE.replace(RULES, ""),
+            TABLE.replace(EXTRACTION, ""),
+            TABLE.replace("0x7f120000", "0x7f120001"),
+            TABLE.replace("xml/backup_rules", "string/backup_rules"),
+            TABLE.replace("xml/backup_rules", "xml/backup_rules_other"),
+            TABLE + "\n    resource 0x7f120000 xml/other",
+            TABLE + "\n    resource 0x7f120002 xml/backup_rules",
+        ):
+            with self.subTest(table=table), self.assertRaises(SystemExit):
+                guard.check_manifest(COMPILED, table)
+        for ref in ("@ref/0x7f120001", "@ref/0x00000000", "@xml/other", "true", ""):
+            with self.subTest(ref=ref), self.assertRaises(SystemExit):
+                guard.check_manifest(COMPILED.replace("@ref/0x7f120000", ref), TABLE)
 
     def test_only_reporting_state_is_excluded_from_each_transfer_path(self):
         source = Path(__file__).resolve().parents[2] / "app/android/app/src/main"
@@ -86,7 +113,7 @@ class PackagedDefaultsTest(unittest.TestCase):
         glob.return_value = [latest, Path("/sdk/build-tools/35.0.0/aapt2")]
         run.side_effect = [
             subprocess.CompletedProcess([], 0, stdout=data)
-            for data in (MANIFEST, f"{APP_ID}\n{MAPPING_ID}")
+            for data in (COMPILED, TABLE)
         ]
         guard.main()
         analyzer = Path("/sdk/cmdline-tools/latest/bin/apkanalyzer")
@@ -113,7 +140,7 @@ class PackagedDefaultsTest(unittest.TestCase):
             ):
                 with self.subTest(flag=flag, replacement=replacement):
                     with self.assertRaises(SystemExit):
-                        guard.check_manifest(MANIFEST.replace(flag, replacement))
+                        guard.check_manifest(MANIFEST.replace(flag, replacement), TABLE)
 
     def test_denied_permissions_including_sdk_specific(self):
         for name in (
@@ -125,7 +152,7 @@ class PackagedDefaultsTest(unittest.TestCase):
                 node = f'<{tag} android:name="{name}"/>'
                 with self.subTest(name=name, tag=tag), self.assertRaises(SystemExit):
                     xml = MANIFEST.replace("<application ", node + "<application ")
-                    guard.check_manifest(xml)
+                    guard.check_manifest(xml, TABLE)
 
     def test_provider_and_messaging_merge(self):
         provider = "com.google.firebase.provider.FirebaseInitProvider"
@@ -138,7 +165,7 @@ class PackagedDefaultsTest(unittest.TestCase):
             MANIFEST.replace("<provider ", '<provider android:enabled="false" '),
         ):
             with self.assertRaises(SystemExit):
-                guard.check_manifest(xml)
+                guard.check_manifest(xml, TABLE)
 
     def test_each_resource_requires_an_exact_string_entry(self):
         for required, other in ((APP_ID, MAPPING_ID), (MAPPING_ID, APP_ID)):
@@ -161,7 +188,7 @@ class PackagedDefaultsTest(unittest.TestCase):
                     guard.inspect_apk("apkanalyzer", "manifest", "print")
             self.assertNotIn("synthetic", str(exc.exception))
         with self.assertRaises(SystemExit) as exc:
-            guard.check_manifest("<synthetic>")
+            guard.check_manifest("<synthetic>", TABLE)
         self.assertNotIn("synthetic", str(exc.exception))
 
 

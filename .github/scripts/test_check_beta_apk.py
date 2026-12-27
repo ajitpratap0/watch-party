@@ -10,11 +10,11 @@ import unittest
 from unittest.mock import patch
 
 import check_beta_apk as guard
-from test_check_android_telemetry import APP_ID, FLAGS, MANIFEST, MAPPING_ID
+from test_check_android_telemetry import APP_ID, COMPILED, FLAGS, MAPPING_ID, TABLE
 
 
 PACKAGE = "app.watchparty.watch_party"
-XML = MANIFEST.replace(
+XML = COMPILED.replace(
     'package="synthetic"', f'package="{PACKAGE}" android:versionCode="42"'
 )
 FINGERPRINT = "ab12" * 16
@@ -56,7 +56,7 @@ class BetaApkTest(unittest.TestCase):
         self.output = {
             "apksigner": CERT,
             "apkanalyzer": XML,
-            "aapt2": f"{APP_ID}\n{MAPPING_ID}",
+            "aapt2": TABLE,
         }
         runner = patch("subprocess.run", side_effect=self.run_sdk)
         self.run_mock = runner.start()
@@ -177,7 +177,7 @@ class BetaApkTest(unittest.TestCase):
 
     def test_require_both_resources(self):
         for table in (APP_ID, MAPPING_ID):
-            self.output["aapt2"] = table
+            self.output["aapt2"] = TABLE.replace(table, "")
             self.reject()
 
     def test_sdk_failure_does_not_disclose_input_or_diagnostics(self):

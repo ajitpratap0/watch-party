@@ -113,11 +113,19 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: server/package-lock.json
-      - uses: subosito/flutter-action@v2
+      - id: flutter
+        uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+          pub-cache: 'false'
+      # The app job already saves this cache. Avoid a recursive lockfile
+      # scan after integration tests, when emulator files may be changing.
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
+          key: ${{ steps.flutter.outputs.PUB-CACHE-KEY }}-${{ hashFiles('app/pubspec.lock') }}
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 21 }
       - name: Cache Firebase emulators

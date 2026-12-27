@@ -8,7 +8,6 @@ import re
 import stat
 import subprocess
 import tempfile
-from xml.etree import ElementTree
 
 from check_android_telemetry import ANDROID, check_manifest, check_resources
 
@@ -80,9 +79,8 @@ def check_signer(report, expected):
         raise SystemExit("Expected one approved non-debug APK signer.")
 
 
-def check_package(xml, code):
-    check_manifest(xml)
-    root = ElementTree.fromstring(xml)
+def check_package(xml, code, table):
+    root = check_manifest(xml, table)
     if (
         root.get("package") != PACKAGE
         or root.get(ANDROID + "versionCode") != code
@@ -112,8 +110,9 @@ def verify(snapshot, fingerprint, code):
     build = tools[max(tools)]
     report = inspect(build / "apksigner", "verify", "--print-certs", snapshot)
     check_signer(report, fingerprint)
-    check_package(inspect(analyzer, "manifest", "print", snapshot), code)
+    xml = inspect(analyzer, "manifest", "print", snapshot)
     table = inspect(build / "aapt2", "dump", "resources", "--no-values", snapshot)
+    check_package(xml, code, table)
     check_resources(table)
 
 
