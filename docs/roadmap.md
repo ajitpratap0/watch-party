@@ -23,7 +23,14 @@ passed [CI](https://github.com/ajitpratap0/watch-party/actions/runs/51986505273)
 It includes the [public build restrictions](https://github.com/ajitpratap0/watch-party/pull/131),
 [600-sample drift tests](https://github.com/ajitpratap0/watch-party/pull/130)
 and [invite feedback](https://github.com/ajitpratap0/watch-party/pull/129).
-We still need signed builds, two-phone results and a resolution of the voice target.
+
+The [next verified revision](https://github.com/ajitpratap0/watch-party/actions/runs/52011839312)
+(`ba993c8`) includes [account isolation](https://github.com/ajitpratap0/watch-party/pull/132),
+[playback recovery](https://github.com/ajitpratap0/watch-party/pull/134) and
+[optional reporting](https://github.com/ajitpratap0/watch-party/pull/135).
+CI passed with debug Android and unsigned iOS builds. The next gate is a
+[verified signed Android candidate](deployment.md#private-android-beta-preflight).
+Two-phone results and the public release voice target remain open.
 
 | Order | Owner and work | Exit evidence |
 |---|---|---|

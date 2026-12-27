@@ -29,7 +29,25 @@ DENIED = {
 MESSAGING = "io.flutter.plugins.firebase.messaging.FlutterFirebaseMessaging"
 
 
-def check_manifest(xml):
+def check_backup_references(app, table):
+    # apkanalyzer can print @ref/0x... for a compiled XML reference.
+    # Resolve it against this APK's table, never a hardcoded build ID.
+    entries = re.findall(
+        r"^[ \t]*resource[ \t]+(0x[\da-fA-F]{8})[ \t]+(\S+)", table, re.MULTILINE
+    )
+    for key, resource in (
+        ("fullBackupContent", "xml/backup_rules"),
+        ("dataExtractionRules", "xml/data_extraction_rules"),
+    ):
+        ids = [value.lower() for value, name in entries if name == resource]
+        if len(ids) != 1 or sum(value.lower() == ids[0] for value, _ in entries) != 1:
+            raise SystemExit(f"Missing or ambiguous packaged policy for {key}.")
+        ref = app.get(ANDROID + key, "")
+        if ref != "@" + resource and ref.lower() not in ("@" + ids[0], "@ref/" + ids[0]):
+            raise SystemExit(f"Unexpected packaged backup policy for {key}.")
+
+
+def check_manifest(xml, table):
     try:
         root = ElementTree.fromstring(xml)
     except ElementTree.ParseError:
@@ -38,6 +56,7 @@ def check_manifest(xml):
     if root.tag != "manifest" or len(apps) != 1:
         raise SystemExit("Expected one application in the packaged manifest.")
     app = apps[0]
+    check_backup_references(app, table)
     for key in DEFAULTS:
         flags = [node for node in app.findall("meta-data") if node.get(NAME) == key]
         if (
@@ -59,6 +78,7 @@ def check_manifest(xml):
         nodes = [node for node in app.findall(tag) if node.get(NAME) == name]
         if len(nodes) != 1 or nodes[0].get(ANDROID + "enabled", "true") != "true":
             raise SystemExit(f"Expected an enabled Flutter messaging {tag}.")
+    return root
 
 
 def check_resources(table):
@@ -99,8 +119,10 @@ def main():
     }
     if not tools:
         raise SystemExit("Android SDK Build Tools missing aapt2.")
-    check_manifest(inspect_apk(analyzer, "manifest", "print"))
-    check_resources(inspect_apk(tools[max(tools)], "dump", "resources", "--no-values"))
+    xml = inspect_apk(analyzer, "manifest", "print")
+    table = inspect_apk(tools[max(tools)], "dump", "resources", "--no-values")
+    check_manifest(xml, table)
+    check_resources(table)
 
 
 if __name__ == "__main__":

@@ -219,9 +219,10 @@ The app requests notification permission the first time a user enters a room.
 Android 13 and newer require runtime permission. The Android app and Worker
 use the `party_invites` notification channel.
 
-For iOS, configure an APNs key in Firebase. In Xcode, enable **Push
-Notifications** and **Background Modes → Remote notifications** for the
-signed app. Complete provisioning for the target team and install the build.
+For iOS, the Release target requests production push notifications. The app
+declares background fetch and remote notifications for [Firebase messaging](https://firebase.google.com/docs/cloud-messaging/flutter/client).
+The Apple team must enable push for the app ID, authorize the provisioning
+profile and configure APNs in Firebase. Check the exported app before installation.
 
 With two accepted friends signed in, enter a room on the sending phone, select
 the recipient in the invite sheet and tap **Send**. On the recipient, tapping
@@ -301,11 +302,24 @@ that the app opens its preview.
 
 ### iOS Universal Links
 
-Set `APPLE_TEAM_ID` to the provisioning team's ten-character ID and deploy.
-In Xcode, open **Runner → Signing & Capabilities**, choose a team supporting
-**Associated Domains**, add that capability and enter
-`applinks:watch-party.watchparty-f3678.workers.dev`. Personal teams can test
-the app by entering the room code.
+The Runner Release target requests `applinks:watch-party.watchparty-f3678.workers.dev`
+in [Runner.entitlements](../app/ios/Runner/Runner.entitlements). Debug and
+Profile builds can still use a room code. Confirm that the approved Apple team
+and profile authorize **Associated Domains** and production push. The deployed
+Worker needs the matching ten-character `APPLE_TEAM_ID`.
+
+On a Mac, check the exported, signed device app from the repository root.
+Use the team ID from the approved release record and the HTTPS invite origin.
+
+```sh
+python3 -B .github/scripts/check_ios_candidate.py \
+  --app "$EXPORTED_APP" --team-id "$APPLE_TEAM_ID" --invite-origin "$INVITE_BASE"
+```
+
+This checks the signature, bundle and team, push environment, invite host,
+Google callback, messaging modes and reporting defaults. It assumes the
+team ID is the app ID prefix. A successful result leaves profile validity,
+the distribution channel, APNs delivery and real link routing to verify.
 
 Keep `FlutterDeepLinkingEnabled` set to `false` in the built app's `Info.plist`
 so `app_links` handles incoming invites. Preserve the Google sign-in callback
@@ -366,11 +380,25 @@ a distribution build.
    Leave `AUTH_EMULATOR` unset. With invalid settings the Dart entry point
    stops before initializing Firebase, authentication, links or push. Native
    plugins can attach earlier. Check host ownership, reachability and signing separately.
-3. Check the package `app.watchparty.watch_party`, version code and signer
-   against the approved record. Reject a debuggable app, unexpected signer
-   or a digest that differs from the reviewed APK. Confirm clean install and
-   compatible upgrade on controlled devices. Test sign-in and link routing.
-   Complete the [Android entry checklist](roadmap.md#private-android-beta-entry).
+3. Check the **signed** APK offline from the repository root on macOS or
+   Linux. Set `ANDROID_HOME` to the SDK with Android command-line tools
+   (`latest`) and stable Build Tools. Use the public certificate SHA-256 from
+   the approved signer record, independently of the file being checked.
+   Use the previous distributed version code, or zero for a first build.
+
+   ```sh
+   python3 -B .github/scripts/check_beta_apk.py --apk "$APK" \
+     --signer-sha256 "$EXPECTED_CERT_SHA256" --version-code "$VERSION_CODE" \
+     --previous-version-code "$PREVIOUS_VERSION_CODE"
+   ```
+
+   The check requires one approved non-debug signer, package
+   `app.watchparty.watch_party`, an increasing version code, a non-debuggable
+   app and packaged reporting safeguards. Record the printed **file** SHA-256
+   privately. Recheck that digest immediately before upload. Verify the
+   source revision and build origins separately. Test clean installation,
+   compatible upgrade, sign-in and links on controlled devices. Complete
+   the [Android entry checklist](roadmap.md#private-android-beta-entry).
 4. Only after approval, the release owner selects the matching Firebase app
    and the verified APK. Limit the audience to the approved tester group.
    Review the recipient list and release notes before distribution, which
@@ -399,6 +427,13 @@ own review on the [candidate](candidate-run.md#optional-sharing).
 Turning sharing off cannot retract reports already sent. Crashlytics may
 buffer reports locally while disabled. The app requests a discard before
 a new grant. Confirm the result after restart on a controlled build.
+
+Android backup rules exclude the consent DataStore and selected SDK
+preferences and report files. Recheck the paths after SDK updates. Test
+cloud restore and direct phone transfer separately. An older backup or a
+different device transfer implementation may still restore state. A new
+installation must ask again before sharing. Check for uploads from native
+startup onward, including the interval before Dart runs.
 
 If a settings write fails, use **Retry turning off sharing** when prompted.
 Check both switches again after restart. Hold distribution if the SDK still
@@ -484,16 +519,16 @@ The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, pushes to
 | Job | Checks or produces |
 | --- | --- |
 | Detect changes | Decides whether a pull request needs an iOS build |
-| Lint workflows | GitHub Actions syntax, synthetic job results and public artifact restrictions |
+| Lint workflows | GitHub Actions syntax, synthetic job results, candidate verification tests and public artifact restrictions |
 | Server | Typecheck, Vitest and Worker dry-run bundle |
 | App | Dart formatting, analyzer with fatal infos, unit tests and coverage |
 | End-to-end | Dart app client against a local Worker and Firebase Auth emulator |
-| Android | Compiles a debug APK with the runner's default debug key. No APK is uploaded. |
-| iOS | Unsigned debug build and packaged invite/Google callback settings |
+| Android | Compiles a debug APK with the runner's default debug key. Checks packaged reporting defaults and backup references. No APK is uploaded. |
+| iOS | Checks Runner Release settings and an unsigned debug build with packaged messaging, links, Google callback and privacy defaults |
 | CI passed | Requires all jobs to succeed except an explicitly filtered iOS build on a pull request |
 
 iOS runs for pull requests changing iOS files, app pubspec files, Firebase
-options or the CI workflow. It also runs on `main` pushes and manual runs.
+options, iOS verification scripts or the CI workflow. It also runs on `main` pushes and manual runs.
 The workflow selects Xcode `latest-stable` on `macos-15-intel` for that job.
 
 CI uses the `API_BASE` repository variable for both `API_BASE` and

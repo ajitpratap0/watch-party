@@ -1,0 +1,160 @@
+"""Verify an externally signed Watch Party beta APK offline. Never sign or upload."""
+
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import tempfile
+
+from check_android_telemetry import ANDROID, check_manifest, check_resources
+
+
+PACKAGE = "app.watchparty.watch_party"
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse normally repeats invalid arguments, including private paths.
+        raise SystemExit("Invalid beta APK arguments. See --help.")
+
+
+def parse_args(argv):
+    parser = Parser(description=__doc__, allow_abbrev=False, prog="check_beta_apk.py")
+    for flag, help_text in (
+        ("--apk", "Owner-supplied signed APK"),
+        ("--signer-sha256", "Expected certificate SHA-256, hex or colon separated"),
+        ("--version-code", "Expected positive version code"),
+        ("--previous-version-code", "Last distributed build code, 0 for the first build"),
+    ):
+        parser.add_argument(flag, required=True, action="append", help=help_text)
+    args = parser.parse_args(argv)
+    if any(len(values) != 1 for values in vars(args).values()):
+        raise SystemExit("Supply each beta APK argument once.")
+    fingerprint = args.signer_sha256[0]
+    pattern = r"[a-fA-F0-9]{64}|(?:[a-fA-F0-9]{2}:){31}[a-fA-F0-9]{2}"
+    if not re.fullmatch(pattern, fingerprint):
+        raise SystemExit("Invalid expected certificate fingerprint.")
+    code, previous = args.version_code[0], args.previous_version_code[0]
+    if (
+        not re.fullmatch(r"[1-9][0-9]{0,9}", code)
+        or not re.fullmatch(r"0|[1-9][0-9]{0,9}", previous)
+        or not int(previous) < int(code) <= 2_147_483_647
+    ):
+        raise SystemExit("Expected an increasing Android version code.")
+    return Path(args.apk[0]), fingerprint.replace(":", "").lower(), code
+
+
+def inspect(tool, *args):
+    try:
+        return subprocess.run(
+            [tool, *args],
+            capture_output=True,
+            check=True,
+            encoding="utf-8",
+            timeout=90,
+        ).stdout
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        raise SystemExit(f"APK inspection failed with {tool.name}.") from None
+
+
+def check_signer(report, expected):
+    # Exclude source stamps and public-key hashes. Reject multi-signer and
+    # SDK-dependent rotation reports rather than picking the first certificate.
+    stripped = map(str.strip, report.splitlines())
+    lines = [line for line in stripped if line.startswith("Signer ")]
+    subjects = [line for line in lines if line.startswith("Signer #1 certificate DN")]
+    digests = [line for line in lines if line.startswith("Signer #1 certificate SHA-256")]
+    if (
+        any(not line.startswith("Signer #1 certificate ") for line in lines)
+        or len(subjects) != 1
+        or not subjects[0].startswith("Signer #1 certificate DN: ")
+        or not subjects[0].partition("=")[2].strip()
+        or "debug" in subjects[0].lower()
+        or len(digests) != 1
+        or digests[0].lower() != f"signer #1 certificate sha-256 digest: {expected}"
+    ):
+        raise SystemExit("Expected one approved non-debug APK signer.")
+
+
+def check_package(xml, code, table):
+    root = check_manifest(xml, table)
+    if (
+        root.get("package") != PACKAGE
+        or root.get(ANDROID + "versionCode") != code
+        or root.get(ANDROID + "versionCodeMajor", "0") != "0"
+    ):
+        raise SystemExit("Unexpected APK package or version code.")
+    app = root.find("application")
+    flags = ("debuggable", "testOnly")
+    if any(app.get(ANDROID + key, "false") != "false" for key in flags):
+        raise SystemExit("Expected a non-debuggable, non-test-only application.")
+
+
+def verify(snapshot, fingerprint, code):
+    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    if not sdk:
+        raise SystemExit("Android SDK location unavailable.")
+    analyzer = Path(sdk) / "cmdline-tools/latest/bin/apkanalyzer"
+    tools = {
+        tuple(map(int, path.name.split("."))): path
+        for path in Path(sdk).glob("build-tools/*")
+        if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", path.name)
+        and (path / "apksigner").is_file()
+        and (path / "aapt2").is_file()
+    }
+    if not tools:
+        raise SystemExit("Android SDK Build Tools unavailable.")
+    build = tools[max(tools)]
+    report = inspect(build / "apksigner", "verify", "--print-certs", snapshot)
+    check_signer(report, fingerprint)
+    xml = inspect(analyzer, "manifest", "print", snapshot)
+    table = inspect(build / "aapt2", "dump", "resources", "--no-values", snapshot)
+    check_package(xml, code, table)
+    check_resources(table)
+
+
+def file_identity(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def preflight(apk, fingerprint, code):
+    # Give all three tools the same private snapshot. Keep the original open
+    # to detect replacement or modification while the checks are in progress.
+    digest = hashlib.sha256()
+    with tempfile.TemporaryDirectory() as directory:
+        snapshot = Path(directory) / "candidate.apk"
+        fd = os.open(apk, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as source:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or not info.st_size:
+                raise SystemExit("Expected a non-empty regular APK file.")
+            with snapshot.open("xb") as target:
+                while chunk := source.read(1024 * 1024):
+                    target.write(chunk)
+                    digest.update(chunk)
+            snapshot.chmod(0o400)
+            staged = file_identity(snapshot.stat())
+            verify(snapshot, fingerprint, code)
+            if (
+                staged != file_identity(snapshot.lstat())
+                or file_identity(info) != file_identity(apk.lstat())
+                or file_identity(info) != file_identity(os.fstat(fd))
+            ):
+                raise SystemExit("APK changed during verification.")
+    return digest.hexdigest()
+
+
+def main(argv=None):
+    apk, fingerprint, code = parse_args(argv)
+    try:
+        digest = preflight(apk, fingerprint, code)
+    except (OSError, ValueError, LookupError):
+        raise SystemExit("Could not inspect beta APK.") from None
+    print(f"PASS package={PACKAGE} versionCode={code} sha256={digest}")
+
+
+if __name__ == "__main__":
+    main()

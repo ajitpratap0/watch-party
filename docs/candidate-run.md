@@ -13,6 +13,8 @@ Copy this form into a private run log. Every dash means **NOT RUN**. Use PASS / 
 - Worker commit / deployment ID / API and invite origins: `—`
 - Same intended Worker confirmed on both phones / schema through 0007 / CI evidence: `—`
 - Android signer match / signed iOS app ID and capabilities / association evidence: `—`
+- [Signed APK check](deployment.md#private-android-beta-preflight) / previous → candidate version code / file digest rechecked before upload: `—`
+- [Exported iOS check](deployment.md#ios-universal-links) / profile validity / production APNs and associated domain confirmed: `—`
 - Firebase App Distribution release ID or signed iOS channel / clean install / upgrade from build / retained guest access / rollback target: `—`
 
 | Phone alias | Model / OS / WebView | Region / network | Initial role / account type | Installed build evidence |
@@ -33,7 +35,7 @@ Record only the outcome and a link to redacted evidence.
 | Diagnostics alone | Check authorized test reports after restart, lifecycle and rendering metrics, and two manual traces. No request paths or analytics events. `—` |
 | Both enabled | Check native error details, breadcrumbs and standard events for synthetic private content. Verify symbolication and both install paths. `—` |
 | Withdraw, restart and opt in again | Verify saved choices, old crash queue handling and in-flight trace cleanup. No data from disabled intervals appears later. `—` |
-| Backup and device transfer | Check whether a prior grant or an SDK override returns before the new device has consent. Block on unexpected uploads. `—` |
+| Cloud restore / direct phone transfer | Start from both switches on. Verify each destination starts with both off, including native startup, and no old reports arrive after a new opt-in. Record separately. `—` / `—` |
 
 ## Paired playback and recovery
 

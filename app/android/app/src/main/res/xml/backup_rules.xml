@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Through Android 11. Keep reporting opt-ins and queued reports on this install.
+     SharedPreferencesAsync uses DataStore. The legacy Flutter preferences XML
+     holds unrelated settings and must remain outside this exclusion list. -->
+<full-backup-content>
+    <exclude domain="file" path="datastore/FlutterSharedPreferences.preferences_pb"/>
+    <exclude domain="sharedpref" path="com.google.android.gms.measurement.prefs.xml"/>
+    <exclude domain="sharedpref" path="com.google.firebase.crashlytics.xml"/>
+    <exclude domain="sharedpref" path="FirebasePerfSharedPrefs.xml"/>
+    <exclude domain="file" path=".com.google.firebase.crashlytics.files.v1"/>
+    <exclude domain="file" path=".crashlytics.v3"/>
+    <exclude domain="database" path="google_app_measurement_local.db"/>
+    <exclude domain="database" path="google_app_measurement.db"/>
+</full-backup-content>

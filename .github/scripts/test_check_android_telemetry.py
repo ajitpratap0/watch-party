@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree
 
 import check_android_telemetry as guard
 
@@ -27,7 +28,8 @@ MANIFEST = f"""
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
           package="synthetic">
   <uses-permission android:name="android.permission.INTERNET"/>
-  <application>
+  <application android:fullBackupContent="@xml/backup_rules"
+               android:dataExtractionRules="@xml/data_extraction_rules">
     {''.join(FLAGS)}
     <receiver android:name="{PLUGIN}Receiver"/>
     <provider android:name="{PLUGIN}InitProvider" android:exported="false"/>
@@ -38,7 +40,70 @@ APP_ID = "    resource 0x7f010000 string/google_app_id"
 MAPPING_ID = "    resource 0x7f010001 string/com.google.firebase.crashlytics.mapping_file_id"
 
 
+RULES = "    resource 0x7f120000 xml/backup_rules"
+EXTRACTION = "    resource 0x7f120001 xml/data_extraction_rules"
+TABLE = "\n".join((APP_ID, MAPPING_ID, RULES, EXTRACTION))
+COMPILED = MANIFEST.replace("@xml/backup_rules", "@ref/0x7f120000").replace(
+    "@xml/data_extraction_rules", "@ref/0x7f120001"
+)
+
+
 class PackagedDefaultsTest(unittest.TestCase):
+    def test_packaged_backup_rules_must_be_attached(self):
+        for name in ("backup_rules", "data_extraction_rules"):
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                guard.check_manifest(MANIFEST.replace("@xml/" + name, "false"), TABLE)
+
+    def test_compiled_policy_ids_must_match_the_packaged_xml_resources(self):
+        guard.check_manifest(COMPILED, TABLE)
+        guard.check_manifest(COMPILED.replace("@ref/", "@"), TABLE)
+        guard.check_manifest(MANIFEST, TABLE)
+        for table in (
+            TABLE.replace(RULES, ""),
+            TABLE.replace(EXTRACTION, ""),
+            TABLE.replace("0x7f120000", "0x7f120001"),
+            TABLE.replace("xml/backup_rules", "string/backup_rules"),
+            TABLE.replace("xml/backup_rules", "xml/backup_rules_other"),
+            TABLE + "\n    resource 0x7f120000 xml/other",
+            TABLE + "\n    resource 0x7f120002 xml/backup_rules",
+        ):
+            with self.subTest(table=table), self.assertRaises(SystemExit):
+                guard.check_manifest(COMPILED, table)
+        for ref in ("@ref/0x7f120001", "@ref/0x00000000", "@xml/other", "true", ""):
+            with self.subTest(ref=ref), self.assertRaises(SystemExit):
+                guard.check_manifest(COMPILED.replace("@ref/0x7f120000", ref), TABLE)
+
+    def test_only_reporting_state_is_excluded_from_each_transfer_path(self):
+        source = Path(__file__).resolve().parents[2] / "app/android/app/src/main"
+        app = ElementTree.parse(source / "AndroidManifest.xml").find("application")
+        expected = {
+            ("file", "datastore/FlutterSharedPreferences.preferences_pb"),
+            ("sharedpref", "com.google.android.gms.measurement.prefs.xml"),
+            ("sharedpref", "com.google.firebase.crashlytics.xml"),
+            ("sharedpref", "FirebasePerfSharedPrefs.xml"),
+            ("file", ".com.google.firebase.crashlytics.files.v1"),
+            ("file", ".crashlytics.v3"),
+            ("database", "google_app_measurement_local.db"),
+            ("database", "google_app_measurement.db"),
+        }
+        for attribute, name, root_tag in (
+            ("fullBackupContent", "backup_rules", "full-backup-content"),
+            ("dataExtractionRules", "data_extraction_rules", "data-extraction-rules"),
+        ):
+            self.assertEqual(app.get(guard.ANDROID + attribute), "@xml/" + name)
+            rules = ElementTree.parse(source / f"res/xml/{name}.xml").getroot()
+            self.assertEqual(rules.tag, root_tag)
+            groups = [rules]
+            if attribute == "dataExtractionRules":
+                self.assertCountEqual([node.tag for node in rules], ["cloud-backup", "device-transfer"])
+                groups = list(rules)
+            for group in groups:
+                with self.subTest(group=group.tag):
+                    self.assertTrue(all(node.tag == "exclude" for node in group))
+                    self.assertCountEqual(
+                        [(node.get("domain"), node.get("path")) for node in group], expected
+                    )
+
     @patch.dict("os.environ", {"ANDROID_HOME": "/sdk"})
     @patch("pathlib.Path.is_file", return_value=True)
     @patch("pathlib.Path.glob")
@@ -48,7 +113,7 @@ class PackagedDefaultsTest(unittest.TestCase):
         glob.return_value = [latest, Path("/sdk/build-tools/35.0.0/aapt2")]
         run.side_effect = [
             subprocess.CompletedProcess([], 0, stdout=data)
-            for data in (MANIFEST, f"{APP_ID}\n{MAPPING_ID}")
+            for data in (COMPILED, TABLE)
         ]
         guard.main()
         analyzer = Path("/sdk/cmdline-tools/latest/bin/apkanalyzer")
@@ -75,7 +140,7 @@ class PackagedDefaultsTest(unittest.TestCase):
             ):
                 with self.subTest(flag=flag, replacement=replacement):
                     with self.assertRaises(SystemExit):
-                        guard.check_manifest(MANIFEST.replace(flag, replacement))
+                        guard.check_manifest(MANIFEST.replace(flag, replacement), TABLE)
 
     def test_denied_permissions_including_sdk_specific(self):
         for name in (
@@ -86,8 +151,8 @@ class PackagedDefaultsTest(unittest.TestCase):
             for tag in ("uses-permission", "uses-permission-sdk-23"):
                 node = f'<{tag} android:name="{name}"/>'
                 with self.subTest(name=name, tag=tag), self.assertRaises(SystemExit):
-                    xml = MANIFEST.replace("<application>", node + "<application>")
-                    guard.check_manifest(xml)
+                    xml = MANIFEST.replace("<application ", node + "<application ")
+                    guard.check_manifest(xml, TABLE)
 
     def test_provider_and_messaging_merge(self):
         provider = "com.google.firebase.provider.FirebaseInitProvider"
@@ -100,7 +165,7 @@ class PackagedDefaultsTest(unittest.TestCase):
             MANIFEST.replace("<provider ", '<provider android:enabled="false" '),
         ):
             with self.assertRaises(SystemExit):
-                guard.check_manifest(xml)
+                guard.check_manifest(xml, TABLE)
 
     def test_each_resource_requires_an_exact_string_entry(self):
         for required, other in ((APP_ID, MAPPING_ID), (MAPPING_ID, APP_ID)):
@@ -123,7 +188,7 @@ class PackagedDefaultsTest(unittest.TestCase):
                     guard.inspect_apk("apkanalyzer", "manifest", "print")
             self.assertNotIn("synthetic", str(exc.exception))
         with self.assertRaises(SystemExit) as exc:
-            guard.check_manifest("<synthetic>")
+            guard.check_manifest("<synthetic>", TABLE)
         self.assertNotIn("synthetic", str(exc.exception))
 
 

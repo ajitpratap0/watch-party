@@ -7,7 +7,7 @@ Use one coordinator in the project chat and up to three independent agents. The 
 ## Dispatch order
 
 Read the IDs against the [product roadmap](product-roadmap.md). The following
-queue starts from [`3f22914`](https://github.com/ajitpratap0/watch-party/commit/3f2291468461a2a4f22f91d5b85c6ad0152b25a4)
+queue builds on [`ba993c8`](https://github.com/ajitpratap0/watch-party/commit/ba993c842b92a94f121a900c1ab7044ff1c80721)
 on 27 December 2026. Check current main and the [open PRs](https://github.com/ajitpratap0/watch-party/pulls)
 before assigning work. The coordinator schedules each run. Start with the
 [private Android beta](roadmap.md#private-android-beta-entry). Collect
@@ -26,7 +26,7 @@ signed iOS and cross-platform results in the next round.
 ## Merge train
 
 1. **Choose the next change.** Group changes by outcome and rollback boundary. Read all commits and the full diff from the actual merge base. Give each shared file one integration owner.
-2. **Check the gate.** Run `ruby .github/scripts/check_ci.rb` from the repository root with Ruby, Bash and jq available. It tests synthetic job outcomes and the public build restrictions. The workflow lint job runs the same checks.
+2. **Check the gate.** From the repository root run `ruby .github/scripts/check_ci.rb` with Ruby, Bash and jq available. Run `python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'` for the candidate checks. The Runner project checks need macOS. Synthetic fixtures exercise the tools without using signing credentials.
 3. **Verify the PR.** Inspect the exact head, test merge revision, check results, unresolved review threads and artifacts. All mandatory jobs must succeed. Only a pull request whose iOS filter returned false may skip the unsigned build. A missing result, cancellation or unexpected skip stops the train.
 4. **Integrate in order.** Mark a reviewed draft ready and merge the checked head when authorized. If the base moved, inspect the new combined tree and run the affected checks again. Never override a required review or merge a changed head on an old result.
 5. **Verify main.** Link the push run and record the resulting revision. Inspect Android steps and artifact names. A failed main build blocks the next merge. Repair or revert the responsible change through a reviewed PR, then retest.
