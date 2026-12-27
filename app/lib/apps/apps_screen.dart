@@ -28,18 +28,9 @@ class AppsScreen extends StatelessWidget {
         SyncRoom.gutterXl,
       ),
       children: [
-        SectionHeader(
-          'Your streaming apps',
-          large: true,
-          trailing: StatusPill(
-            '${linked.length} / ${StreamingApp.all.length} SAVED',
-            tone: PillTone.mint,
-          ),
-        ),
+        const SectionHeader('Your streaming apps', large: true),
         Text(
-          'Save the apps you use on this phone. YouTube plays inside SyncRoom. '
-          'For other services, use the shared countdown and control playback '
-          'in your own app.',
+          'YouTube plays here. For other services, use the shared countdown and press Play in your own app.',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: s.onSurfaceVariant,
           ),
@@ -54,40 +45,40 @@ class AppsScreen extends StatelessWidget {
                 : 'Saved • play in your own app',
             trailing: app.playsInApp
                 ? Icon(Icons.check_circle, color: s.secondary, size: 20)
-                : PopupMenuButton<void>(
-                    tooltip: 'Options',
-                    icon: Icon(
-                      Icons.more_horiz,
-                      color: s.onSurfaceVariant,
-                      size: 20,
-                    ),
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        onTap: () => prefs.setLinked(app, false),
-                        child: const Text('Remove'),
-                      ),
-                    ],
+                : IconButton(
+                    tooltip: 'Remove ${app.name} from saved apps',
+                    icon: Icon(Icons.bookmark_rounded, color: s.primary),
+                    onPressed: () => prefs.setLinked(app, false),
                   ),
           ),
         if (available.isNotEmpty) ...[
           const SizedBox(height: SyncRoom.section),
           const SectionHeader('More apps to save'),
+          Text(
+            'Save a shortcut on this phone without connecting a streaming account. Each person needs their own subscription where required.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: s.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: SyncRoom.gutterMd),
           for (final app in available)
             _AppRow(
               app: app,
-              subtitle: app.blurb,
-              trailing: GlassPillButton(
-                label: 'Save',
+              subtitle: 'Watch in your app',
+              trailing: IconButton(
+                tooltip: 'Save ${app.name} on this phone',
+                icon: Icon(
+                  Icons.bookmark_add_outlined,
+                  color: s.onSurfaceVariant,
+                ),
                 onPressed: () => prefs.setLinked(app, true),
               ),
             ),
         ],
         const SizedBox(height: SyncRoom.gutterLg),
         Text(
-          'Saving an app does not connect an account. Each person needs their '
-          'own subscription where required. SyncRoom never asks for '
-          'your streaming passwords.',
-          style: theme.textTheme.bodySmall?.copyWith(color: s.outline),
+          'SyncRoom never asks for your streaming passwords.',
+          style: theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant),
         ),
       ],
     );
@@ -108,33 +99,33 @@ class _AppRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
+    final stacked = MediaQuery.textScalerOf(context).scale(14) > 21;
     return Padding(
-      padding: const EdgeInsets.only(bottom: SyncRoom.gutterSm),
-      child: GlassCard(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        child: Row(
-          children: [
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          if (!stacked) ...[
             AppBadge(app),
-            const SizedBox(width: SyncRoom.gutterMd),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(app.name, style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: app.playsInApp ? s.secondary : s.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: SyncRoom.gutterSm),
-            trailing,
+            const SizedBox(width: SyncRoom.gutterLg),
           ],
-        ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(app.name, style: theme.textTheme.titleMedium),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: app.playsInApp ? s.secondary : s.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: SyncRoom.gutterSm),
+          trailing,
+        ],
       ),
     );
   }

@@ -182,7 +182,7 @@ Future<void> closeExpired(WidgetTester tester) async {
 
 void main() {
   Future<void> enter(WidgetTester tester) async {
-    await tester.tap(find.text('Jump in').hitTestable());
+    await tester.tap(find.text('Join with code').hitTestable());
     await frames(tester);
     await tester.enterText(
       find

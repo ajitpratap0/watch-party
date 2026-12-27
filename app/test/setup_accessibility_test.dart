@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/apps/streaming_apps.dart';
 import 'package:watch_party/party/create_party_screen.dart';
+import 'package:watch_party/ui/glass.dart';
 
 import 'support/harness.dart';
 
@@ -125,7 +126,7 @@ void main() {
       expect(find.byType(InviteSheet), findsOneWidget);
       Navigator.of(tester.element(find.byType(InviteSheet))).pop();
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('1. Pick your app'));
+      await tester.ensureVisible(find.text('Where will you watch?'));
       await tester.pumpAndSettle();
       expectSelected(tester, 'Netflix');
       expect(serviceNodes(tester), hasLength(StreamingApp.all.length));
@@ -150,13 +151,11 @@ void main() {
         addTearDown(tester.view.reset);
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         await mount(tester);
-        final modeCue = find.text(
-          'YouTube plays here. For other services, press Play '
-          'in your own app when the countdown ends.',
-        );
-        expect(modeCue, findsOneWidget);
+        expect(find.text('Plays here in SyncRoom'), findsOneWidget);
+        expect(find.text('Watch in your own app'), findsOneWidget);
+        expect(find.textContaining('when the countdown ends.'), findsOneWidget);
         final lockCue = find.text(
-          'Invite locks the service, room name, voice and chat settings.',
+          'Invite locks the app, room name, voice and chat.',
         );
         await tester.scrollUntilVisible(
           lockCue,
@@ -166,15 +165,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(lockCue.hitTestable(), findsOneWidget);
         for (final service in StreamingApp.all) {
-          await tester.scrollUntilVisible(
-            find.descendant(
-              of: find.byType(GridView),
-              matching: find.text(service.shortName ?? service.name),
-            ),
-            -200,
-            scrollable: find.byType(Scrollable).first,
-          );
+          final choice = find.text(service.name);
+          await tester.ensureVisible(choice);
           await tester.pumpAndSettle();
+          expect(choice.hitTestable(), findsOneWidget);
+          expect(
+            tester.widget<Text>(choice).overflow,
+            isNot(TextOverflow.ellipsis),
+          );
           expect(tester.takeException(), isNull, reason: service.name);
         }
         expect(find.text('Invite').hitTestable(), findsOneWidget);
@@ -183,4 +181,195 @@ void main() {
       });
     }
   }
+
+  testWidgets(
+    'keyboard lets actions scroll with the form even on a tall phone',
+    (tester) async {
+      tester.view.physicalSize = phone;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await mount(tester);
+      final launch = find.text('Launch watch room');
+      final firstChoice = find.text('YouTube');
+      expect(launch.hitTestable(), findsOneWidget);
+
+      final link = find.byType(GlassField).first;
+      await tester.ensureVisible(link);
+      await tester.enterText(link, 'unfinished draft');
+      // 544 logical pixels remain, comfortably above both short-layout cutoffs.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(firstChoice);
+      await tester.pumpAndSettle();
+      expect(firstChoice.hitTestable(), findsOneWidget);
+      expect(launch.hitTestable(), findsNothing);
+      await tester.ensureVisible(launch);
+      await tester.pumpAndSettle();
+      expect(launch.hitTestable(), findsOneWidget);
+      expect(
+        tester.getBottomRight(launch).dy,
+        lessThanOrEqualTo(phone.height - 300),
+      );
+      expect(
+        tester.widget<GlassField>(link).controller.text,
+        'unfinished draft',
+      );
+
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(firstChoice);
+      await tester.pumpAndSettle();
+      expect(firstChoice.hitTestable(), findsOneWidget);
+      expect(launch.hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets('each service keeps its own draft through a keyboard change', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await mount(tester);
+    final field = find.byType(GlassField).first;
+    await tester.ensureVisible(field);
+    await tester.enterText(field, 'unfinished draft');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(field);
+    expect(field.hitTestable(), findsOneWidget);
+    expect(
+      tester.widget<GlassField>(field).textInputAction,
+      TextInputAction.next,
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<EditableText>(find.byType(EditableText).last)
+          .focusNode
+          .hasFocus,
+      isTrue,
+    );
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    for (final name in ['Netflix', 'YouTube']) {
+      await tester.ensureVisible(find.text(name));
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<GlassField>(
+              find.byType(GlassField).at(name == 'Netflix' ? 1 : 0),
+            )
+            .controller
+            .text,
+        name == 'Netflix' ? '' : 'unfinished draft',
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'creation failure is announced and keeps both actions available',
+    (tester) async {
+      await tester.pumpWidget(
+        app(await testPrefs(), CreatePartyScreen(api: fakeApi())),
+      );
+      await tester.tap(find.text('Invite'));
+      await tester.pumpAndSettle();
+      final failure = find.text('Couldn’t open a room. Try again.');
+      expect(failure.hitTestable(), findsOneWidget);
+      expect(tester.getSemantics(failure).flagsCollection.isLiveRegion, isTrue);
+      expect(find.text('Launch watch room').hitTestable(), findsOneWidget);
+      expect(find.text('Invite').hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'an invite sheet can retry the friend list without sending or exposing the room name',
+    (tester) async {
+      final routes = <String, Object?>{};
+      await tester.pumpWidget(
+        app(
+          await testPrefs(),
+          Scaffold(
+            body: InviteSheet(
+              code: 'ABCDEFGH',
+              title: 'Hidden room title',
+              api: fakeApi(routes),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Hidden room title'), findsNothing);
+      expect(find.textContaining('Join with code'), findsOneWidget);
+      expect(find.text('Share invite'), findsOneWidget);
+      expect(find.text('Copy room code'), findsOneWidget);
+      final retry = find.text('Retry loading friends');
+      await tester.ensureVisible(retry);
+      routes['GET /api/friends'] = {
+        'code': 'AAAAAAA',
+        'friends': [
+          {'id': 'friend', 'name': 'Test friend'},
+        ],
+        'incoming': [],
+        'outgoing': [],
+      };
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(find.text('Test friend'), findsOneWidget);
+      expect(find.text('Invite requested'), findsNothing);
+      expect(
+        tester
+            .widget<GlassPillButton>(
+              find.widgetWithText(GlassPillButton, 'Send invite'),
+            )
+            .onPressed,
+        isNull,
+      );
+    },
+  );
+
+  testWidgets(
+    'locked settings and editable media stay reachable at double text size',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await mount(tester);
+      expect(find.text('YouTube').hitTestable(), findsOneWidget);
+      expect(find.textContaining('Invite locks').hitTestable(), findsOneWidget);
+      final service = find.text('Netflix');
+      await tester.ensureVisible(service);
+      await tester.tap(service);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Invite'));
+      await tester.pumpAndSettle();
+      final close = find.byTooltip('Close invitation');
+      await tester.ensureVisible(close);
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(find.byType(InviteSheet), findsNothing);
+      final settings = find.byType(SwitchListTile);
+      expect(settings, findsNWidgets(2));
+      for (final option in tester.widgetList<SwitchListTile>(settings)) {
+        expect(option.onChanged, isNull);
+      }
+      final fields = tester.widgetList<GlassField>(find.byType(GlassField));
+      expect(fields.map((field) => field.enabled), [true, true, false]);
+      expect(fields.elementAt(1).textInputAction, TextInputAction.done);
+      expect(
+        find.textContaining('Room settings are saved.').hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.text('Launch watch room').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

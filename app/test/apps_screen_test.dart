@@ -22,19 +22,17 @@ void main() {
       expect(find.text('Connect'), findsNothing);
       expect(find.textContaining('LINKED'), findsNothing);
 
-      final netflixRow = find
-          .ancestor(of: find.text('Netflix'), matching: find.byType(Row))
-          .first;
-      await tester.tap(
-        find.descendant(of: netflixRow, matching: find.text('Save')),
+      expect(
+        find.textContaining('without connecting a streaming account'),
+        findsOneWidget,
       );
+      await tester.tap(find.byTooltip('Save Netflix on this phone'));
       await tester.pumpAndSettle();
       expect(prefs.isLinked(StreamingApp.netflix), isTrue);
       expect(find.text('Saved • play in your own app'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Options'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Remove'));
+      expect(find.byTooltip('Remove YouTube from saved apps'), findsNothing);
+      await tester.tap(find.byTooltip('Remove Netflix from saved apps'));
       await tester.pumpAndSettle();
       expect(prefs.isLinked(StreamingApp.netflix), isFalse);
       expect(prefs.isLinked(StreamingApp.youtube), isTrue);

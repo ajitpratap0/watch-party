@@ -43,8 +43,21 @@ void main() {
       tester.view.physicalSize = phone * 2;
       tester.view.devicePixelRatio = 2;
       addTearDown(tester.view.reset);
+      // Decode the artwork before advancing the entrance animation. Otherwise
+      // the golden can capture a placeholder on a cold image cache.
+      await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      final context = tester.element(find.byType(ScaffoldMessenger).first);
+      await tester.runAsync(() async {
+        for (final asset in [
+          'rooftop-cinema.jpg',
+          'train.webp',
+          'moonlit.webp',
+        ]) {
+          await precacheImage(AssetImage('assets/images/$asset'), context);
+        }
+      });
       await tester.pumpWidget(RepaintBoundary(child: await build()));
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 760));
       await expectLater(
         find.byType(RepaintBoundary).first,
         matchesGoldenFile('out/$name.png'),

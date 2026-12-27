@@ -3,18 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../apps/streaming_apps.dart';
 import '../theme/syncroom.dart';
 
-/// Shared SyncRoom building blocks from the Figma file: the ambient
-/// backdrop, glass cards and pills, floating docks and service badges.
+/// Surfaces shared by the room, navigation and forms.
 abstract final class Glass {
-  /// Card fill: surfaceContainerLow at 65% (`#1A1B23A6`).
-  static Color fill(ColorScheme s) =>
-      s.surfaceContainerLow.withValues(alpha: 0.65);
-
-  /// Raised fill for buttons and pills (`#282932A6`).
-  static Color raised(ColorScheme s) =>
-      s.surfaceContainerHigh.withValues(alpha: 0.65);
-
-  /// Hairline ring around glass (`#FFFFFF14`).
+  static Color fill(ColorScheme s) => s.surfaceContainerLow;
+  static Color raised(ColorScheme s) => s.surfaceContainer;
   static const ring = Color(0x14FFFFFF);
   static const ringBright = Color(0x1AFFFFFF);
 
@@ -32,10 +24,10 @@ class AmbientBackdrop extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: RadialGradient(
-          center: Alignment.topLeft,
-          radius: 1.35,
+          center: Alignment.bottomRight,
+          radius: .82,
           colors: [
-            Color.alphaBlend(s.primary.withValues(alpha: 0.10), s.surface),
+            Color.alphaBlend(s.tertiary.withValues(alpha: 0.045), s.surface),
             s.surface,
           ],
         ),
@@ -68,7 +60,9 @@ class GlassCard extends StatelessWidget {
     final s = Theme.of(context).colorScheme;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(radius),
-      side: BorderSide(color: borderColor ?? Glass.ring),
+      side: BorderSide(
+        color: borderColor ?? s.onSurface.withValues(alpha: .08),
+      ),
     );
     return Material(
       color: color ?? Glass.fill(s),
@@ -214,7 +208,10 @@ class GlassPillButton extends StatelessWidget {
     final fg = onPressed == null ? s.outline : s.onSurface;
     return Material(
       color: Glass.raised(s),
-      shape: const StadiumBorder(side: BorderSide(color: Glass.ring)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: s.onSurface.withValues(alpha: .15)),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onPressed,
@@ -235,8 +232,7 @@ class GlassPillButton extends StatelessWidget {
               Flexible(
                 child: Text(
                   label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
                   style:
                       (dense
                               ? theme.textTheme.labelMedium
@@ -252,7 +248,7 @@ class GlassPillButton extends StatelessWidget {
   }
 }
 
-/// Floating glass dock at the bottom of a screen (nav, actions, chat).
+/// Bottom controls stay clear of gestures in portrait and landscape.
 class GlassDock extends StatelessWidget {
   const GlassDock({super.key, required this.child});
   final Widget child;
@@ -260,27 +256,23 @@ class GlassDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
-    return SafeArea(
-      top: false,
-      minimum: const EdgeInsets.only(bottom: SyncRoom.gutterLg),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: SyncRoom.pageMargin),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: s.surfaceContainer,
-              borderRadius: Glass.pill,
-              border: Border.all(color: s.onSurface.withValues(alpha: 0.1)),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x1A000000),
-                  blurRadius: 16,
-                  offset: Offset(0, 5),
-                ),
-              ],
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Color.lerp(s.surface, s.surfaceContainer, .55),
+        border: Border(
+          top: BorderSide(color: s.onSurface.withValues(alpha: .10)),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              child: child,
             ),
-            child: Padding(padding: const EdgeInsets.all(7), child: child),
           ),
         ),
       ),
@@ -288,7 +280,7 @@ class GlassDock extends StatelessWidget {
   }
 }
 
-/// The floating glass top bar shared by every screen.
+/// The top bar blends into the first frame of the artwork.
 class GlassHeader extends StatelessWidget implements PreferredSizeWidget {
   const GlassHeader({super.key, required this.leading, this.trailing});
   final Widget leading;
@@ -301,10 +293,7 @@ class GlassHeader extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: s.surface.withValues(alpha: 0.75),
-        border: const Border(bottom: BorderSide(color: Color(0x0FFFFFFF))),
-      ),
+      decoration: BoxDecoration(color: s.surface),
       child: SafeArea(
         bottom: false,
         child: Padding(
@@ -376,7 +365,10 @@ class SectionHeader extends StatelessWidget {
         spacing: 8,
         runSpacing: 8,
         children: [
-          Text(title, style: large ? t.headlineMedium : t.titleLarge),
+          Semantics(
+            header: true,
+            child: Text(title, style: large ? t.headlineLarge : t.titleLarge),
+          ),
           ?trailing,
         ],
       ),
@@ -415,6 +407,7 @@ class AppBadge extends StatelessWidget {
     ),
     child: Text(
       app.initials,
+      textScaler: TextScaler.noScaling,
       style: TextStyle(
         fontFamily: SyncRoom.heading,
         fontWeight: FontWeight.w700,
@@ -466,14 +459,22 @@ class InitialsAvatar extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: s.surfaceContainer,
-        border: Border.all(
-          color: ring ?? s.surfaceContainerLowest.withValues(alpha: 0.8),
-          width: 2,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.alphaBlend(
+              (ring ?? s.tertiary).withValues(alpha: .24),
+              s.surface,
+            ),
+            s.surfaceContainerLow,
+          ],
         ),
+        border: Border.all(color: ring ?? s.outlineVariant, width: 2),
       ),
       child: Text(
         n.isEmpty ? '?' : n.characters.first.toUpperCase(),
+        textScaler: TextScaler.noScaling,
         style: TextStyle(
           fontFamily: SyncRoom.heading,
           fontWeight: FontWeight.w700,
@@ -518,7 +519,7 @@ class PrimaryPill extends StatelessWidget {
         backgroundColor: s.primary,
         foregroundColor: s.onPrimary,
         minimumSize: const Size(0, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       ),
       onPressed: busy ? null : onPressed,
       child: Row(
@@ -549,12 +550,13 @@ class PrimaryPill extends StatelessWidget {
   }
 }
 
-/// Glass text field in a pill, as in the create-room form.
+/// Keep labels visible when an example or an existing value fills the field.
 class GlassField extends StatelessWidget {
   const GlassField({
     super.key,
     required this.controller,
     required this.hint,
+    this.label,
     this.icon,
     this.onSubmitted,
     this.onChanged,
@@ -566,6 +568,7 @@ class GlassField extends StatelessWidget {
   });
   final TextEditingController controller;
   final String hint;
+  final String? label;
   final IconData? icon;
   final ValueChanged<String>? onSubmitted;
   final ValueChanged<String>? onChanged;
@@ -578,9 +581,9 @@ class GlassField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
-    const ring = OutlineInputBorder(
-      borderRadius: Glass.pill,
-      borderSide: BorderSide(color: Glass.ring),
+    final ring = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
+      borderSide: BorderSide(color: s.outline),
     );
     return TextField(
       controller: controller,
@@ -592,6 +595,10 @@ class GlassField extends StatelessWidget {
       style: style,
       decoration: InputDecoration(
         hintText: hint,
+        labelText: label,
+        floatingLabelBehavior: label == null
+            ? FloatingLabelBehavior.auto
+            : FloatingLabelBehavior.always,
         isDense: true,
         fillColor: Glass.fill(s),
         contentPadding: const EdgeInsets.symmetric(
@@ -603,10 +610,7 @@ class GlassField extends StatelessWidget {
         border: ring,
         enabledBorder: ring,
         disabledBorder: ring,
-        focusedBorder: OutlineInputBorder(
-          borderRadius: Glass.pill,
-          borderSide: BorderSide(color: s.primary),
-        ),
+        focusedBorder: ring.copyWith(borderSide: BorderSide(color: s.primary)),
       ),
     );
   }

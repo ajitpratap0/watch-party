@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/party/party_screen.dart';
+import 'package:watch_party/sync/drift_stats.dart';
 import 'package:watch_party/sync/party_client.dart';
 import 'package:watch_party/sync/protocol.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
@@ -640,6 +641,58 @@ void main() {
     );
   }
 
+  testWidgets('local retry and replacement await a fresh playback reading', (
+    tester,
+  ) async {
+    final replacement = _Player();
+    final room = _RoomHarness([_Player(), replacement]);
+    await room.mount(tester, playing: true);
+    final retry = await room.offer(tester);
+    expect(find.textContaining('Synced •'), findsNothing);
+    expect(find.text('Checking playback…'), findsOneWidget);
+    retry();
+    await tester.pump();
+    expect(find.textContaining('Synced •'), findsNothing);
+    final reading = Completer<double>();
+    replacement.pendingRead = reading.future;
+    replacement.emit(PlayerState.playing);
+    // Inject a synthetic measurement into the replacement's diagnostic
+    // window. A fake timer does not advance the renderer's wall clock.
+    await tester.tap(find.byTooltip('Sync stats'));
+    await tester.pumpAndSettle();
+    final sheet = find.byType(SyncStatsSheet);
+    final stats = tester.widget<SyncStatsSheet>(sheet).stats;
+    Navigator.of(tester.element(sheet)).pop();
+    await tester.pumpAndSettle();
+    void sample(int ageMs) => stats.add(
+      DriftSample(
+        at: DateTime.now().millisecondsSinceEpoch - ageMs,
+        drift: .1,
+        corrected: false,
+      ),
+    );
+    sample(5000);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('Synced •'), findsNothing);
+    sample(0);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('Synced •'), findsOneWidget);
+    room.client.clock.reset();
+    room.client.statuses.add(ConnectionStatus.reconnecting);
+    room.client.statuses.add(ConnectionStatus.connected);
+    room.welcome(playing: true, version: 2);
+    await tester.pump();
+    expect(find.textContaining('Synced •'), findsNothing);
+    room.client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+    room.client.incoming.add(const Pong(clientSent: 0, serverTime: 0));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('Synced •'), findsNothing);
+    expect(stats.samples, hasLength(2));
+    await room.dispose(tester);
+    reading.complete(245);
+    await tester.pump();
+  });
+
   for (final playing in [false, true]) {
     testWidgets('sync status waits for first pong (playing=$playing)', (
       tester,
@@ -662,7 +715,7 @@ void main() {
       await tester.pump();
       expect(find.text('Calibrating clock…'), findsNothing);
       expect(
-        find.textContaining(playing ? 'Synced •' : 'Paused •'),
+        find.textContaining(playing ? 'Checking playback' : 'Paused •'),
         findsOneWidget,
       );
       expect(notifications, 1);

@@ -376,10 +376,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Forget Movie night'));
     await tester.pumpAndSettle();
+    final staleForget = tester
+        .widget<TextButton>(find.widgetWithText(TextButton, 'Forget'))
+        .onPressed!;
     await prefs.bindAccount('account-b');
     await prefs.rememberRoom('ABCDEFGH', 'New account room');
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Forget'));
+    expect(find.textContaining('Movie night'), findsNothing);
+    expect(find.widgetWithText(TextButton, 'Forget'), findsNothing);
+    staleForget();
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Close'));
     await tester.pumpAndSettle();
     expect(prefs.recentRooms.single.title, 'New account room');
     expect(tester.takeException(), isNull);

@@ -70,32 +70,47 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('a room called New party cannot hide the create action', (
-    tester,
-  ) async {
-    final semantics = tester.ensureSemantics();
-    await tester.pumpWidget(
-      app(
-        await testRecentRooms({'ABCDEFGH': 'New party'}),
-        Scaffold(
-          body: HomeScreen(
-            api: fakeApi(),
-            userName: 'Tester',
-            isGuest: false,
-            onManageApps: () {},
+  for (final title in ['New party', 'Start party', 'Join with code']) {
+    testWidgets('a room called $title cannot hide the Home action', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        app(
+          await testRecentRooms({'ABCDEFGH': title}),
+          Scaffold(
+            body: HomeScreen(
+              api: fakeApi(),
+              userName: 'Tester',
+              isGuest: false,
+              onManageApps: () {},
+            ),
           ),
         ),
-      ),
-    );
-    expect(find.bySemanticsLabel('New party'), findsOneWidget);
-    expect(find.bySemanticsLabel('Pine · New party'), findsOneWidget);
-    await tester.tap(find.text('New party'));
-    await tester.pumpAndSettle();
-    expect(find.byType(CreatePartyScreen), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-    semantics.dispose();
-  });
+      );
+      final action = title == 'New party' ? 'Start party' : title;
+      expect(find.bySemanticsLabel(action), findsOneWidget);
+      expect(find.text(action), findsOneWidget);
+      expect(find.text('New party'), findsNothing);
+      expect(find.bySemanticsLabel('Pine · $title'), findsOneWidget);
+      expect(find.text('Pine · $title'), findsOneWidget);
+      expect(find.textContaining('ABCDEFGH'), findsNothing);
+      await tester.ensureVisible(find.text(action));
+      await tester.pumpAndSettle();
+      expect(find.text(action).hitTestable(), findsOneWidget);
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+      if (action == 'Join with code') {
+        expect(find.byType(BottomSheet), findsOneWidget);
+        expect(find.text('Preview room'), findsOneWidget);
+      } else {
+        expect(find.byType(CreatePartyScreen), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      semantics.dispose();
+    });
+  }
 
   for (final scale in [1.0, 2.0]) {
     testWidgets('recent room full name and actions at text $scale', (
@@ -120,6 +135,8 @@ void main() {
           ),
         ),
       );
+      await tester.ensureVisible(find.text(title));
+      await tester.pumpAndSettle();
       final room = find.bySemanticsLabel(title);
       expect(room, findsOneWidget);
       expect(
@@ -142,7 +159,10 @@ void main() {
       await tester.tap(find.text(title).first);
       await tester.pumpAndSettle();
       expect(find.text('No room with that code'), findsOneWidget);
-      await tester.tap(find.text('New party'));
+      await tester.ensureVisible(find.text('Start party'));
+      await tester.pumpAndSettle();
+      expect(find.text('Start party').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Start party'));
       await tester.pumpAndSettle();
       expect(find.byType(CreatePartyScreen), findsOneWidget);
       expect(tester.takeException(), isNull);

@@ -48,6 +48,19 @@ class _Session extends FakeSession {
 }
 
 void main() {
+  void expectManualReset(WidgetTester tester, String appName) {
+    expect(
+      find.text(
+        'Match your manual time to $appName before starting the countdown.',
+      ),
+      findsOneWidget,
+    );
+    final manual = tester.widget<Text>(find.byKey(const ValueKey('my-clock')));
+    final room = tester.widget<Text>(find.byKey(const ValueKey('host-clock')));
+    expect(manual.data, room.data);
+    expect(find.text('You’re in sync with the host'), findsNothing);
+  }
+
   Future<_Session> mount(WidgetTester tester) async {
     final session = _Session()..showTitle('nf:first');
     addTearDown(session.dispose);
@@ -77,7 +90,10 @@ void main() {
 
       session.showTitle(next, version: 2);
       await tester.pump();
-      expect(find.text('You’re in sync with the host'), findsOneWidget);
+      expectManualReset(
+        tester,
+        next.startsWith('pv:') ? 'Prime Video' : 'Netflix',
+      );
       await tester.tap(find.text('I’m here'));
       await tester.tap(find.textContaining('Start 3-2-1'));
       expect(session.reports, [10, 0]);
@@ -95,7 +111,7 @@ void main() {
     await tester.pump();
     session.showTitle('nf:first', title: 'Episode 2', version: 2);
     await tester.pump();
-    expect(find.text('You’re in sync with the host'), findsOneWidget);
+    expectManualReset(tester, 'Netflix');
     await tester.tap(find.text('I’m here'));
     expect(session.reports, [0]);
   });

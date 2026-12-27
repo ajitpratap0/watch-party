@@ -199,6 +199,25 @@ void main() {
       expect(state.visible, isEmpty);
     });
 
+    testWidgets(
+      'reactions leave the lower third clear and retire with their stream',
+      (tester) async {
+        final (stream, _) = await pump(tester);
+        stream.add(r('🔥'));
+        await tester.pump();
+        await tester.pump();
+        final area = tester.getRect(find.byType(ReactionOverlay));
+        final emoji = tester.getRect(find.text('🔥'));
+        expect(emoji.bottom, lessThanOrEqualTo(area.top + area.height * 2 / 3));
+        expect(
+          (emoji.center.dx - area.center.dx).abs(),
+          greaterThan(area.width * .27),
+        );
+        await pump(tester);
+        expect(find.text('🔥'), findsNothing);
+      },
+    );
+
     testWidgets('does not move with reduce motion', (tester) async {
       final (reactions, _) = await pump(tester, reduceMotion: true);
       reactions.add(r('👏'));

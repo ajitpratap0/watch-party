@@ -229,7 +229,7 @@ void main() {
           expect(find.textContaining('No room with that code'), findsNothing);
           expect(find.textContaining('Couldn’t reach SyncRoom'), findsNothing);
           if (stage != 'after returning') {
-            expect(find.text('Jump into a room'), findsOneWidget);
+            expect(find.text('Join with code'), findsOneWidget);
             navigator.pop();
             await tester.pumpAndSettle();
           }
@@ -264,7 +264,7 @@ void main() {
         expect(requests, 2);
         old.complete(party('ABCDEFGH'));
         await tester.pumpAndSettle();
-        expect(find.text('Jump into a room'), findsOneWidget);
+        expect(find.text('Join with code'), findsOneWidget);
         expect(observer.previews, 0);
         fresh.complete(party('ABCDEFGH'));
         await tester.pumpAndSettle();
@@ -551,7 +551,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(requests, 0);
       expect(
-        find.text('Enter a valid room code or invite link'),
+        find.text(
+          value == 'garbage'
+              ? 'Enter all eight characters or paste the full invitation.'
+              : 'Enter a valid room code or invite link',
+        ),
         findsOneWidget,
       );
       expect(find.byType(JoinPartyScreen), findsNothing);

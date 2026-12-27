@@ -7,7 +7,7 @@ import 'support/screens.dart';
 
 Future<Finder> revealAction(WidgetTester tester, String label) async {
   final action = switch (label) {
-    'Copy code' || 'Decline' || 'Remove friend' => find.byTooltip(label),
+    'Copy code' || 'Remove friend' => find.byTooltip(label),
     'Accept' || 'Join' => find.widgetWithText(FilledButton, label),
     _ => find.widgetWithText(GlassPillButton, label),
   };
@@ -45,7 +45,7 @@ void main() {
             'Join',
             'Remove friend',
             'Cancel',
-            'Copy invite',
+            'Copy friend invite',
           ]) {
             final action = await revealAction(tester, label);
             final size = tester.getSize(action);

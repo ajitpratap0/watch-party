@@ -338,6 +338,24 @@ void main() {
       });
     }
 
+    testWidgets('a guest cannot get a Play cue from a disconnected clock', (
+      tester,
+    ) async {
+      final s = await pumpPanel(
+        tester,
+        state: _state(refTime: 13000),
+        now: 10000,
+        host: false,
+      );
+      expect(find.text('3'), findsOneWidget);
+      s.status = ConnectionStatus.reconnecting;
+      s.nowMs = 13000;
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Play!'), findsNothing);
+      expect(find.text('Press play in Netflix now.'), findsNothing);
+      expect(find.text('Calibrating clock…'), findsOneWidget);
+    });
+
     testWidgets('shows the countdown, then the host clock', (tester) async {
       final s = await pumpPanel(
         tester,
@@ -350,12 +368,23 @@ void main() {
       s.nowMs = 12000;
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('2'), findsOneWidget);
+      final instruction = find.text(
+        'Press play in Netflix when the countdown ends.',
+      );
+      expect(
+        tester.getTopLeft(instruction).dy,
+        lessThan(tester.getTopLeft(find.text('+1')).dy),
+      );
       s.nowMs = 10000 + countdownMs + 200;
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('Play!'), findsOneWidget);
+      expect(find.text('Press play in Netflix now.'), findsOneWidget);
       s.nowMs = 10000 + countdownMs + 5000;
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('12:39'), findsWidgets);
+      expect(find.text('Your manual time'), findsOneWidget);
+      expect(find.text('Room clock'), findsOneWidget);
+      expect(find.text('You’re in sync with the host'), findsNothing);
       expect(find.text('HOST • PLAYING'), findsOneWidget);
     });
 

@@ -147,7 +147,7 @@ class ProfileView extends StatelessWidget {
       body: AmbientBackdrop(
         child: Column(
           children: [
-            const GlassHeader(leading: BackTitle('Profile & settings')),
+            const GlassHeader(leading: BackTitle('Profile')),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(
@@ -163,43 +163,56 @@ class ProfileView extends StatelessWidget {
                       padding: const EdgeInsets.only(bottom: SyncRoom.gutterMd),
                       child: Text(error!, style: TextStyle(color: errorColor)),
                     ),
-                  GlassCard(
-                    padding: const EdgeInsets.all(SyncRoom.gutterLg),
-                    child: Row(
-                      children: [
-                        InitialsAvatar(
-                          name: name,
-                          size: 60,
-                          ring: scheme.primary,
-                        ),
-                        const SizedBox(width: SyncRoom.gutterLg),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                name.isEmpty ? 'No name yet' : name,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleLarge,
-                              ),
-                              Text(
-                                '$how • $apps ${apps == 1 ? 'app' : 'apps'} saved',
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        GlassPillButton(
-                          dense: true,
-                          label: 'Edit',
-                          onPressed: onEdit,
-                        ),
-                      ],
+                  Center(
+                    child: InitialsAvatar(
+                      name: name,
+                      size: 76,
+                      ring: scheme.primary,
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  Text(
+                    name.isEmpty ? 'No name yet' : name,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.headlineLarge,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '$how • $apps ${apps == 1 ? 'app' : 'apps'} saved',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 12,
+                    runSpacing: 10,
+                    children: [
+                      GlassPillButton(
+                        label: 'Edit',
+                        icon: Icons.edit_outlined,
+                        onPressed: onEdit,
+                      ),
+                      if (isGuest)
+                        FilledButton.icon(
+                          icon: const Icon(Icons.link_rounded),
+                          label: const Text('Link Google'),
+                          onPressed: busy ? null : onLinkGoogle,
+                        ),
+                    ],
+                  ),
+                  if (isGuest) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      'Link Google to keep your account when you switch devices. Recent rooms stay on this phone. Save your room links before switching.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
                   const SizedBox(height: SyncRoom.section),
                   const SectionHeader('Watch party defaults'),
                   _ToggleRow(
@@ -211,13 +224,10 @@ class ProfileView extends StatelessWidget {
                   const SizedBox(height: SyncRoom.section),
                   const SectionHeader('Playback & notifications'),
                   _ValueRow(
-                    title: 'Sync tolerance',
+                    title: 'Automatic sync',
                     subtitle:
-                        'Re-align if drift exceeds '
-                        '${DriftPolicy.defaultSeekThreshold}s',
-                    trailing: StatusPill(
-                      '${DriftPolicy.defaultSeekThreshold}s',
-                    ),
+                        'Playback catches up automatically when it drifts by more than ${DriftPolicy.defaultSeekThreshold}s.',
+                    trailing: Icon(Icons.sync_rounded, color: scheme.tertiary),
                   ),
                   const _NotificationSettings(),
                   if (TelemetryScope.maybeOf(context)
@@ -247,45 +257,6 @@ class ProfileView extends StatelessWidget {
                         diagnostics: telemetry.diagnostics,
                         onChanged: telemetry.change,
                       ),
-                  ],
-                  const SizedBox(height: SyncRoom.section),
-                  const SectionHeader('Coming later'),
-                  const _ValueRow(
-                    title: 'Auto-duck show audio',
-                    subtitle: 'Lower video volume when a friend speaks',
-                    trailing: Icon(Icons.volume_down_outlined),
-                  ),
-                  const _ValueRow(
-                    title: 'Floating video bubbles',
-                    subtitle: 'Cameras stay off for now',
-                    trailing: Icon(Icons.videocam_off_outlined),
-                  ),
-                  if (isGuest) ...[
-                    const SizedBox(height: SyncRoom.section),
-                    const SectionHeader('Keep your account'),
-                    GlassCard(
-                      padding: const EdgeInsets.all(SyncRoom.gutterLg),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'You’re signed in as a guest. Link Google to '
-                              'keep your name and rooms on another phone.',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: SyncRoom.gutterMd),
-                          GlassPillButton(
-                            dense: true,
-                            icon: Icons.link,
-                            label: 'Link Google',
-                            onPressed: busy ? null : onLinkGoogle,
-                          ),
-                        ],
-                      ),
-                    ),
                   ],
                   const SizedBox(height: SyncRoom.section),
                   GlassCard(

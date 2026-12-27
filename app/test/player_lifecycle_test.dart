@@ -76,6 +76,12 @@ void main() {
       ),
     );
     expect(counts.mounted, 1);
+    for (final size in [phone.flipped, phone]) {
+      tester.view.physicalSize = size * 3;
+      await tester.pump();
+      expect(counts.mounted, 1);
+      expect(counts.disposed, 0);
+    }
     const me = Member(id: 'me', name: 'Tester');
     for (final status in [
       ConnectionStatus.connected,

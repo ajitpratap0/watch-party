@@ -17,10 +17,14 @@ class WelcomeScreen extends StatefulWidget {
   State<WelcomeScreen> createState() => _WelcomeScreenState();
 }
 
+enum _SignIn { google, guest }
+
 class _WelcomeScreenState extends State<WelcomeScreen> {
   final _name = TextEditingController();
+  final _nameFocus = FocusNode();
   final _feedback = GlobalKey();
-  bool _busy = false;
+  _SignIn? _busy;
+  _SignIn? _failed;
   String? _error;
 
   void _revealError() {
@@ -31,17 +35,20 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   }
 
   Future<void> _continueAsGuest() async {
+    if (_busy != null) return;
     final name = _name.text.trim();
     if (name.isEmpty || name.length > 40) {
       setState(() {
+        _failed = _SignIn.guest;
         _error = name.isEmpty
             ? 'Enter a name first'
             : 'Use a name with 40 characters or fewer';
       });
+      _nameFocus.requestFocus();
       _revealError();
       return;
     }
-    await _run(() async {
+    await _run(_SignIn.guest, () async {
       await widget.auth.signInAsGuest(name);
       await widget.api.setName(name);
     });
@@ -49,107 +56,147 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
   @override
   void dispose() {
+    _nameFocus.dispose();
     _name.dispose();
     super.dispose();
   }
 
-  Future<void> _run(Future<void> Function() f) async {
+  Future<void> _run(_SignIn method, Future<void> Function() signIn) async {
+    if (_busy != null) return;
     setState(() {
-      _busy = true;
+      _busy = method;
+      _failed = null;
       _error = null;
     });
     try {
-      await f();
+      await signIn();
     } catch (e) {
+      if (!mounted) return;
       _error = accountFeedback(e);
-      if (_error != null) _revealError();
+      if (_error != null) {
+        _failed = method;
+        _revealError();
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _busy = null);
     }
   }
+
+  Widget _feedbackText(Color color) => Semantics(
+    key: _feedback,
+    liveRegion: true,
+    child: HelperText(_error!, color: color),
+  );
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
+    final large = MediaQuery.textScalerOf(context).scale(14) > 18;
+    final muted = theme.textTheme.bodyMedium?.copyWith(
+      color: s.onSurfaceVariant,
+    );
+    const margin = EdgeInsets.symmetric(horizontal: SyncRoom.pageMargin);
     return Scaffold(
-      backgroundColor: Colors.transparent,
       body: AmbientBackdrop(
         child: SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(SyncRoom.pageMargin),
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 520),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const SizedBox(height: SyncRoom.gutterSm),
-                    Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: s.primary,
-                            borderRadius: BorderRadius.circular(
-                              SyncRoom.radiusXl,
+                    SizedBox(height: large ? 10 : 20),
+                    const Padding(padding: margin, child: CinemaMark()),
+                    SizedBox(height: large ? 8 : 20),
+                    const CinemaBanner(),
+                    Padding(
+                      padding: margin,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          CinemaTitle(
+                            large
+                                ? 'Watch together'
+                                : 'A movie night,\nwherever you are.',
+                            welcome: true,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            large ? 'Guests can join with a code or invite.' : 'Watch YouTube here or count down to Play in your streaming apps. Guests can join with a code or invite.',
+                            style: muted,
+                          ),
+                          const SizedBox(height: 20),
+                          PrimaryPill(
+                            icon: Icons.account_circle_outlined,
+                            label: 'Continue with Google',
+                            busy: _busy == _SignIn.google,
+                            onPressed: _busy != null
+                                ? null
+                                : () => _run(
+                                    _SignIn.google,
+                                    widget.auth.signInWithGoogle,
+                                  ),
+                          ),
+                          if (_failed == _SignIn.google) _feedbackText(s.error),
+                          const SizedBox(height: 16),
+                          TextField(
+                            controller: _name,
+                            focusNode: _nameFocus,
+                            enabled: _busy == null,
+                            textCapitalization: TextCapitalization.words,
+                            textInputAction: TextInputAction.done,
+                            onSubmitted: (_) => _continueAsGuest(),
+                            onChanged: (_) {
+                              if (_failed == _SignIn.guest) {
+                                setState(() {
+                                  _error = null;
+                                  _failed = null;
+                                });
+                              }
+                            },
+                            decoration: const InputDecoration(
+                              labelText: 'Guest name',
+                              prefixIcon: Icon(Icons.person_outline),
                             ),
                           ),
-                          child: Icon(Icons.smart_display, color: s.onPrimary),
-                        ),
-                        const SizedBox(width: SyncRoom.gutterMd),
-                        Flexible(
-                          child: Text(
-                            'SyncRoom',
-                            style: theme.textTheme.headlineMedium,
+                          if (_failed == _SignIn.guest) _feedbackText(s.error),
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            icon: _busy == _SignIn.guest
+                                ? const SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      semanticsLabel: 'Starting guest session',
+                                    ),
+                                  )
+                                : const Icon(Icons.arrow_forward_rounded),
+                            label: const Text(
+                              'Continue as guest',
+                              textAlign: TextAlign.center,
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 54),
+                              backgroundColor: s.surfaceContainer,
+                              foregroundColor: s.onSurface,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
+                            ),
+                            onPressed: _busy == null ? _continueAsGuest : null,
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: SyncRoom.section),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(SyncRoom.radius2xl),
-                      child: const CinemaBanner(maxHeight: 208),
-                    ),
-                    const SizedBox(height: SyncRoom.gutterXl),
-                    Text(
-                      'Your crew, in sync',
-                      style: theme.textTheme.displayMedium,
-                    ),
-                    const SizedBox(height: SyncRoom.gutterSm),
-                    Text(
-                      'Share a room code to watch together on your own phones. Join voice chat whenever you’re ready.',
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        color: s.onSurfaceVariant,
+                          const SizedBox(height: 16),
+                          Text(
+                            'Guests can host and join. Recent rooms stay on this phone and may be lost if you sign out or reinstall.',
+                            style: muted,
+                          ),
+                          const SizedBox(height: SyncRoom.gutterXl),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: SyncRoom.gutterXl),
-                    PrimaryPill(
-                      icon: Icons.login,
-                      label: 'Continue with Google',
-                      busy: _busy,
-                      onPressed: () => _run(widget.auth.signInWithGoogle),
-                    ),
-                    const SizedBox(height: SyncRoom.section),
-                    const SectionHeader('Or jump in as a guest'),
-                    GlassField(
-                      controller: _name,
-                      hint: 'Your name',
-                      icon: Icons.person_outline,
-                      textCapitalization: TextCapitalization.words,
-                    ),
-                    const SizedBox(height: SyncRoom.gutterMd),
-                    GlassPillButton(
-                      label: 'Continue as guest',
-                      onPressed: _busy ? null : _continueAsGuest,
-                    ),
-                    if (_error != null)
-                      Semantics(
-                        key: _feedback,
-                        liveRegion: true,
-                        child: HelperText(_error!, color: s.error),
-                      ),
                   ],
                 ),
               ),

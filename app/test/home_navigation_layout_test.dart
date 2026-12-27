@@ -1,10 +1,56 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/home/home_screen.dart';
 import 'package:watch_party/ui/glass.dart';
 
+import 'support/harness.dart';
 import 'support/screens.dart';
 
 void main() {
+  testWidgets('short and wrapped recent room cards share a baseline', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final prefs = await testRecentRooms({
+      'ABCDEFGH': 'Show',
+      'K7Q2MXAB': 'Friday Movie Night',
+    });
+    await tester.pumpWidget(
+      app(
+        prefs,
+        Scaffold(
+          body: HomeScreen(
+            api: fakeApi(),
+            userName: 'Sam',
+            isGuest: false,
+            onManageApps: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Finder card(String title) => find
+        .ancestor(of: find.text(title), matching: find.byType(InkWell))
+        .first;
+    final first = card('Show');
+    final second = card('Friday Movie Night');
+    expect(tester.getBottomLeft(first).dy, tester.getBottomLeft(second).dy);
+    ImageProvider art(Finder card) => tester
+        .widget<Image>(find.descendant(of: card, matching: find.byType(Image)))
+        .image;
+    final original = art(first);
+    expect(original, isNot(art(second)));
+    await prefs.rememberRoom('K7Q2MXAB', 'Friday Movie Night');
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(first).dx,
+      greaterThan(tester.getTopLeft(second).dx),
+    );
+    expect(art(first), original);
+  });
+
   testWidgets('code and create actions have equally tall touch targets', (
     tester,
   ) async {
@@ -15,7 +61,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     final join = find.ancestor(
-      of: find.text('Jump in'),
+      of: find.text('Join with code'),
       matching: find.byType(PrimaryPill),
     );
     final start = find.ancestor(

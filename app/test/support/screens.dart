@@ -51,6 +51,7 @@ Map<String, Future<Widget> Function()> figmaScreens() {
   Future<Widget> room(SyncHealth health, {bool companion = false}) async {
     final p = await prefs();
     final s = FakeSession();
+    s.client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
     const aarav = Member(id: 'u1', name: 'Aarav');
     const priya = Member(id: 'u2', name: 'Priya M.');
     const me = Member(id: 'u3', name: 'Kabir');
@@ -174,7 +175,7 @@ Map<String, Future<Widget> Function()> figmaScreens() {
         ),
       );
     },
-    'room_synced': () => room(SyncHealth.ok),
+    'room_synced': () => room(const SyncHealth(SyncPhase.synced, drift: 0)),
     'room_resyncing': () =>
         room(const SyncHealth(SyncPhase.syncing, drift: -2)),
     'room_retry': () => room(const SyncHealth(SyncPhase.stuck, drift: -2)),

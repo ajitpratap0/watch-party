@@ -1,10 +1,145 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:watch_party/party/companion_room.dart';
+import 'package:watch_party/party/party_screen.dart';
+import 'package:watch_party/party/sync_health.dart';
+import 'package:watch_party/sync/protocol.dart';
 
+import 'support/harness.dart';
 import 'support/screens.dart';
 
 void main() {
+  for (final fixture in ['room_synced', 'room_companion']) {
+    testWidgets('host editor stays usable over a tall keyboard in $fixture', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(await figmaScreens()[fixture]!());
+      final room = tester.widget<RoomView>(find.byType(RoomView));
+      final session = room.session as FakeSession;
+      final shareTitle = fixture == 'room_companion';
+      session.show(
+        members: session.members,
+        me: session.me!,
+        host: session.me!.id,
+        state: shareTitle ? PlaybackState.empty : session.state,
+      );
+      await tester.pump();
+      final editor = find.byWidgetPredicate(
+        (w) => w is TextField && w.controller == room.videoInput,
+      );
+      final submit = find.byTooltip(
+        shareTitle ? 'Share title' : 'Play for everyone',
+      );
+      await tester.ensureVisible(editor);
+      await tester.enterText(editor, 'Synthetic draft');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 344);
+      await tester.pumpAndSettle();
+      expect(editor.hitTestable(), findsOneWidget);
+      expect(submit.hitTestable(), findsOneWidget);
+      expect(tester.getBottomRight(editor).dy, lessThanOrEqualTo(224));
+      expect(
+        tester.getBottomRight(editor).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.byTooltip('Send')).dy),
+      );
+      expect(find.byTooltip('Mute').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Send').hitTestable(), findsOneWidget);
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(of: editor, matching: find.byType(EditableText)),
+            )
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+      expect(room.videoInput.text, 'Synthetic draft');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets(
+    'sync live region announces phases without reading every second',
+    (tester) async {
+      await tester.pumpWidget(await figmaScreens()['room_synced']!());
+      final room = tester.widget<RoomView>(find.byType(RoomView));
+      final health = room.health as ValueNotifier<SyncHealth>;
+      int? id;
+      for (final (phase, drift, announcement) in [
+        (SyncPhase.synced, .1, 'Synced'),
+        (SyncPhase.syncing, -2.0, 'Syncing'),
+        (SyncPhase.syncing, -3.0, 'Syncing'),
+        (SyncPhase.stuck, -4.0, 'Out of sync'),
+        (SyncPhase.recovered, .2, 'Back in sync'),
+        (SyncPhase.synced, .1, 'Synced'),
+      ]) {
+        health.value = SyncHealth(phase, drift: drift);
+        await tester.pump();
+        final node = tester.getSemantics(find.bySemanticsLabel(announcement));
+        id ??= node.id;
+        expect(node.id, id);
+        expect(node.flagsCollection.isLiveRegion, isTrue);
+        expect(node.label, announcement);
+        if (phase == SyncPhase.syncing) {
+          final offset = '${drift.abs().round()}s behind';
+          expect(find.textContaining(offset), findsOneWidget);
+          final detail = tester.getSemantics(find.bySemanticsLabel(offset));
+          expect(detail.flagsCollection.isLiveRegion, isFalse);
+        }
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  for (final size in [const Size(320, 568), const Size(873, 393)]) {
+    testWidgets('live controls remain reachable at double text size $size', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size * 3;
+      tester.view.devicePixelRatio = 3;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(await figmaScreens()['room_retry']!());
+      await tester.ensureVisible(find.text('Resync now'));
+      await tester.pumpAndSettle();
+      expect(find.text('Resync now').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Mute').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Send').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      tester.view.viewInsets = FakeViewPadding(bottom: (size.height - 224) * 3);
+      await tester.pump();
+      expect(find.byTooltip('Mute').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Send').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets('loss of calibration removes stale recovery immediately', (
+    tester,
+  ) async {
+    await tester.pumpWidget(await figmaScreens()['room_retry']!());
+    expect(find.text('Resync now'), findsOneWidget);
+    final room = tester.widget<RoomView>(find.byType(RoomView));
+    final session = room.session as FakeSession;
+    session.client.clock.reset();
+    session.show(
+      members: session.members,
+      me: session.me!,
+      host: session.hostId!,
+    );
+    await tester.pump();
+    expect(find.text('Calibrating clock…'), findsOneWidget);
+    expect(find.text('Resync now'), findsNothing);
+    expect(find.textContaining('behind'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final screen in ['create_room', 'room_synced']) {
     testWidgets('$screen keeps room actions usable with large text', (
       tester,
@@ -46,15 +181,6 @@ void main() {
       view.viewPadding = const FakeViewPadding(top: 75, bottom: 60);
       view.padding = view.viewPadding;
       await tester.pumpWidget(await figmaScreens()[screen]!());
-      if (screen == 'room_companion') {
-        // This layout fixture represents an already calibrated room.
-        tester
-            .widget<CompanionPanel>(find.byType(CompanionPanel))
-            .session
-            .client
-            .clock
-            .addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
-      }
       await tester.pump(const Duration(milliseconds: 350));
       expect(tester.takeException(), isNull);
       final send = find.byTooltip('Send');
@@ -69,8 +195,12 @@ void main() {
         await tester.pump();
         expect(find.textContaining('10s ahead'), findsOneWidget);
       }
-      await tester.ensureVisible(find.byTooltip('Mute'));
-      await tester.pumpAndSettle();
+      final mute = find.byTooltip('Mute');
+      expect(tester.getSize(mute).shortestSide, greaterThanOrEqualTo(48));
+      expect(
+        tester.getSize(find.byTooltip('Leave voice')).shortestSide,
+        greaterThanOrEqualTo(48),
+      );
       expect(find.byTooltip('Mute').hitTestable(), findsOneWidget);
       await tester.enterText(chat, 'draft');
       for (final landscape in [true, false]) {
@@ -90,7 +220,27 @@ void main() {
             (view.physicalSize.height - bottom) / view.devicePixelRatio,
           ),
         );
-        expect(find.byTooltip('Mute'), findsNothing);
+        expect(mute.hitTestable(), findsOneWidget);
+        for (final label in ['Mute', 'Unmute']) {
+          await tester.tap(
+            find.byTooltip(label),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump();
+          expect(
+            tester
+                .widget<EditableText>(
+                  find.descendant(
+                    of: chat,
+                    matching: find.byType(EditableText),
+                  ),
+                )
+                .focusNode
+                .hasFocus,
+            isTrue,
+          );
+          expect(find.text('draft'), findsOneWidget);
+        }
       }
       view.resetViewInsets();
       await tester.pumpAndSettle();

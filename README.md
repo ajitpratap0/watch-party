@@ -8,7 +8,7 @@ on the countdown.
 **[Host or join a room](docs/watch-together.md)** · **[Run locally](docs/development.md)** · **[Deploy a Worker](docs/deployment.md)** · **[See test results](docs/device-results.md)**
 
 <p align="center">
-  <img src="app/screenshots/out/home.png" width="30%" alt="Home with recent rooms, Jump in and Start party">
+  <img src="app/screenshots/out/home.png" width="30%" alt="Home with recent rooms, Join with code and Start party">
   &nbsp;
   <img src="app/screenshots/out/create_room.png" width="30%" alt="Choose a streaming service, name the room and set voice and chat options">
   &nbsp;
@@ -25,7 +25,7 @@ Use the same server on both phones. Enter a name and choose **Continue as guest*
 1. **Host** — Select **Start party**, choose YouTube and paste a video link.
    Set voice and chat before tapping **Invite**. Share the eight-character
    code, then tap **Launch watch room**.
-2. **Guest** — Tap **Jump in**, paste the code or invite link, check the room
+2. **Guest** — Tap **Join with code**, paste the code or invite link, check the room
    name and tap **Join watch room**. If a link opens in a browser, copy the
    code from the page.
 3. **Together** — Have the host pause and seek. The guest’s player should
