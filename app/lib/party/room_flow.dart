@@ -100,6 +100,7 @@ abstract final class RoomFlow {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      showDragHandle: false,
       builder: (sheet) {
         // The modal outlives the signed-in shell. Discard any text entered
         // by the previous account without popping a route above this one.
@@ -236,12 +237,27 @@ class _CodeSheetState extends State<_CodeSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  'Join with code',
-                  style: theme.textTheme.headlineMedium,
-                ),
+              const SizedBox(height: SyncRoom.gutterSm),
+              Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'Join with code',
+                        style: theme.textTheme.titleLarge,
+                      ),
+                    ),
+                  ),
+                  CloseButton(
+                    onPressed: () {
+                      if (mounted &&
+                          ModalRoute.of(context)?.isCurrent == true) {
+                        Navigator.maybePop(context);
+                      }
+                    },
+                  ),
+                ],
               ),
               const SizedBox(height: SyncRoom.gutterSm),
               Text(
@@ -257,7 +273,7 @@ class _CodeSheetState extends State<_CodeSheet> {
                 enableSuggestions: false,
                 decoration: InputDecoration(
                   fillColor: s.surfaceContainerHigh,
-                  labelText: 'Room code or invite',
+                  label: const Text('Code or invite'),
                 ),
                 textInputAction: TextInputAction.go,
                 onChanged: (_) => setState(() {

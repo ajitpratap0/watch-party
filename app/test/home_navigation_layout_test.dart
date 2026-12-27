@@ -1,12 +1,95 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/home/home_screen.dart';
+import 'package:watch_party/shell/app_shell.dart';
 import 'package:watch_party/ui/glass.dart';
 
 import 'support/harness.dart';
 import 'support/screens.dart';
 
 void main() {
+  testWidgets(
+    'Back from Manage and Friends returns to Home before leaving the app',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = phone;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(await figmaScreens()['home']!());
+      await tester.pumpAndSettle();
+      for (final entry in ['Manage', 'Friends']) {
+        await tester.ensureVisible(find.text(entry));
+        await tester.tap(find.text(entry));
+        await tester.pumpAndSettle();
+        expect(find.byType(HomeScreen), findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(HomeScreen), findsOneWidget);
+      }
+      final root = ModalRoute.of(tester.element(find.byType(HomeScreen)))!;
+      expect(root.popDisposition, RoutePopDisposition.bubble);
+      await tester.tap(find.text('Join with code'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(HomeScreen), findsOneWidget);
+    },
+  );
+
+  testWidgets('wordmark stays on one line at 320dp with double text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(await figmaScreens()['home']!());
+    await tester.pumpAndSettle();
+    final brand = find.text('SyncRoom');
+    final text = tester.renderObject<RenderParagraph>(brand);
+    final boxes = text.getBoxesForSelection(
+      const TextSelection(baseOffset: 0, extentOffset: 8),
+    );
+    expect(boxes.map((box) => box.top).toSet(), hasLength(1));
+    expect(
+      tester.getSize(find.byTooltip('Profile & settings')).width,
+      greaterThanOrEqualTo(48),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('first Home explains playback choices before opening Apps', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = phone;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      app(
+        await testPrefs(),
+        SignedInShell(
+          api: fakeApi(),
+          userName: 'Sam',
+          isGuest: false,
+          onProfile: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Plays here in SyncRoom').hitTestable(), findsOneWidget);
+    expect(find.textContaining('countdown').hitTestable(), findsOneWidget);
+    for (final entry in ['YouTube', 'Manage']) {
+      await tester.tap(find.text(entry));
+      await tester.pumpAndSettle();
+      expect(find.text('Your streaming apps'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets('short and wrapped recent room cards share a baseline', (
     tester,
   ) async {

@@ -148,6 +148,17 @@ class ProfileView extends StatelessWidget {
         child: Column(
           children: [
             const GlassHeader(leading: BackTitle('Profile')),
+            if (busy) const LinearProgressIndicator(),
+            if (error != null)
+              Semantics(
+                liveRegion: true,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: SyncRoom.pageMargin,
+                  ),
+                  child: Text(error!, style: TextStyle(color: errorColor)),
+                ),
+              ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(
@@ -157,12 +168,6 @@ class ProfileView extends StatelessWidget {
                   SyncRoom.section,
                 ),
                 children: [
-                  if (busy) const LinearProgressIndicator(),
-                  if (error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: SyncRoom.gutterMd),
-                      child: Text(error!, style: TextStyle(color: errorColor)),
-                    ),
                   Center(
                     child: InitialsAvatar(
                       name: name,
@@ -193,7 +198,7 @@ class ProfileView extends StatelessWidget {
                       GlassPillButton(
                         label: 'Edit',
                         icon: Icons.edit_outlined,
-                        onPressed: onEdit,
+                        onPressed: busy ? null : onEdit,
                       ),
                       if (isGuest)
                         FilledButton.icon(
@@ -451,11 +456,24 @@ class _ToggleRow extends StatelessWidget {
   final ValueChanged<bool>? onChanged;
 
   @override
-  Widget build(BuildContext context) => _ValueRow(
-    title: title,
-    subtitle: subtitle,
-    trailing: Switch(value: value, onChanged: onChanged),
-  );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return GlassCard(
+      padding: EdgeInsets.zero,
+      child: SwitchListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        title: Text(title, style: theme.textTheme.titleMedium),
+        subtitle: Text(
+          subtitle,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        value: value,
+        onChanged: onChanged,
+      ),
+    );
+  }
 }
 
 class _ValueRow extends StatelessWidget {
@@ -512,6 +530,19 @@ class _NameDialog extends StatefulWidget {
 
 class _NameDialogState extends State<_NameDialog> {
   late final _controller = TextEditingController(text: widget.initial);
+  bool _missing = false;
+
+  bool get _current => mounted && ModalRoute.of(context)?.isCurrent == true;
+
+  void _save() {
+    if (!_current) return;
+    final name = _controller.text.trim();
+    if (name.isEmpty) {
+      setState(() => _missing = true);
+      return;
+    }
+    Navigator.of(context).pop(name);
+  }
 
   @override
   void dispose() {
@@ -520,24 +551,56 @@ class _NameDialogState extends State<_NameDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Your name'),
-    content: TextField(
-      controller: _controller,
-      autofocus: true,
-      textCapitalization: TextCapitalization.words,
-      maxLength: 40,
-      decoration: const InputDecoration(hintText: 'Name your crew sees'),
+  Widget build(BuildContext context) => Dialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 400),
+      // In landscape a keyboard can leave less height than the action row.
+      // Let actions scroll with the field so they never cover the input.
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(SyncRoom.pageMargin),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              maxLength: 40,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _save(),
+              onChanged: (value) {
+                if (_missing && _current && value.trim().isNotEmpty) {
+                  setState(() => _missing = false);
+                }
+              },
+              decoration: InputDecoration(
+                labelText: 'Your name',
+                floatingLabelBehavior: FloatingLabelBehavior.always,
+                hintText: 'Name your crew sees',
+                errorText: _missing ? 'Enter a name' : null,
+                errorMaxLines: 2,
+              ),
+            ),
+            const SizedBox(height: SyncRoom.gutterLg),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: SyncRoom.gutterSm,
+              runSpacing: SyncRoom.gutterSm,
+              children: [
+                TextButton(
+                  onPressed: () {
+                    if (_current) Navigator.of(context).pop();
+                  },
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(onPressed: _save, child: const Text('Save')),
+              ],
+            ),
+          ],
+        ),
+      ),
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
-        child: const Text('Save'),
-      ),
-    ],
   );
 }

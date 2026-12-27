@@ -430,6 +430,7 @@ class _CompanionPanelState extends State<CompanionPanel> {
                   GlassIconButton(
                     icon: Icons.pause,
                     tooltip: 'Pause room clock',
+                    size: 48,
                     onPressed: _positionReady(source, state)
                         ? () => _pause(room, source, state)
                         : null,
@@ -482,7 +483,13 @@ class _Stepper extends StatelessWidget {
           minimumSize: const Size(36, 36),
         ),
         onPressed: () => onStep(d),
-        child: Text(d > 0 ? '+$d' : '−${-d}'),
+        child: Text(
+          d > 0 ? '+$d' : '−${-d}',
+          semanticsLabel:
+              "${d > 0 ? 'Add' : 'Subtract'} ${d.abs()} "
+              "${d.abs() == 1 ? 'second' : 'seconds'} "
+              "${d > 0 ? 'to' : 'from'} your manual time",
+        ),
       ),
     );
     return Column(

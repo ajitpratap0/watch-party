@@ -19,6 +19,7 @@ class HomeScreen extends StatefulWidget {
     required this.onManageApps,
     this.onLinkGoogle,
     this.active = true,
+    this.selectionIsCurrent,
   });
   final ApiClient api;
   final String userName;
@@ -28,6 +29,7 @@ class HomeScreen extends StatefulWidget {
 
   /// Whether Home is the selected tab. Leaving cancels pending room lookups.
   final bool active;
+  final bool Function()? selectionIsCurrent;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -65,7 +67,11 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     final route = ModalRoute.of(context);
-    if (!widget.active || route?.isCurrent == false || _rejoining == r.code) {
+    final selectionIsCurrent = widget.selectionIsCurrent;
+    if (!widget.active ||
+        selectionIsCurrent?.call() == false ||
+        route?.isCurrent == false ||
+        _rejoining == r.code) {
       return;
     }
     final request = ++_rejoinRequest;
@@ -73,6 +79,7 @@ class _HomeScreenState extends State<HomeScreen> {
     bool isCurrent() =>
         mounted &&
         widget.active &&
+        selectionIsCurrent?.call() != false &&
         request == _rejoinRequest &&
         route?.isCurrent != false;
     final messenger = ScaffoldMessenger.of(context);
@@ -257,7 +264,54 @@ class _SavedApps extends StatelessWidget {
     final theme = Theme.of(context);
     final linked = PrefsScope.of(context).linkedApps;
     final large = MediaQuery.textScalerOf(context).scale(14) > 18;
-    if (large || linked.length == 1) {
+    if (linked.length == 1) {
+      final s = theme.colorScheme;
+      return Semantics(
+        hint: 'Manage saved apps',
+        button: true,
+        child: GlassCard(
+          onTap: onManage,
+          padding: const EdgeInsets.all(SyncRoom.gutterLg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  ExcludeSemantics(child: AppBadge(linked.single, size: 40)),
+                  const SizedBox(width: SyncRoom.gutterMd),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          linked.single.name,
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        Text(
+                          'Plays here in SyncRoom',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: s.secondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: s.onSurfaceVariant),
+                ],
+              ),
+              const SizedBox(height: SyncRoom.gutterMd),
+              Text(
+                'Watching in another app? Start a shared countdown and press Play together.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: s.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (large) {
       return Column(
         children: [
           for (final app in linked)

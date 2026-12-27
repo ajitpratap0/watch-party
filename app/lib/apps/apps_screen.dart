@@ -28,7 +28,10 @@ class AppsScreen extends StatelessWidget {
         SyncRoom.gutterXl,
       ),
       children: [
-        const SectionHeader('Your streaming apps', large: true),
+        SectionHeader(
+          'Your streaming apps',
+          large: MediaQuery.textScalerOf(context).scale(14) <= 21,
+        ),
         Text(
           'YouTube plays here. For other services, use the shared countdown and press Play in your own app.',
           style: theme.textTheme.bodyMedium?.copyWith(
@@ -38,19 +41,7 @@ class AppsScreen extends StatelessWidget {
         const SizedBox(height: SyncRoom.section),
         const SectionHeader('Saved on this phone'),
         for (final app in linked)
-          _AppRow(
-            app: app,
-            subtitle: app.playsInApp
-                ? 'Ready • plays inside SyncRoom'
-                : 'Saved • play in your own app',
-            trailing: app.playsInApp
-                ? Icon(Icons.check_circle, color: s.secondary, size: 20)
-                : IconButton(
-                    tooltip: 'Remove ${app.name} from saved apps',
-                    icon: Icon(Icons.bookmark_rounded, color: s.primary),
-                    onPressed: () => prefs.setLinked(app, false),
-                  ),
-          ),
+          _AppRow(key: ValueKey(app.id), app: app, saved: true),
         if (available.isNotEmpty) ...[
           const SizedBox(height: SyncRoom.section),
           const SectionHeader('More apps to save'),
@@ -62,18 +53,7 @@ class AppsScreen extends StatelessWidget {
           ),
           const SizedBox(height: SyncRoom.gutterMd),
           for (final app in available)
-            _AppRow(
-              app: app,
-              subtitle: 'Watch in your app',
-              trailing: IconButton(
-                tooltip: 'Save ${app.name} on this phone',
-                icon: Icon(
-                  Icons.bookmark_add_outlined,
-                  color: s.onSurfaceVariant,
-                ),
-                onPressed: () => prefs.setLinked(app, true),
-              ),
-            ),
+            _AppRow(key: ValueKey(app.id), app: app, saved: false),
         ],
         const SizedBox(height: SyncRoom.gutterLg),
         Text(
@@ -86,21 +66,25 @@ class AppsScreen extends StatelessWidget {
 }
 
 class _AppRow extends StatelessWidget {
-  const _AppRow({
-    required this.app,
-    required this.subtitle,
-    required this.trailing,
-  });
+  const _AppRow({super.key, required this.app, required this.saved});
   final StreamingApp app;
-  final String subtitle;
-  final Widget trailing;
+  final bool saved;
 
   @override
   Widget build(BuildContext context) {
+    final prefs = PrefsScope.of(context);
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     final stacked = MediaQuery.textScalerOf(context).scale(14) > 21;
-    return Padding(
+    final subtitle = app.playsInApp
+        ? 'Ready • plays inside SyncRoom'
+        : saved
+        ? 'Saved • play in your own app'
+        : 'Watch in your app';
+    final action = saved
+        ? 'Remove ${app.name} from saved apps'
+        : 'Save ${app.name} on this phone';
+    final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
@@ -124,8 +108,38 @@ class _AppRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: SyncRoom.gutterSm),
-          trailing,
+          SizedBox.square(
+            dimension: 48,
+            child: app.playsInApp
+                ? Icon(Icons.check_circle, color: s.secondary, size: 20)
+                : Icon(
+                    saved
+                        ? Icons.bookmark_rounded
+                        : Icons.bookmark_add_outlined,
+                    color: saved ? s.primary : s.onSurfaceVariant,
+                  ),
+          ),
         ],
+      ),
+    );
+
+    if (app.playsInApp) return row;
+    void toggle() => prefs.setLinked(app, !saved);
+    return Semantics(
+      container: true,
+      label: app.name,
+      hint: action,
+      button: true,
+      toggled: saved,
+      onTap: toggle,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: action,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
+          onTap: toggle,
+          child: row,
+        ),
       ),
     );
   }

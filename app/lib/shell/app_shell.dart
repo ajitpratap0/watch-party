@@ -94,20 +94,47 @@ class SignedInShell extends StatefulWidget {
 
 class _SignedInShellState extends State<SignedInShell> {
   late int _tab = widget.initialTab;
+  int _selection = 0;
+
+  void _select(int tab) {
+    if (_tab == tab) return;
+    setState(() {
+      _tab = tab;
+      _selection++;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    // Manage opens a top-level tab. Let sheets and pushed screens pop first,
+    // then return to Home before handing Back to the platform.
+    return PopScope<Object?>(
+      canPop: _tab == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _select(0);
+      },
+      child: _buildTabs(),
+    );
+  }
+
+  Widget _buildTabs() {
+    // A lookup can finish between selecting a tab and the next build.
+    // Returning to the same tab must not revive an earlier selection.
+    final selection = _selection;
+    bool selectionIsCurrent() => mounted && selection == _selection;
     final tabs = [
       HomeScreen(
         active: _tab == 0,
+        selectionIsCurrent: selectionIsCurrent,
         api: widget.api,
         userName: widget.userName,
         isGuest: widget.isGuest,
-        onManageApps: () => setState(() => _tab = 2),
+        onManageApps: () => _select(2),
         onLinkGoogle: widget.onLinkGoogle,
       ),
       FriendsScreen(
         active: _tab == 1,
+        selectionIsCurrent: selectionIsCurrent,
         api: widget.api,
         userName: widget.userName,
       ),
@@ -150,7 +177,7 @@ class _SignedInShellState extends State<SignedInShell> {
                   icon: icon,
                   label: label,
                   selected: _tab == i,
-                  onTap: () => setState(() => _tab = i),
+                  onTap: () => _select(i),
                 ),
               ),
           ],

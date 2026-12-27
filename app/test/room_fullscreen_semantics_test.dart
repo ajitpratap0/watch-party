@@ -223,6 +223,67 @@ void main() {
     },
   );
 
+  testWidgets(
+    'guest fullscreen keeps portal controls accessible over a landscape keyboard',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final nativeControls = contains(
+        isSemantics(
+          label: 'Native player controls',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+
+      session.show(
+        members: const [
+          Member(id: 'me', name: 'Me'),
+          Member(id: 'host', name: 'Host'),
+        ],
+        me: const Member(id: 'me', name: 'Me'),
+        host: 'host',
+      );
+      await mount(tester);
+      final originalSurface = surface.currentState!;
+      tester.view.physicalSize = const Size(568, 320);
+      await tester.pump();
+      expect(
+        tester.semantics.simulatedAccessibilityTraversal(),
+        nativeControls,
+      );
+      await tester.showKeyboard(find.byType(TextField));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 160);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Send').hitTestable(), findsOneWidget);
+      expect(find.byKey(surface), findsNothing);
+
+      player.fullscreen(true);
+      await tester.pump();
+      expectRoomControls(tester, false);
+      // Raw semantics also contain hidden nodes. Check what can be reached.
+      expect(
+        tester.semantics.simulatedAccessibilityTraversal(),
+        nativeControls,
+      );
+      expect(surface.currentState, same(originalSurface));
+
+      player.fullscreen(false);
+      await tester.pump();
+      expect(find.byTooltip('Send').hitTestable(), findsOneWidget);
+      expect(semanticsText(tester), contains('Preserved draft'));
+      expect(chat.text, 'Preserved draft');
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(
+        tester.semantics.simulatedAccessibilityTraversal(),
+        nativeControls,
+      );
+      expect(surface.currentState, same(originalSurface));
+      await tester.pumpWidget(const SizedBox.shrink());
+      semantics.dispose();
+    },
+  );
+
   testWidgets('initial fullscreen is respected before any controller event', (
     tester,
   ) async {
