@@ -1,5 +1,7 @@
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
+import worker from "../src/index";
 import { androidIntentUrl, appleAppSiteAssociation, assetLinks, certFingerprints, escapeHtml } from "../src/links";
 
 const BASE = "https://watch-party.example";
@@ -18,6 +20,29 @@ describe("assetlinks.json", () => {
       {
         relation: ["delegate_permission/common.handle_all_urls"],
         target: { namespace: "android_app", package_name: "app.watchparty.watch_party", sha256_cert_fingerprints: [CERT] },
+      },
+    ]);
+  });
+
+  it("keeps both the previous and replacement Android signers on the same app during rotation", async () => {
+    const previous = Array(32).fill("FE").join(":");
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(
+      new Request(`${BASE}/.well-known/assetlinks.json`),
+      { ...env, ANDROID_CERT_SHA256: `${previous},${CERT.toLowerCase()}` },
+      ctx,
+    );
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/json");
+    expect(await res.json()).toEqual([
+      {
+        relation: ["delegate_permission/common.handle_all_urls"],
+        target: {
+          namespace: "android_app",
+          package_name: "app.watchparty.watch_party",
+          sha256_cert_fingerprints: [previous, CERT],
+        },
       },
     ]);
   });
