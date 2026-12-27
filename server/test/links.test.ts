@@ -102,6 +102,7 @@ describe("/j/:code landing page", () => {
     expect(head).not.toContain(`${BASE}/j/`);
     expect(html).toContain('<div class="code" aria-label="Room code">ABCDEFGH</div>');
     expect(html).toContain("enter the code above");
+    expect(html).toContain("Join with code");
   });
 
   it("offers an Android intent link with a browser fallback", async () => {
@@ -126,6 +127,7 @@ describe("/j/:code landing page", () => {
     const fallbackHtml = await fallback.text();
     expect(fallbackHtml).not.toContain("intent://");
     expect(fallbackHtml).toContain("Don’t have SyncRoom yet?");
+    expect(fallbackHtml).toContain("Join with code");
     expect((await get("/j/K7Q2MXAB//")).status).toBe(404);
   });
 

@@ -25,8 +25,7 @@ String? youtubeIdFrom(String text) {
   return RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(id) ? id : null;
 }
 
-/// Figma "Create room & pick app": pick the app, paste what to watch,
-/// name the room, choose voice and chat, invite, launch.
+/// Set up playback and room settings before creating an invitation or launching.
 class CreatePartyScreen extends StatefulWidget {
   const CreatePartyScreen({super.key, required this.api, this.userName});
   final ApiClient api;
@@ -40,10 +39,15 @@ class CreatePartyScreen extends StatefulWidget {
 
 class _CreatePartyScreenState extends State<CreatePartyScreen> {
   StreamingApp _app = StreamingApp.youtube;
-  final _link = TextEditingController();
+  // Switching services must not reuse a link or title from a different app.
+  final _links = <StreamingApp, TextEditingController>{};
+  TextEditingController get _link =>
+      _links.putIfAbsent(_app, TextEditingController.new);
 
   /// Companion mode: what everyone plays in their own app.
-  final _showTitle = TextEditingController();
+  final _showTitles = <StreamingApp, TextEditingController>{};
+  TextEditingController get _showTitle =>
+      _showTitles.putIfAbsent(_app, TextEditingController.new);
   late final TextEditingController _name;
   bool _voice = true;
   bool _chat = true;
@@ -110,8 +114,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   @override
   void dispose() {
     _name.removeListener(_titleEdited);
-    _link.dispose();
-    _showTitle.dispose();
+    for (final controller in [..._links.values, ..._showTitles.values]) {
+      controller.dispose();
+    }
     _name.dispose();
     super.dispose();
   }
@@ -203,6 +208,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   }
 
   Future<void> _invite() async {
+    FocusScope.of(context).unfocus();
     final p = await _ensureParty();
     if (p == null ||
         !mounted ||
@@ -233,6 +239,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       _app.playsInApp ? null : CompanionApp.forAppId(_app.id);
 
   Future<void> _launch() async {
+    FocusScope.of(context).unfocus();
     final companion = _companion;
     final link = _link.text;
     final showTitle = _showTitle.text.trim();
@@ -293,6 +300,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       return;
     }
     if (_app == app) return;
+    FocusScope.of(context).unfocus();
     _edited();
     setState(() {
       _app = app;
@@ -300,321 +308,502 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     });
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _actions(
+    BuildContext context, {
+    required bool stacked,
+    required double noticeHeight,
+  }) {
     final theme = Theme.of(context);
-    final s = theme.colorScheme;
-    final companion = _companion;
-    final videoId = companion == null ? youtubeIdFrom(_link.text) : null;
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: AmbientBackdrop(
+    final colors = theme.colorScheme;
+    final invite = GlassPillButton(
+      label: 'Invite',
+      icon: Icons.person_add_alt,
+      onPressed: _busy || !_modesSaved ? null : _invite,
+    );
+    final launch = PrimaryPill(
+      label: 'Launch watch room',
+      icon: Icons.play_arrow_rounded,
+      busy: _busy,
+      onPressed: _busy || !_modesSaved ? null : _launch,
+    );
+    final issue = _videoError ?? _error;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        border: Border(top: BorderSide(color: colors.outlineVariant)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            GlassHeader(
-              leading: const BackTitle('Start watch party'),
-              trailing: StatusPill(
-                _party == null
-                    ? 'NEW ROOM'
-                    : !_modesSaved
-                    ? 'ROOM NOT READY'
-                    : 'ROOM #${_party!.id}',
-                tone: PillTone.mint,
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(SyncRoom.pageMargin),
-                children: [
-                  SectionHeader(
-                    '1. Pick your app',
-                    trailing: Text(
-                      _app.name,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: s.primary,
-                      ),
-                    ),
-                  ),
-                  const HelperText(
-                    'YouTube plays here. For other services, press Play '
-                    'in your own app when the countdown ends.',
-                  ),
-                  const SizedBox(height: SyncRoom.gutterMd),
-                  _AppGrid(
-                    selected: _app,
-                    onPick: _settingsLocked ? null : _pick,
-                  ),
-                  if (!_settingsLocked)
-                    const HelperText(
-                      'Invite locks the service, room name, voice and chat settings.',
-                    )
-                  else
-                    HelperText(
-                      _busy
-                          ? 'Creating your room. App, name and modes are locked.'
-                          : !_modesSaved
-                          ? 'This room could not save your settings. '
-                                'Go back to start a new room.'
-                          : 'Room settings are saved. App, name and modes are '
-                                'locked. You can still choose what to watch.',
-                    ),
-                  const SizedBox(height: SyncRoom.section),
-                  const SectionHeader('2. Choose show or paste link'),
-                  if (companion != null) ...[
-                    const FieldLabel('What are you watching?'),
-                    GlassField(
-                      controller: _showTitle,
-                      enabled: !_busy,
-                      hint: 'e.g. Panchayat S3 E1',
-                      icon: Icons.movie,
-                      textCapitalization: TextCapitalization.sentences,
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: SyncRoom.gutterSm),
-                    FieldLabel('Paste a ${_app.name} link (optional)'),
-                    GlassField(
-                      controller: _link,
-                      enabled: !_busy,
-                      hint: companion.homeUrl,
-                      icon: Icons.link,
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    HelperText(
-                      'Everyone plays it in their own ${_app.name} app. '
-                      'SyncRoom counts you in 3-2-1 and keeps the clock.',
-                    ),
-                  ] else ...[
-                    const FieldLabel('Paste a YouTube link'),
-                    GlassField(
-                      controller: _link,
-                      enabled: !_busy,
-                      hint: 'youtube.com/watch?v=…',
-                      icon: Icons.link,
-                      onChanged: (text) => setState(() {
-                        if (text.trim().isEmpty ||
-                            youtubeIdFrom(text) != null) {
-                          _videoError = null;
-                        }
-                      }),
-                    ),
-                    const HelperText(
-                      'Optional: you can also paste one once the room is open.',
-                    ),
-                  ],
-                  if (videoId != null) ...[
-                    const SizedBox(height: SyncRoom.gutterMd),
-                    _VideoPreview(videoId: videoId),
-                  ],
-                  const SizedBox(height: SyncRoom.section),
-                  const SectionHeader('3. Watch together mode'),
-                  const FieldLabel('Room name'),
-                  GlassField(
-                    controller: _name,
-                    hint: 'Room name',
-                    textCapitalization: TextCapitalization.sentences,
-                    enabled: !_settingsLocked,
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const HelperText('Anyone with the room code can join'),
-                  const SizedBox(height: SyncRoom.gutterMd),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _ModeTile(
-                          icon: Icons.mic,
-                          label: 'Voice call',
-                          on: _voice,
-                          onTap: _settingsLocked
-                              ? null
-                              : () {
-                                  _edited();
-                                  setState(() => _voice = !_voice);
-                                },
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: noticeHeight),
+              child: SingleChildScrollView(
+                primary: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (issue != null)
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          issue,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.error,
+                          ),
                         ),
                       ),
-                      const SizedBox(width: SyncRoom.gutterSm),
-                      const Expanded(
-                        child: _ModeTile(
-                          icon: Icons.videocam_off,
-                          label: 'Video bubbles',
-                          caption: 'Soon',
-                          on: false,
-                        ),
+                    if (_restored && _party == null) ...[
+                      const HelperText(
+                        'Unconfirmed room settings restored. Retry to confirm.',
                       ),
-                      const SizedBox(width: SyncRoom.gutterSm),
-                      Expanded(
-                        child: _ModeTile(
-                          icon: Icons.chat_bubble,
-                          label: 'Live chat',
-                          on: _chat,
-                          onTap: _settingsLocked
-                              ? null
-                              : () {
-                                  _edited();
-                                  setState(() => _chat = !_chat);
-                                },
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          label: const Text('Start fresh'),
+                          icon: const Icon(Icons.add),
+                          onPressed: _busy ? null : () => setState(_edited),
                         ),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: SyncRoom.section),
-                  const SectionHeader('4. Invite crew'),
-                  Text(
-                    _party == null
-                        ? 'Tap Invite for a link to share. Friends can also '
-                              'enter the room code under Jump in.'
-                        : !_modesSaved
-                        ? 'Invites are unavailable until the server saves '
-                              'your room settings.'
-                        : 'Share the invite link, or code ${_party!.id} for '
-                              'Jump in.',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: s.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: SyncRoom.gutterXl),
-                ],
+                    if (_modesSaved)
+                      Semantics(
+                        liveRegion: true,
+                        child: Row(
+                          children: [
+                            Icon(
+                              _settingsLocked
+                                  ? Icons.lock
+                                  : Icons.lock_outline_rounded,
+                              size: 16,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _busy
+                                    ? 'Creating your room. App, name and modes are locked.'
+                                    : _party == null
+                                    ? 'Invite locks the app, room name, voice and chat.'
+                                    : 'Room settings are saved. You can still choose what to watch.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-            GlassDock(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+            const SizedBox(height: 10),
+            if (stacked) ...[
+              invite,
+              const SizedBox(height: 8),
+              launch,
+            ] else
+              Row(
                 children: [
-                  if (_restored && _party == null) ...[
-                    const HelperText(
-                      'Unconfirmed room settings restored. Retry to confirm.',
-                    ),
-                    GlassPillButton(
-                      label: 'Start fresh',
-                      icon: Icons.add,
-                      onPressed: _busy ? null : () => setState(_edited),
-                    ),
-                  ],
-                  if (_error != null) HelperText(_error!, color: s.error),
-                  if (_videoError != null)
-                    Semantics(
-                      liveRegion: true,
-                      child: HelperText(_videoError!, color: s.error),
-                    ),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final invite = GlassPillButton(
-                        label: 'Invite',
-                        icon: Icons.share,
-                        onPressed: _busy || !_modesSaved ? null : _invite,
-                      );
-                      final launch = PrimaryPill(
-                        label: 'Launch watch room',
-                        icon: Icons.play_arrow,
-                        busy: _busy,
-                        onPressed: _busy || !_modesSaved ? null : _launch,
-                      );
-                      final labelSize = MediaQuery.textScalerOf(context)
-                          .scale(14);
-                      if (constraints.maxWidth < 18 * labelSize) {
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [invite, const SizedBox(height: 4), launch],
-                        );
-                      }
-                      return Row(
-                        children: [
-                          invite,
-                          const SizedBox(width: 4),
-                          Expanded(child: launch),
-                        ],
-                      );
-                    },
-                  ),
+                  invite,
+                  const SizedBox(width: 12),
+                  Expanded(child: launch),
                 ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _heading(String text) => Semantics(
+    header: true,
+    child: Text(text, style: Theme.of(context).textTheme.titleLarge),
+  );
+
+  Widget _servicePicker(double width, double scale) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final compact = width < 218 * scale;
+    final columns = width >= 324 * scale
+        ? 3
+        : width >= 218 * scale
+        ? 2
+        : 1;
+    final cardWidth = (width - 8 * (columns - 1)) / columns;
+    Widget choice(StreamingApp app, {bool wide = false}) => _ServiceChoice(
+      key: ValueKey(app),
+      app: app,
+      selected: app == _app,
+      wide: wide,
+      onPick: _settingsLocked ? null : () => _pick(app),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            GlassIconButton(
+              size: 48,
+              icon: Icons.arrow_back_rounded,
+              tooltip: 'Back',
+              onPressed: () => Navigator.maybePop(context),
+            ),
+            SizedBox(width: compact ? 6 : 14),
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'Start a party',
+                  style: compact
+                      ? theme.textTheme.titleMedium
+                      : theme.textTheme.displayMedium,
+                ),
               ),
             ),
           ],
+        ),
+        if (!compact) ...[
+          const SizedBox(height: 24),
+          _heading('Where will you watch?'),
+        ],
+        const SizedBox(height: 12),
+        choice(StreamingApp.youtube, wide: true),
+        const SizedBox(height: 18),
+        Text('Watch in your own app', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 4),
+        Text(
+          'Everyone presses Play when the countdown ends.',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final app in StreamingApp.all)
+              if (!app.playsInApp)
+                SizedBox(
+                  width: cardWidth,
+                  child: choice(app, wide: columns == 1),
+                ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _roomDetails(double width, double scale) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final companion = _companion;
+    final videoId = companion == null ? youtubeIdFrom(_link.text) : null;
+    final externalLabels = width < 268 * scale;
+    final linkLabel = companion == null
+        ? 'Paste a YouTube link'
+        : 'Paste a ${_app.name} link (optional)';
+    Widget option(String name, bool value, ValueChanged<bool> change) =>
+        SwitchListTile(
+          title: Text(name, style: theme.textTheme.bodyLarge),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          value: value,
+          onChanged: _settingsLocked
+              ? null
+              : (value) {
+                  _edited();
+                  setState(() => change(value));
+                },
+        );
+    final voice = option('Voice call', _voice, (v) => _voice = v);
+    final chat = option('Live chat', _chat, (v) => _chat = v);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 26),
+        _heading('Room details'),
+        const SizedBox(height: 18),
+        if (companion != null) ...[
+          if (externalLabels) const FieldLabel('What are you watching?'),
+          GlassField(
+            key: ValueKey('title-${_app.id}'),
+            controller: _showTitle,
+            enabled: !_busy,
+            label: externalLabels ? null : 'What are you watching?',
+            hint: externalLabels ? 'Title' : 'e.g. Panchayat S3 E1',
+            icon: Icons.movie_outlined,
+            textInputAction: TextInputAction.next,
+            textCapitalization: TextCapitalization.sentences,
+          ),
+          const SizedBox(height: 18),
+        ],
+        if (externalLabels) FieldLabel(linkLabel),
+        GlassField(
+          key: ValueKey('link-${_app.id}'),
+          controller: _link,
+          enabled: !_busy,
+          label: externalLabels ? null : linkLabel,
+          hint: externalLabels
+              ? 'Optional'
+              : companion?.homeUrl ?? 'youtube.com/watch?v=…',
+          icon: Icons.link,
+          textInputAction: _settingsLocked
+              ? TextInputAction.done
+              : TextInputAction.next,
+          onChanged: companion == null
+              ? (text) => setState(() {
+                  if (text.trim().isEmpty || youtubeIdFrom(text) != null) {
+                    _videoError = null;
+                  }
+                })
+              : null,
+        ),
+        if (companion == null && videoId == null)
+          const HelperText('Optional. You can pick a video in the room.'),
+        if (videoId != null) ...[
+          const SizedBox(height: 12),
+          _VideoPreview(videoId: videoId),
+        ],
+        const SizedBox(height: 18),
+        GlassField(
+          controller: _name,
+          label: 'Room name',
+          hint: 'Room name',
+          icon: _settingsLocked ? Icons.lock_outline : Icons.chair_outlined,
+          textCapitalization: TextCapitalization.sentences,
+          enabled: !_settingsLocked,
+          textInputAction: TextInputAction.done,
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 12),
+        Material(
+          color: colors.surfaceContainer,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: width < 342 * scale
+              ? Column(children: [voice, const Divider(height: 1), chat])
+              : Row(
+                  children: [
+                    Expanded(child: voice),
+                    Expanded(child: chat),
+                  ],
+                ),
+        ),
+        const SizedBox(height: 8),
+        const HelperText(
+          'Anyone with the room code can join. Share it only with people you trust.',
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    // Scaffold consumes the bottom inset when resizing its body.
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: LayoutBuilder(
+              builder: (context, bounds) {
+                final width = bounds.maxWidth - 40;
+                final stacked = width < 300 * scale;
+                // With the keyboard up, let the fields and actions scroll as
+                // one unit rather than pinning controls over the active field.
+                final inline =
+                    keyboardVisible || bounds.maxHeight < (stacked ? 350 : 260);
+                final dock = _actions(
+                  context,
+                  stacked: stacked,
+                  noticeHeight: inline
+                      ? double.infinity
+                      : bounds.maxHeight * .35,
+                );
+                return Column(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                20,
+                                12,
+                                20,
+                                20,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _servicePicker(width, scale),
+                                  _roomDetails(width, scale),
+                                ],
+                              ),
+                            ),
+                            if (inline) dock,
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (!inline) dock,
+                  ],
+                );
+              },
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-class _AppGrid extends StatelessWidget {
-  const _AppGrid({required this.selected, required this.onPick});
-  final StreamingApp selected;
-  final ValueChanged<StreamingApp>? onPick;
+class _ServiceChoice extends StatelessWidget {
+  const _ServiceChoice({
+    super.key,
+    required this.app,
+    required this.selected,
+    required this.wide,
+    required this.onPick,
+  });
+
+  final StreamingApp app;
+  final bool selected;
+  final bool wide;
+  final VoidCallback? onPick;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final s = theme.colorScheme;
-    return GridView.count(
-      crossAxisCount: 3,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: SyncRoom.gutterMd,
-      crossAxisSpacing: SyncRoom.gutterSm,
-      // The badge and single-line name need the same height on narrow phones.
-      mainAxisExtent:
-          2 * SyncRoom.gutterMd +
-          32 +
-          SyncRoom.gutterSm +
-          MediaQuery.textScalerOf(context).scale(18),
-      children: [
-        for (final app in StreamingApp.all)
-          Semantics(
-            container: true,
-            button: true,
-            selected: app == selected,
-            inMutuallyExclusiveGroup: true,
-            enabled: onPick != null,
-            label: app.name,
-            hint: app.playsInApp ? 'Plays here' : 'Countdown in your own app',
-            onTap: onPick == null ? null : () => onPick!(app),
-            child: ExcludeSemantics(
-              child: GlassCard(
-                radius: SyncRoom.radiusXl,
-                onTap: onPick == null ? null : () => onPick!(app),
-                color: app == selected
-                    ? s.primary.withValues(alpha: 0.10)
-                    : null,
-                borderColor: app == selected
-                    ? s.primary.withValues(alpha: 0.65)
-                    : null,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        AppBadge(app, size: 32),
-                        const Spacer(),
-                        if (app == selected)
-                          Icon(Icons.check_circle, size: 16, color: s.primary)
-                        else if (!app.playsInApp &&
-                            CompanionApp.forAppId(app.id) == null)
-                          Text(
-                            'SOON',
-                            style: SyncRoom.monoSmall(s.onSurfaceVariant)
-                                .copyWith(fontSize: 10),
-                          ),
-                      ],
-                    ),
-                    Text(
-                      app.shortName ?? app.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color:
-                            app.playsInApp ||
-                                CompanionApp.forAppId(app.id) != null
-                            ? s.onSurface
-                            : s.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+    final colors = theme.colorScheme;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 150);
+    final accent = app.playsInApp ? colors.primary : colors.tertiary;
+    final radius = BorderRadius.circular(wide ? 20 : 16);
+    final name = Text(
+      app.name,
+      textAlign: wide ? TextAlign.start : TextAlign.center,
+      style: wide ? theme.textTheme.titleMedium : theme.textTheme.labelLarge,
+    );
+    final badge = app.playsInApp
+        ? Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(
+              color: colors.primary,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Icon(
+              Icons.play_arrow_rounded,
+              color: colors.onPrimary,
+              size: 32,
+            ),
+          )
+        : MediaQuery.withNoTextScaling(child: AppBadge(app, size: 32));
+    final mark = AnimatedScale(
+      duration: duration,
+      scale: selected ? 1 : .85,
+      child: Icon(
+        selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+        color: selected ? accent : colors.onSurfaceVariant,
+        size: 22,
+      ),
+    );
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      inMutuallyExclusiveGroup: true,
+      enabled: onPick != null,
+      label: app.name,
+      hint: app.playsInApp ? 'Plays here' : 'Countdown in your own app',
+      onTap: onPick,
+      child: ExcludeSemantics(
+        child: AnimatedContainer(
+          duration: duration,
+          curve: Curves.easeOutCubic,
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(
+              color: selected ? accent : colors.outlineVariant,
+              width: 1.5,
+            ),
+            gradient: LinearGradient(
+              colors: [
+                Color.alphaBlend(
+                  accent.withValues(alpha: selected ? .18 : .015),
+                  colors.surfaceContainer,
                 ),
-              ),
+                colors.surfaceContainer,
+              ],
             ),
           ),
-      ],
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onPick,
+              borderRadius: radius,
+              focusColor: colors.primary.withValues(alpha: .32),
+              child: wide
+                  ? Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          badge,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                name,
+                                if (app.playsInApp) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Plays here in SyncRoom',
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          mark,
+                        ],
+                      ),
+                    )
+                  : Stack(
+                      alignment: Alignment.topCenter,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 10,
+                          ),
+                          child: Column(
+                            children: [badge, const SizedBox(height: 6), name],
+                          ),
+                        ),
+                        if (selected) Positioned(top: 5, right: 5, child: mark),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -667,57 +856,6 @@ class _VideoPreview extends StatelessWidget {
   }
 }
 
-class _ModeTile extends StatelessWidget {
-  const _ModeTile({
-    required this.icon,
-    required this.label,
-    required this.on,
-    this.onTap,
-    this.caption,
-  });
-  final IconData icon;
-  final String label;
-  final bool on;
-  final VoidCallback? onTap;
-  final String? caption;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final s = theme.colorScheme;
-    return Semantics(
-      toggled: on,
-      enabled: onTap != null,
-      child: GlassCard(
-        radius: SyncRoom.radiusXl,
-        onTap: onTap,
-        color: on ? s.primary.withValues(alpha: 0.10) : null,
-        borderColor: on ? s.primary.withValues(alpha: 0.7) : null,
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        child: Column(
-          children: [
-            Icon(icon, size: 18, color: on ? s.primary : s.onSurfaceVariant),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: onTap == null ? s.onSurfaceVariant : s.onSurface,
-              ),
-            ),
-            if (caption != null)
-              Text(
-                caption!.toUpperCase(),
-                style: SyncRoom.monoSmall(s.outline).copyWith(fontSize: 10),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// "Invite to watch party": the room code to read out or copy.
 class InviteSheet extends StatelessWidget {
   const InviteSheet({
@@ -733,7 +871,7 @@ class InviteSheet extends StatelessWidget {
   /// Signed-in API: adds "Invite friends" (push) under the link.
   final ApiClient? api;
 
-  /// The room's name, for the share message.
+  /// Room context only. Shared invitations deliberately omit the title.
   final String? title;
 
   @override
@@ -757,11 +895,30 @@ class InviteSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Invite to watch party', style: theme.textTheme.titleLarge),
+            Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      'Invite to watch party',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close invitation',
+                  icon: const Icon(Icons.close),
+                  onPressed: () {
+                    if (current()) Navigator.maybePop(context);
+                  },
+                ),
+              ],
+            ),
             const SizedBox(height: SyncRoom.gutterSm),
             Text(
-              'Share the link: it opens the room in SyncRoom. Or friends tap '
-              'Jump in on their home screen and enter this code.',
+              'Anyone with this link or code can join. Friends can choose '
+              'Join with code on Home.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: scheme.onSurfaceVariant,
               ),
@@ -774,11 +931,14 @@ class InviteSheet extends StatelessWidget {
                 borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
                 border: Border.all(color: Glass.ring),
               ),
-              child: Text(
-                code,
-                textAlign: TextAlign.center,
-                style: SyncRoom.monoSmall(scheme.onSurface)
-                    .copyWith(fontSize: 28, height: 1.2, letterSpacing: 6),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  code,
+                  textAlign: TextAlign.center,
+                  style: SyncRoom.monoSmall(scheme.onSurface)
+                      .copyWith(fontSize: 28, height: 1.2, letterSpacing: 6),
+                ),
               ),
             ),
             const SizedBox(height: SyncRoom.gutterSm),

@@ -60,7 +60,7 @@ void main() {
   }
 
   Future<void> submit(WidgetTester tester) async {
-    await tester.tap(find.text('Jump in'));
+    await tester.tap(find.text('Preview room'));
     await tester.pump();
   }
 
@@ -103,7 +103,7 @@ void main() {
     response.complete(_party('ABCDEFGH'));
     await settle(tester);
     expect(find.byType(JoinPartyScreen, skipOffstage: false), findsOneWidget);
-    expect(find.text('Jump into a room'), findsNothing);
+    expect(find.text('Join with code'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

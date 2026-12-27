@@ -21,7 +21,7 @@ void main() {
   }
 
   for (final (screen, open, action, feedback) in [
-    ('home', 'Jump in', 'Jump in', 'Enter a room code first'),
+    ('home', 'Join with code', 'Preview room', 'Enter a room code first'),
     ('friends', 'Add friend', 'Send request', 'Enter a friend code first'),
   ]) {
     testWidgets(

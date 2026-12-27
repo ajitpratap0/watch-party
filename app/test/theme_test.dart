@@ -18,15 +18,56 @@ void main() {
   });
 
   group('SyncRoom theme', () {
+    for (final theme in [SyncRoom.dark(), SyncRoom.light()]) {
+      final s = theme.colorScheme;
+      test('readable action and surface colors in ${s.brightness}', () {
+        for (final (fg, bg) in [
+          (s.onSurface, s.surface),
+          (s.onPrimary, s.primary),
+          (s.primary, s.surfaceContainer),
+          (s.secondary, s.surface),
+          (s.tertiary, s.surface),
+          (s.onSurfaceVariant, s.surfaceContainerHighest),
+        ]) {
+          final l = [fg.computeLuminance(), bg.computeLuminance()]..sort();
+          expect(
+            (l.last + .05) / (l.first + .05),
+            greaterThanOrEqualTo(4.5),
+            reason: '$fg on $bg',
+          );
+        }
+      });
+      testWidgets('confirmation title contrasts with ${s.brightness} panel', (
+        t,
+      ) async {
+        await t.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: const Scaffold(
+              body: AlertDialog(title: Text('Lock settings?')),
+            ),
+          ),
+        );
+        final title = DefaultTextStyle.of(
+          t.element(find.text('Lock settings?')),
+        ).style;
+        final bg = s.surfaceContainerHigh;
+        final l = [
+          Color.alphaBlend(title.color!, bg).computeLuminance(),
+          bg.computeLuminance(),
+        ]..sort();
+        expect((l.last + .05) / (l.first + .05), greaterThanOrEqualTo(4.5));
+      });
+    }
     test('uses the design tokens', () {
       final dark = SyncRoom.dark();
       expect(dark.colorScheme.brightness, Brightness.dark);
-      expect(dark.colorScheme.primary, const Color(0xFFB7C4FF));
-      expect(dark.colorScheme.secondary, const Color(0xFF4EDEA3));
-      expect(dark.scaffoldBackgroundColor, const Color(0xFF11131B));
+      expect(dark.colorScheme.primary, const Color(0xFFFFB477));
+      expect(dark.colorScheme.secondary, const Color(0xFF8CE4CB));
+      expect(dark.scaffoldBackgroundColor, const Color(0xFF0F0D1B));
       expect(dark.textTheme.titleLarge?.fontFamily, SyncRoom.heading);
       expect(dark.textTheme.bodyMedium?.fontFamily, SyncRoom.body);
-      expect(SyncRoom.light().colorScheme.primary, const Color(0xFF0037B0));
+      expect(SyncRoom.light().colorScheme.primary, const Color(0xFF91400C));
     });
   });
 }

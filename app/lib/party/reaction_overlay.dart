@@ -6,8 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../sync/protocol.dart' show ReactionReceived;
 import '../sync/protocol.dart' as protocol show reactions;
 
-/// Floating emoji over the player: each incoming reaction rises from the
-/// bottom and fades out. With reduce motion on (system "remove animations"),
+/// Reactions rise through side lanes above the caption area. With reduce motion on,
 /// reactions appear in place and fade, without moving.
 ///
 /// Purely decorative: it ignores touches and is hidden from screen readers.
@@ -15,9 +14,9 @@ class ReactionOverlay extends StatefulWidget {
   const ReactionOverlay({
     super.key,
     required this.reactions,
-    this.duration = const Duration(milliseconds: 2400),
+    this.duration = const Duration(milliseconds: 1600),
     this.maxVisible = 24,
-  });
+  }) : assert(maxVisible > 0);
 
   final Stream<ReactionReceived> reactions;
 
@@ -37,7 +36,7 @@ class _Floater {
   final String emoji;
   final AnimationController controller;
 
-  /// Horizontal start, 0..1 of the width.
+  /// Side lane, 0..1 of the width.
   final double x;
 
   /// Sway offset, so neighbours don't move in lockstep.
@@ -73,6 +72,10 @@ class ReactionOverlayState extends State<ReactionOverlay>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.reactions != widget.reactions) {
       _sub?.cancel();
+      for (final f in _floaters) {
+        f.controller.dispose();
+      }
+      _floaters.clear();
       _sub = widget.reactions.listen(_add);
     }
   }
@@ -93,14 +96,15 @@ class ReactionOverlayState extends State<ReactionOverlay>
     }
     final controller = AnimationController(
       vsync: this,
-      // Without motion there's nothing to watch rise; a shorter blink will do.
+      // System animation compression must not turn a still reaction into a flash.
+      animationBehavior: AnimationBehavior.preserve,
       duration: _reduceMotion ? widget.duration * 0.6 : widget.duration,
     );
     final f = _Floater(
       _nextId++,
       r.emoji,
       controller,
-      0.15 + _random.nextDouble() * 0.7,
+      (_nextId.isEven ? 0.03 : 0.87) + _random.nextDouble() * 0.10,
       _random.nextDouble() * math.pi * 2,
     );
     setState(() => _floaters.add(f));
@@ -120,14 +124,19 @@ class ReactionOverlayState extends State<ReactionOverlay>
             clipBehavior: Clip.hardEdge,
             children: [
               for (final f in _floaters)
-                AnimatedBuilder(
+                Positioned(
                   key: ValueKey(f.id),
-                  animation: f.controller,
-                  builder: (context, child) =>
-                      _place(f, f.controller.value, box, child!),
-                  child: Text(
-                    f.emoji,
-                    style: const TextStyle(fontSize: 28, height: 1),
+                  left: math.max(0, box.maxWidth - 32) * f.x,
+                  bottom: box.maxHeight * .35,
+                  child: AnimatedBuilder(
+                    animation: f.controller,
+                    builder: (context, child) =>
+                        _place(f, f.controller.value, box, child!),
+                    child: Text(
+                      f.emoji,
+                      textScaler: TextScaler.noScaling,
+                      style: const TextStyle(fontSize: 28, height: 1),
+                    ),
                   ),
                 ),
             ],
@@ -138,31 +147,20 @@ class ReactionOverlayState extends State<ReactionOverlay>
   }
 
   Widget _place(_Floater f, double t, BoxConstraints box, Widget child) {
-    const size = 32.0;
-    // Fade in over the first 15%, hold, fade out over the last 40%.
-    final opacity = t < 0.15
-        ? t / 0.15
-        : t > 0.6
-        ? (1 - (t - 0.6) / 0.4)
+    final opacity = t < .1
+        ? t / .1
+        : t > .65
+        ? (1 - t) / .35
         : 1.0;
-    final left = (box.maxWidth - size) * f.x;
-    if (_reduceMotion) {
-      return Positioned(
-        left: left,
-        bottom: box.maxHeight * 0.2,
-        child: Opacity(opacity: opacity.clamp(0, 1), child: child),
-      );
-    }
-    final rise = Curves.easeOutCubic.transform(t) * box.maxHeight * 0.75;
-    final sway = math.sin(t * math.pi * 3 + f.phase) * 10;
-    final scale = t < 0.15 ? 0.6 + 0.4 * (t / 0.15) : 1.0;
-    return Positioned(
-      left: left + sway,
-      bottom: 8 + rise,
-      child: Opacity(
-        opacity: opacity.clamp(0, 1),
-        child: Transform.scale(scale: scale, child: child),
+    final faded = Opacity(opacity: opacity.clamp(0, 1), child: child);
+    if (_reduceMotion) return faded;
+    final travel = math.min(80.0, math.max(0.0, box.maxHeight * .6 - 32));
+    return Transform.translate(
+      offset: Offset(
+        math.sin(t * math.pi * 2 + f.phase) * 4,
+        -Curves.easeOutCubic.transform(t) * travel,
       ),
+      child: faded,
     );
   }
 }

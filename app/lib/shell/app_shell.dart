@@ -5,6 +5,7 @@ import '../api/api_client.dart';
 import '../apps/apps_screen.dart';
 import '../auth/auth_service.dart';
 import '../friends/friends_screen.dart';
+import '../home/cinema_banner.dart';
 import '../home/home_screen.dart';
 import '../home/welcome_screen.dart';
 import '../links/invite_links.dart';
@@ -14,7 +15,7 @@ import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 
 /// Signed out: the welcome screen. Signed in: Home, Friends and Apps under
-/// the floating glass top bar and bottom dock from the Figma file.
+/// a shared masthead and navigation bar.
 class AppShell extends StatelessWidget {
   const AppShell({
     super.key,
@@ -118,14 +119,20 @@ class _SignedInShellState extends State<SignedInShell> {
         child: Column(
           children: [
             GlassHeader(
-              leading: const _Brand(),
+              leading: const CinemaMark(),
               trailing: _ProfileButton(
                 name: widget.userName,
                 onTap: widget.onProfile,
               ),
             ),
             Expanded(
-              child: IndexedStack(index: _tab, children: tabs),
+              child: IndexedStack(
+                index: _tab,
+                children: [
+                  for (final (index, tab) in tabs.indexed)
+                    TickerMode(enabled: index == _tab, child: tab),
+                ],
+              ),
             ),
           ],
         ),
@@ -134,9 +141,9 @@ class _SignedInShellState extends State<SignedInShell> {
         child: Row(
           children: [
             for (final (i, icon, label) in const [
-              (0, Icons.home_outlined, 'Home'),
-              (1, Icons.group_outlined, 'Friends'),
-              (2, Icons.apps, 'Apps'),
+              (0, Icons.home_rounded, 'Home'),
+              (1, Icons.group_rounded, 'Friends'),
+              (2, Icons.grid_view_rounded, 'Apps'),
             ])
               Expanded(
                 child: _NavItem(
@@ -149,36 +156,6 @@ class _SignedInShellState extends State<SignedInShell> {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _Brand extends StatelessWidget {
-  const _Brand();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final s = theme.colorScheme;
-    return Row(
-      children: [
-        Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: s.primary,
-            borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
-          ),
-          child: Icon(Icons.smart_display, size: 18, color: s.onPrimary),
-        ),
-        const SizedBox(width: SyncRoom.gutterSm),
-        Flexible(
-          child: Text(
-            'SyncRoom',
-            style: theme.textTheme.titleLarge?.copyWith(letterSpacing: -0.45),
-          ),
-        ),
-      ],
     );
   }
 }
@@ -198,11 +175,7 @@ class _ProfileButton extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(6),
-          child: InitialsAvatar(
-            name: name,
-            size: 36,
-            ring: s.primary.withValues(alpha: 0.4),
-          ),
+          child: InitialsAvatar(name: name, size: 36, ring: s.tertiary),
         ),
       ),
     );
@@ -225,35 +198,37 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final fg = selected ? s.onPrimary : s.onSurfaceVariant;
+    final fg = selected ? s.primary : s.onSurfaceVariant;
     return Semantics(
       selected: selected,
       button: true,
       child: Material(
-        color: selected ? s.primary : Colors.transparent,
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
+        color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Flex(
-              direction: MediaQuery.textScalerOf(context).scale(12) > 16
-                  ? Axis.vertical
-                  : Axis.horizontal,
+          borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Column(
               mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 20, color: fg),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium?.copyWith(color: fg),
+                AnimatedContainer(
+                  width: 56,
+                  height: 30,
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 160),
+                  decoration: BoxDecoration(
+                    color: s.primary.withValues(alpha: selected ? .14 : 0),
+                    borderRadius: Glass.pill,
                   ),
+                  child: Icon(icon, size: 21, color: fg),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelMedium?.copyWith(color: fg),
                 ),
               ],
             ),

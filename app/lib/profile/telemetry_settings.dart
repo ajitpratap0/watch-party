@@ -89,7 +89,7 @@ class _TelemetrySettingsState extends State<TelemetrySettings> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Semantics(header: true, child: const SectionHeader('Optional sharing')),
+        const SectionHeader('Optional sharing'),
         GlassCard(
           padding: const EdgeInsets.symmetric(
             horizontal: SyncRoom.gutterLg,
@@ -113,13 +113,12 @@ class _TelemetrySettingsState extends State<TelemetrySettings> {
               toggle(
                 _Choice.diagnostics,
                 'Diagnostics',
-                'Share crash reports, device information and performance timing for app startup, rendering and room requests.',
+                'Share crash reports, device information and performance timing for app startup, rendering and room requests. Crash reporting changes may require an app restart.',
                 widget.diagnostics,
               ),
               const SizedBox(height: SyncRoom.gutterSm),
               Text(
-                'You can change these choices anytime. Turning them off won’t erase reports already sent. '
-                'Crash reporting changes may require an app restart.',
+                'You can change these choices anytime. Turning them off won’t erase reports already sent.',
                 style: detail,
               ),
             ],

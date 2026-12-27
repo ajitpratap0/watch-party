@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
+import '../party/account_room_guard.dart';
 import '../party/room_flow.dart';
 import '../prefs/app_prefs.dart';
 import '../theme/syncroom.dart';
@@ -11,7 +12,101 @@ import '../ui/glass.dart';
 import 'friend_models.dart';
 import 'friends_repository.dart';
 
-/// Figma "Friends & Crew Activity": your friend code, requests, friends with
+/// Home and Friends edit the same account-scoped shortcuts. Reuse the
+/// confirmation so removing a shortcut always has the same meaning.
+void showRoomHistory(BuildContext context) {
+  final prefs = PrefsScope.of(context);
+  final generation = prefs.accountGeneration;
+  showModalBottomSheet<void>(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    builder: (context) => SafeArea(
+      top: false,
+      child: ListenableBuilder(
+        listenable: prefs,
+        builder: (context, _) {
+          final rooms = generation == prefs.accountGeneration
+              ? prefs.recentRooms
+              : const <RecentRoom>[];
+          return ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            children: [
+              const SectionHeader('Recent rooms'),
+              if (rooms.isEmpty) const Text('No recent rooms on this phone.'),
+              for (final room in rooms)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(prefs.recentRoomLabel(room)),
+                  trailing: IconButton(
+                    tooltip: 'Forget ${prefs.recentRoomLabel(room)}',
+                    onPressed: () =>
+                        _forgetShortcut(context, prefs, room, generation),
+                    icon: const Icon(Icons.bookmark_remove_outlined),
+                  ),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Done'),
+              ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}
+
+Future<void> _forgetShortcut(
+  BuildContext context,
+  AppPrefs prefs,
+  RecentRoom room,
+  int generation,
+) async {
+  if (prefs.accountGeneration != generation) return;
+  final label = prefs.recentRoomLabel(room);
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AccountRoomGuard(
+      prefs: prefs,
+      generation: generation,
+      builder: (context, current) {
+        void finish(bool forget) {
+          if (current() && ModalRoute.of(context)?.isCurrent == true) {
+            Navigator.pop(context, forget);
+          }
+        }
+
+        return AlertDialog(
+          scrollable: true,
+          title: Text('Forget $label?'),
+          content: const Text(
+            'Remove this shortcut from Home and Friends on this phone. '
+            'The room stays available to people with its code. '
+            'Joining it again adds it back.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => finish(false),
+              child: const Text('Keep'),
+            ),
+            TextButton(
+              onPressed: () => finish(true),
+              child: const Text('Forget'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  if (!context.mounted || prefs.accountGeneration != generation || ok != true) {
+    return;
+  }
+  await prefs.forgetRoom(room.code);
+}
+
+/// Friends & crew activity: your friend code, requests, friends with
 /// what they're watching right now, and rooms you've been in.
 class FriendsScreen extends StatefulWidget {
   const FriendsScreen({
@@ -36,7 +131,7 @@ class FriendsScreen extends StatefulWidget {
   static String inviteText(String from, {String? code}) =>
       '${from.trim().isEmpty ? 'I' : from.trim()} '
       'want${from.trim().isEmpty ? '' : 's'} to watch with you on SyncRoom. '
-      '${code == null ? 'Get the app, tap Jump in, and enter the room code I send you.' : 'Get the app and add me with my friend code: $code'}';
+      '${code == null ? 'Tap Join with code and enter the room code I send you.' : 'In SyncRoom, open Friends → Add friend and enter my friend code: $code'}';
 
   @override
   State<FriendsScreen> createState() => _FriendsScreenState();
@@ -184,7 +279,6 @@ class _FriendsScreenState extends State<FriendsScreen>
     final prefs = PrefsScope.of(context);
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final stacked = _stackActions(context);
     final rooms = prefs.recentRooms;
     final generation = prefs.accountGeneration;
     final data = _repo.data;
@@ -200,11 +294,20 @@ class _FriendsScreenState extends State<FriendsScreen>
       children: [
         const SectionHeader('Your crew', large: true),
         const SizedBox(height: SyncRoom.gutterSm),
-        _CodeCard(code: data?.code, onAdd: _addFriend),
+        if (data != null)
+          _CodeCard(code: data.code, onAdd: _addFriend)
+        else
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _FriendPillButton(
+              icon: Icons.person_add_alt,
+              label: 'Add friend',
+              onPressed: _addFriend,
+            ),
+          ),
         if (_repo.error != null) ...[
           const SizedBox(height: SyncRoom.gutterSm),
           GlassCard(
-            onTap: () => _repo.refresh(force: true),
             child: Row(
               children: [
                 Icon(Icons.cloud_off, color: s.error, size: 20),
@@ -216,6 +319,10 @@ class _FriendsScreenState extends State<FriendsScreen>
                       color: s.onSurfaceVariant,
                     ),
                   ),
+                ),
+                TextButton(
+                  onPressed: () => _repo.refresh(force: true),
+                  child: const Text('Retry'),
                 ),
               ],
             ),
@@ -230,15 +337,12 @@ class _FriendsScreenState extends State<FriendsScreen>
           for (final r in data.incoming)
             _PersonRow(
               name: r.name,
-              subtitle: 'Wants to watch with you',
+              subtitle: 'Sent a friend request',
               actions: [
-                GlassIconButton(
-                  size: 48,
-                  icon: Icons.close,
-                  tooltip: 'Decline',
+                _FriendPillButton(
+                  label: 'Decline',
                   onPressed: () => _run(_repo.remove(r.id)),
                 ),
-                const SizedBox(width: SyncRoom.gutterSm),
                 _SmallFilled(
                   label: 'Accept',
                   onPressed: () => _run(_repo.accept(r.id)),
@@ -246,15 +350,19 @@ class _FriendsScreenState extends State<FriendsScreen>
               ],
             ),
         ],
-        const SizedBox(height: SyncRoom.section),
-        SectionHeader(
-          'Friends',
-          trailing: MonoLabel(
-            watching.isEmpty
-                ? '${data?.friends.length ?? 0} FRIENDS'
-                : '${watching.length} LIVE',
+        if (data != null || _repo.error == null) ...[
+          const SizedBox(height: SyncRoom.section),
+          SectionHeader(
+            'Friends',
+            trailing: data == null
+                ? null
+                : MonoLabel(
+                    watching.isEmpty
+                        ? '${data.friends.length} FRIENDS'
+                        : '${watching.length} LIVE',
+                  ),
           ),
-        ),
+        ],
         if (data == null && _repo.error == null)
           const Padding(
             padding: EdgeInsets.all(SyncRoom.gutterLg),
@@ -351,48 +459,38 @@ class _FriendsScreenState extends State<FriendsScreen>
               ),
             ],
           ),
-        const SizedBox(height: SyncRoom.section),
-        GlassCard(
-          child: Flex(
-            direction: stacked ? Axis.vertical : Axis.horizontal,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                fit: stacked ? FlexFit.loose : FlexFit.tight,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Add family & friends',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    Text(
-                      'Share your SyncRoom invite',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: s.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+        if (data != null) ...[
+          const SizedBox(height: SyncRoom.section),
+          GlassCard(
+            padding: const EdgeInsets.all(SyncRoom.gutterLg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Invite a friend', style: theme.textTheme.titleLarge),
+                const SizedBox(height: 6),
+                const Text(
+                  'They can enter your friend code in Friends → Add friend. Room invitations are separate.',
                 ),
-              ),
-              _FriendPillButton(
-                icon: Icons.content_copy,
-                label: 'Copy invite',
-                onPressed: () {
-                  Clipboard.setData(
-                    ClipboardData(
-                      text: FriendsScreen.inviteText(
-                        widget.userName,
-                        code: data?.code,
+                const SizedBox(height: 12),
+                _FriendPillButton(
+                  icon: Icons.content_copy,
+                  label: 'Copy friend invite',
+                  onPressed: () {
+                    Clipboard.setData(
+                      ClipboardData(
+                        text: FriendsScreen.inviteText(
+                          widget.userName,
+                          code: data.code,
+                        ),
                       ),
-                    ),
-                  );
-                  _toast('Invite copied');
-                },
-              ),
-            ],
+                    );
+                    _toast('Friend invite copied');
+                  },
+                ),
+              ],
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -400,37 +498,13 @@ class _FriendsScreenState extends State<FriendsScreen>
   Future<void> _confirmForget(RecentRoom room, int generation) async {
     final prefs = PrefsScope.of(context);
     if (prefs.accountGeneration != generation) return;
-    final label = prefs.recentRoomLabel(room);
     // Opening the confirmation also cancels any pending room selection.
     setState(() {
       _joinRequest++;
       _joining = null;
       _joiningFriendId = null;
     });
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: Text('Forget $label?'),
-        content: const Text(
-          'Remove this shortcut from Home and Friends on this phone. '
-          'The room stays available to people with its code. '
-          'Joining it again adds it back.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Forget'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || prefs.accountGeneration != generation || ok != true) return;
-    await prefs.forgetRoom(room.code);
+    await _forgetShortcut(context, prefs, room, generation);
   }
 
   Future<void> _confirmRemove(Friend f) async {
@@ -479,7 +553,7 @@ String _ago(Duration d) {
 
 class _CodeCard extends StatelessWidget {
   const _CodeCard({required this.code, required this.onAdd});
-  final String? code;
+  final String code;
   final VoidCallback onAdd;
 
   @override
@@ -506,28 +580,28 @@ class _CodeCard extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        code ?? '·······',
-                        overflow: TextOverflow.ellipsis,
+                        code,
+                        textScaler: MediaQuery.textScalerOf(context)
+                            .clamp(maxScaleFactor: 1.3),
                         style: SyncRoom.monoSmall(s.onSurface)
                             .copyWith(fontSize: 20, letterSpacing: 3),
                       ),
                     ),
-                    if (code != null)
-                      IconButton(
-                        tooltip: 'Copy code',
-                        visualDensity: VisualDensity.standard,
-                        constraints: const BoxConstraints(
-                          minWidth: 48,
-                          minHeight: 48,
-                        ),
-                        icon: const Icon(Icons.content_copy, size: 18),
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: code!));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Friend code copied')),
-                          );
-                        },
+                    IconButton(
+                      tooltip: 'Copy code',
+                      visualDensity: VisualDensity.standard,
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
                       ),
+                      icon: const Icon(Icons.content_copy, size: 18),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: code));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Friend code copied')),
+                        );
+                      },
+                    ),
                   ],
                 ),
               ],
@@ -619,68 +693,79 @@ class _PersonRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final stacked = _stackActions(context);
+    final stacked =
+        _stackActions(context) ||
+        (actions.length > 1 && MediaQuery.sizeOf(context).width < 460);
+    final identity = Row(
+      children: [
+        InitialsAvatar(
+          name: name,
+          size: 48,
+          ring: ring,
+          badge: live
+              ? Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: s.secondary,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: s.surface, width: 2),
+                  ),
+                )
+              : null,
+        ),
+        const SizedBox(width: SyncRoom.gutterMd, height: SyncRoom.gutterMd),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name, style: theme.textTheme.titleMedium),
+              const SizedBox(height: 4),
+              Text(
+                subtitle,
+                maxLines: stacked ? null : 2,
+                overflow: stacked ? null : TextOverflow.ellipsis,
+                style: mono
+                    ? SyncRoom.monoSmall(s.onSurfaceVariant)
+                    : theme.textTheme.bodySmall?.copyWith(
+                        color: live ? s.secondary : s.onSurfaceVariant,
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: SyncRoom.gutterSm),
       child: GestureDetector(
         onLongPress: onLongPress,
         child: GlassCard(
-          padding: const EdgeInsets.all(16),
-          child: Flex(
-            direction: stacked ? Axis.vertical : Axis.horizontal,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              InitialsAvatar(
-                name: name,
-                size: 48,
-                ring: ring,
-                badge: live
-                    ? Container(
-                        width: 14,
-                        height: 14,
-                        decoration: BoxDecoration(
-                          color: s.secondary,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: s.surface, width: 2),
-                        ),
-                      )
-                    : null,
-              ),
-              const SizedBox(
-                width: SyncRoom.gutterMd,
-                height: SyncRoom.gutterMd,
-              ),
-              Flexible(
-                fit: stacked ? FlexFit.loose : FlexFit.tight,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.all(14),
+          child: stacked
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      name,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: mono
-                          ? SyncRoom.monoSmall(s.onSurfaceVariant)
-                          : theme.textTheme.bodySmall?.copyWith(
-                              color: live ? s.secondary : s.onSurfaceVariant,
-                            ),
+                    identity,
+                    const SizedBox(height: 12),
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: actions,
                     ),
                   ],
+                )
+              : Row(
+                  children: [
+                    Expanded(child: identity),
+                    const SizedBox(width: 8),
+                    for (final (index, action) in actions.indexed) ...[
+                      if (index > 0) const SizedBox(width: 8),
+                      action,
+                    ],
+                  ],
                 ),
-              ),
-              const SizedBox(
-                width: SyncRoom.gutterSm,
-                height: SyncRoom.gutterSm,
-              ),
-              ...actions,
-            ],
-          ),
         ),
       ),
     );

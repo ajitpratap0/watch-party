@@ -18,56 +18,56 @@ class RoomFullView extends StatelessWidget {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: AmbientBackdrop(
-        child: SafeArea(
-          child: Center(
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
             child: SingleChildScrollView(
-              child: Padding(
-                padding: const EdgeInsets.all(SyncRoom.gutterXl),
-                child: GlassCard(
-                  radius: SyncRoom.radius2xl,
-                  padding: const EdgeInsets.all(SyncRoom.gutterXl),
+              padding: const EdgeInsets.all(20),
+              child: Material(
+                color: s.surfaceContainer,
+                borderRadius: BorderRadius.circular(SyncRoom.radius2xl),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Container(
-                        width: 72,
-                        height: 72,
-                        decoration: BoxDecoration(
-                          color: s.primary.withValues(alpha: 0.10),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.group_off,
-                          size: 32,
-                          color: s.primary,
+                      Center(
+                        child: CircleAvatar(
+                          radius: 36,
+                          backgroundColor: s.primary.withValues(alpha: .12),
+                          child: Icon(
+                            Icons.event_seat_rounded,
+                            size: 32,
+                            color: s.primary,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: SyncRoom.gutterLg),
-                      Text(
-                        'This party is full ($maxMembers people max)',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.headlineSmall,
+                      const SizedBox(height: 18),
+                      Semantics(
+                        header: true,
+                        liveRegion: true,
+                        child: Text(
+                          'This party is full ($maxMembers people max)',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.headlineSmall,
+                        ),
                       ),
-                      const SizedBox(height: SyncRoom.gutterSm),
+                      const SizedBox(height: 10),
                       Text(
-                        '“$title” already has everyone it can fit. Try again '
-                        'once someone leaves, or start your own party.',
+                        'There are no seats left in “$title”. Go back and reopen the invite when someone leaves.',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: s.onSurfaceVariant,
                         ),
                       ),
-                      const SizedBox(height: SyncRoom.gutterLg),
-                      SizedBox(
-                        width: double.infinity,
-                        child: PrimaryPill(
-                          label: 'Back',
-                          icon: Icons.arrow_back,
-                          onPressed:
-                              onBack ?? () => Navigator.of(context).maybePop(),
-                        ),
+                      const SizedBox(height: 22),
+                      PrimaryPill(
+                        label: 'Back',
+                        icon: Icons.arrow_back_rounded,
+                        onPressed:
+                            onBack ?? () => Navigator.of(context).maybePop(),
                       ),
                     ],
                   ),

@@ -94,7 +94,7 @@ abstract final class RoomFlow {
     return null;
   }
 
-  /// "Jump in": a sheet asking for the room code.
+  /// Accept a room code, link or complete invitation before previewing.
   static Future<void> askForCode(BuildContext context, ApiClient api) {
     final generation = PrefsScope.of(context).accountGeneration;
     return showModalBottomSheet<void>(
@@ -108,7 +108,7 @@ abstract final class RoomFlow {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('Account changed. Open Jump in again.'),
+                const Text('Account changed. Open Join with code again.'),
                 TextButton(
                   onPressed: () => Navigator.of(sheet).pop(),
                   child: const Text('Close'),
@@ -169,7 +169,13 @@ class _CodeSheetState extends State<_CodeSheet> {
     }
     final c = _roomCode(_code.text);
     if (c == null) {
-      setState(() => _error = 'Enter a valid room code or invite link');
+      final incomplete = RegExp(r'^[a-zA-Z0-9]{1,7}$')
+          .hasMatch(_code.text.trim());
+      setState(() {
+        _error = incomplete
+            ? 'Enter all eight characters or paste the full invitation.'
+            : 'Enter a valid room code or invite link';
+      });
       return;
     }
     final request = ++_request;
@@ -230,20 +236,29 @@ class _CodeSheetState extends State<_CodeSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Jump into a room', style: theme.textTheme.titleLarge),
+              Semantics(
+                header: true,
+                child: Text(
+                  'Join with code',
+                  style: theme.textTheme.headlineMedium,
+                ),
+              ),
               const SizedBox(height: SyncRoom.gutterSm),
               Text(
-                'Enter a room code or paste the invite your friend shared.',
+                'Enter the eight-character room code or paste an invitation. You can check the room before joining.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: s.onSurfaceVariant,
                 ),
               ),
               const SizedBox(height: SyncRoom.gutterLg),
-              GlassField(
+              TextField(
                 controller: _code,
-                hint: 'Room code',
-                icon: Icons.tag,
-                textCapitalization: TextCapitalization.none,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  fillColor: s.surfaceContainerHigh,
+                  labelText: 'Room code or invite',
+                ),
                 textInputAction: TextInputAction.go,
                 onChanged: (_) => setState(() {
                   _request++;
@@ -252,13 +267,17 @@ class _CodeSheetState extends State<_CodeSheet> {
                 }),
                 onSubmitted: (_) => _go(),
                 style: SyncRoom.monoSmall(s.onSurface)
-                    .copyWith(fontSize: 16, letterSpacing: 2),
+                    .copyWith(fontSize: 18, letterSpacing: 1),
               ),
-              if (_error != null) HelperText(_error!, color: s.error),
+              if (_error != null)
+                Semantics(
+                  liveRegion: true,
+                  child: HelperText(_error!, color: s.error),
+                ),
               const SizedBox(height: SyncRoom.gutterLg),
               PrimaryPill(
-                label: 'Jump in',
-                icon: Icons.play_arrow,
+                label: 'Preview room',
+                icon: Icons.arrow_forward_rounded,
                 busy: _busy,
                 onPressed: _go,
               ),

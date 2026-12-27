@@ -110,184 +110,269 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_isCurrentAccount(PrefsScope.of(context))) {
-      return Scaffold(
-        backgroundColor: Colors.transparent,
-        body: AmbientBackdrop(
-          child: Column(
-            children: [
-              const GlassHeader(leading: BackTitle('Join watch party')),
-              Expanded(
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(SyncRoom.pageMargin),
-                    child: Text(
-                      'Your account changed. Reopen the invite to join.',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyLarge,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    final app = widget.service;
+    final current = _isCurrentAccount(PrefsScope.of(context));
     final theme = Theme.of(context);
-    final s = theme.colorScheme;
-    final muted = theme.textTheme.bodyMedium?.copyWith(
-      color: s.onSurfaceVariant,
-    );
+    final colors = theme.colorScheme;
+    final canExit = Navigator.canPop(context);
     return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: AmbientBackdrop(
-        child: Column(
-          children: [
-            const GlassHeader(leading: BackTitle('Join watch party')),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(
-                  SyncRoom.pageMargin,
-                  SyncRoom.gutterXl,
-                  SyncRoom.pageMargin,
-                  SyncRoom.gutterXl,
-                ),
-                children: [
-                  _RoomCard(party: widget.party, app: app, voice: _voice),
-                  const SizedBox(height: SyncRoom.section),
-                  Text(
-                    app == null
-                        ? 'Join the crew'
-                        : app.playsInApp
-                        ? 'Watch in SyncRoom'
-                        : 'Watch in your ${app.name} app',
-                    style: theme.textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: SyncRoom.gutterSm),
-                  Text(
-                    app == null
-                        ? 'Join now to see what the host picks.'
-                        : app.playsInApp
-                        ? 'YouTube plays here. SyncRoom follows the host’s '
-                              'playback position automatically.'
-                        : 'Use your own ${app.name} account. Open the title from '
-                              'the room and press play at the end of the shared countdown.',
-                    style: muted,
-                  ),
-                  if (app != null && !app.playsInApp) ...[
-                    const SizedBox(height: SyncRoom.gutterLg),
-                    GlassCard(
-                      radius: SyncRoom.radiusXl,
-                      child: Row(
-                        children: [
-                          AppBadge(app),
-                          const SizedBox(width: SyncRoom.gutterMd),
-                          Expanded(
-                            child: Text(
-                              'Use the room clock to check your position. '
-                              'Pause or skip ahead in ${app.name} to catch up.',
-                              style: theme.textTheme.bodyMedium,
-                            ),
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 20, 4),
+                  child: Row(
+                    children: [
+                      if (canExit) const BackButton(),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            'Room preview',
+                            style: theme.textTheme.titleLarge,
                           ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!current)
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(20),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: const Text(
+                          'Your account changed. Reopen the invite to join.',
+                        ),
+                      ),
+                    ),
+                  )
+                else ...[
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _RoomTicket(party: widget.party, app: widget.service),
+                          const SizedBox(height: 20),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.mic_off_rounded,
+                                color: colors.tertiary,
+                                size: 22,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  'You’ll join with your microphone off.',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (_voice || !widget.party.chatOn) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 16,
+                              runSpacing: 4,
+                              children: [
+                                if (_voice)
+                                  Text(
+                                    'VOICE AVAILABLE',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: colors.secondary,
+                                    ),
+                                  ),
+                                if (!widget.party.chatOn)
+                                  Text(
+                                    'CHAT OFF',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     ),
-                  ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        PrimaryPill(
+                          label: 'Join watch room',
+                          icon: Icons.play_arrow_rounded,
+                          onPressed: _join,
+                        ),
+                        if (canExit) ...[
+                          const SizedBox(height: 6),
+                          TextButton(
+                            onPressed: () => Navigator.maybePop(context),
+                            child: const Text('Maybe later'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ],
-              ),
+              ],
             ),
-            GlassDock(
-              child: SizedBox(
-                width: double.infinity,
-                child: PrimaryPill(
-                  label: 'Join watch room',
-                  icon: Icons.play_arrow,
-                  onPressed: _join,
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _RoomCard extends StatelessWidget {
-  const _RoomCard({
-    required this.party,
-    required this.app,
-    required this.voice,
-  });
+class _RoomTicket extends StatelessWidget {
+  const _RoomTicket({required this.party, required this.app});
   final PartyInfo party;
   final StreamingApp? app;
-  final bool voice;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final s = theme.colorScheme;
-    return GlassCard(
-      radius: SyncRoom.radius2xl,
-      borderColor: s.primary.withValues(alpha: 0.22),
-      color: s.surfaceContainerLow,
-      padding: const EdgeInsets.all(SyncRoom.gutterXl),
+    final colors = theme.colorScheme;
+    final service = app;
+    final title = PrefsScope.of(context).roomLabel(party.id, party.title);
+    final description = switch (service?.playsInApp) {
+      true => 'Watch here. The host controls playback for everyone.',
+      false =>
+        'Open ${service!.name} separately. Press Play yourself when the host’s countdown ends.',
+      null => 'Join to see what the host picks.',
+    };
+    // Private previews omit identity. A legacy creator ID is neither a
+    // display name nor proof of who currently has the remote.
+    return Material(
+      color: colors.surfaceContainer,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            width: double.infinity,
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: SyncRoom.gutterSm,
-              runSpacing: SyncRoom.gutterSm,
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Image.asset(
+              service?.playsInApp == true
+                  ? 'assets/images/train.webp'
+                  : 'assets/images/rooftop-cinema.jpg',
+              fit: BoxFit.cover,
+              excludeFromSemantics: true,
+              errorBuilder: (_, _, _) => ColoredBox(
+                color: colors.surfaceContainerHigh,
+                child: Icon(
+                  Icons.local_movies_outlined,
+                  color: colors.primary,
+                  size: 42,
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 22, 20, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                StatusPill('ROOM ${party.id}', tone: PillTone.primary),
-                if (app != null) AppTag(app!),
+                Text(
+                  'YOUR INVITATION',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.primary,
+                    letterSpacing: 1.4,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Semantics(
+                  header: true,
+                  child: Text(title, style: theme.textTheme.displayMedium),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'ROOM ${party.id}',
+                  style: SyncRoom.monoSmall(colors.onSurfaceVariant)
+                      .copyWith(letterSpacing: 1.2),
+                ),
               ],
             ),
           ),
-          const SizedBox(height: SyncRoom.gutterXl),
-          Text(
-            PrefsScope.of(context).roomLabel(party.id, party.title),
-            style: theme.textTheme.displayMedium,
-          ),
-          const SizedBox(height: SyncRoom.gutterSm),
-          Text(
-            app == null
-                ? 'Waiting for the host’s selection'
-                : 'Watching on ${app!.name}',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: s.onSurfaceVariant,
+          CustomPaint(
+            size: const Size.fromHeight(24),
+            painter: _Perforation(
+              theme.scaffoldBackgroundColor,
+              colors.outline,
             ),
           ),
-          if (voice) ...[
-            const SizedBox(height: SyncRoom.gutterMd),
-            Divider(color: s.outlineVariant.withValues(alpha: 0.5)),
-            const SizedBox(height: SyncRoom.gutterMd),
-            const StatusPill(
-              'VOICE AVAILABLE',
-              tone: PillTone.mint,
-              icon: Icons.mic,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (service != null &&
+                    MediaQuery.textScalerOf(context).scale(14) < 22) ...[
+                  ExcludeSemantics(child: AppBadge(service)),
+                  const SizedBox(width: 12),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        service == null
+                            ? 'Waiting for the host’s selection'
+                            : 'Watching on ${service.name}',
+                        style: theme.textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        description,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: SyncRoom.gutterSm),
-            Text(
-              'You choose when to join voice. Your microphone stays off until then.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: s.onSurfaceVariant,
-                height: 1.5,
-              ),
-            ),
-          ],
-          if (!party.chatOn) ...[
-            const SizedBox(height: SyncRoom.gutterMd),
-            const StatusPill('CHAT OFF', icon: Icons.chat_bubble_outline),
-          ],
+          ),
         ],
       ),
     );
   }
+}
+
+/// A single paint pass keeps the ticket notches aligned with the dashed seam.
+class _Perforation extends CustomPainter {
+  const _Perforation(this.background, this.line);
+  final Color background;
+  final Color line;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final radius = size.height / 2;
+    final paint = Paint()..color = background;
+    canvas.drawCircle(Offset(0, radius), radius, paint);
+    canvas.drawCircle(Offset(size.width, radius), radius, paint);
+    paint.color = line;
+    for (var x = radius + 5; x + 6 < size.width - radius; x += 11) {
+      canvas.drawLine(Offset(x, radius), Offset(x + 6, radius), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Perforation oldDelegate) =>
+      oldDelegate.background != background || oldDelegate.line != line;
 }

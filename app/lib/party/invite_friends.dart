@@ -130,18 +130,45 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
     final data = _repo.data;
     final friends = data?.friends ?? const <Friend>[];
     final Widget body;
-    if (data == null && _repo.error == null) {
+    if (data == null && (_repo.loading || _repo.error == null)) {
       body = const Padding(
         padding: EdgeInsets.all(SyncRoom.gutterLg),
         child: Center(
           child: SizedBox.square(
             dimension: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              semanticsLabel: 'Loading friends',
+            ),
           ),
         ),
       );
     } else if (data == null) {
-      body = HelperText(_repo.error!, color: s.error);
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: HelperText(
+              'Couldn’t load friends. You can still share the link or code.',
+              color: s.error,
+            ),
+          ),
+          TextButton.icon(
+            onPressed: () {
+              if (!_current ||
+                  _repo.loading ||
+                  ModalRoute.of(context)?.isCurrent == false) {
+                return;
+              }
+              _repo.refresh(force: true);
+              setState(() {});
+            },
+            icon: const Icon(Icons.refresh),
+            label: const Text('Retry loading friends'),
+          ),
+        ],
+      );
     } else if (friends.isEmpty) {
       body = HelperText(
         'Add friends on the Friends tab to invite them here.',
@@ -192,8 +219,14 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
         Text('Invite friends', style: theme.textTheme.titleMedium),
         const SizedBox(height: SyncRoom.gutterSm),
         body,
-        if (_message != null)
-          HelperText(_message!, color: _failed ? s.error : s.primary),
+        if (_message != null || _busy)
+          Semantics(
+            liveRegion: true,
+            child: HelperText(
+              _busy ? 'Requesting invitations…' : _message!,
+              color: !_busy && _failed ? s.error : s.primary,
+            ),
+          ),
         if (friends.isNotEmpty) ...[
           const SizedBox(height: SyncRoom.gutterSm),
           Center(

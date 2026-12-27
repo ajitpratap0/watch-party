@@ -145,4 +145,59 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'ticket explains external playback and leaves without joining or saving',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final prefs = await testPrefs();
+      await prefs.bindAccount('A');
+      await mount(tester, prefs);
+      expect(find.text('Invited room'), findsOneWidget);
+      expect(find.text('host'), findsNothing);
+      expect(find.textContaining('Hosted by'), findsNothing);
+      expect(find.textContaining('Press Play yourself'), findsOneWidget);
+      expect(find.textContaining('microphone off'), findsOneWidget);
+      expect(find.text('VOICE AVAILABLE'), findsNothing);
+      final leave = find.text('Maybe later');
+      await tester.ensureVisible(leave);
+      await tester.tap(leave);
+      await tester.pumpAndSettle();
+      expect(find.text('Home'), findsOneWidget);
+      expect(prefs.recentRooms, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'YouTube preview explains host control without disclosing a legacy creator or media ID',
+    (tester) async {
+      await tester.pumpWidget(
+        app(
+          await testPrefs(),
+          JoinPartyScreen(
+            api: fakeApi({
+              'GET /api/voice': {'enabled': true},
+            }),
+            party: PartyInfo(
+              id: 'ABCDEFGH',
+              title: 'Test night',
+              hostUserId: 'legacy-id',
+              mediaId: 'media-id-01',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('host controls playback'), findsOneWidget);
+      expect(find.textContaining('legacy-id'), findsNothing);
+      expect(find.textContaining('media-id-01'), findsNothing);
+      expect(find.text('VOICE AVAILABLE'), findsOneWidget);
+      expect(find.textContaining('microphone off'), findsOneWidget);
+    },
+  );
 }

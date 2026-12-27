@@ -410,7 +410,7 @@ a distribution build.
 
 ## Optional Firebase reporting
 
-In an Android release, open **Profile & settings → Optional sharing**.
+In an Android release, open **Profile → Optional sharing**.
 The choices are stored on the device and apply across account changes.
 Both start off. The basic room, invite and sign-in flows must work with
 both off. Never require sharing as a condition of beta access.

@@ -220,14 +220,15 @@ class AppPrefs extends ChangeNotifier {
 
   /// Same label on Home and Friends, without exposing a room's private code.
   String recentRoomLabel(RecentRoom room) {
-    // Reserve literal names and Home's create action before assigning cues.
+    // Keep the former "New party" cue stable alongside both Home actions.
+    const reserved = {'New party', 'Start party', 'Join with code'};
     // Sorting makes collision resolution independent of recency and restart.
-    final used = {'New party', ..._recent.map((r) => r.title)};
+    final used = {...reserved, ..._recent.map((r) => r.title)};
     final rooms = [..._recent]..sort((a, b) => a.code.compareTo(b.code));
     final labels = <String, String>{};
     for (final current in rooms) {
       final matching = _recent.where((r) => r.title == current.title);
-      if (matching.length < 2 && current.title != 'New party') {
+      if (matching.length < 2 && !reserved.contains(current.title)) {
         labels[current.code] = current.title;
         continue;
       }

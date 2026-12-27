@@ -84,20 +84,20 @@ interface Landing {
 }
 
 const STYLE = `
-:root{color-scheme:dark;--bg:#0b0d14;--card:rgba(255,255,255,.06);--ring:rgba(255,255,255,.12);--fg:#f2f3f8;--muted:#a3a8bd;--accent:#7c6cff;--mint:#5ee6b8}
+:root{color-scheme:dark;--bg:#0f0d1b;--card:rgba(255,255,255,.06);--ring:rgba(255,255,255,.12);--fg:#fff8ef;--muted:#bcb9d0;--accent:#ffb477;--lilac:#c6b6ff}
 *{box-sizing:border-box}
-html,body{margin:0;min-height:100%}
-body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:radial-gradient(120% 80% at 10% 0%,#2a1f5c 0%,transparent 60%),radial-gradient(100% 70% at 100% 100%,#0f3b3a 0%,transparent 55%),var(--bg);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:24px}
+html,body{margin:0;min-height:100%}body{min-height:100dvh}
+body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:radial-gradient(120% 80% at 10% 0%,#35294b 0%,transparent 60%),radial-gradient(100% 70% at 100% 100%,#492c26 0%,transparent 55%),var(--bg);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:clamp(12px,5vw,24px)}
 main{width:100%;max-width:420px;background:var(--card);border:1px solid var(--ring);border-radius:28px;padding:28px 24px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.02em;margin-bottom:24px}
-.logo{width:36px;height:36px;border-radius:12px;background:var(--accent);display:grid;place-items:center;font-size:16px}
+.logo{width:36px;height:36px;border-radius:50%;background:var(--accent);color:var(--bg);display:grid;place-items:center;font-size:16px}
 h1{font-size:26px;line-height:1.2;letter-spacing:-.02em;margin:0 0 8px}
 p{margin:0 0 16px;color:var(--muted)}
 .title{color:var(--fg);font-weight:600}
-.code{font:600 22px/1 ui-monospace,"Roboto Mono",monospace;letter-spacing:.3em;text-align:center;padding:16px 0 16px .3em;border-radius:18px;border:1px solid var(--ring);background:rgba(0,0,0,.25);margin:20px 0}
-.btn{display:block;text-align:center;text-decoration:none;font-weight:700;color:#fff;background:var(--accent);border-radius:999px;padding:14px 20px;margin:8px 0 16px}
+.code{font:600 22px/1 ui-monospace,"Roboto Mono",monospace;letter-spacing:clamp(.09em,1vw,.3em);overflow-wrap:anywhere;text-align:center;padding:16px 0 16px .3em;border-radius:18px;border:1px solid var(--ring);background:rgba(0,0,0,.25);margin:20px 0}
+.btn{display:block;text-align:center;text-decoration:none;font-weight:700;color:var(--bg);background:var(--accent);border-radius:18px;padding:14px 20px;margin:8px 0 16px}
 .note{font-size:14px}
-.note b{color:var(--mint)}
+.note b{color:var(--lilac)}
 `;
 
 function renderPage(p: Landing): string {
@@ -107,7 +107,7 @@ function renderPage(p: Landing): string {
     : "";
   const open = p.openHref ? `<a class="btn" href="${e(p.openHref)}">Open in ${APP_NAME}</a>` : "";
   const note = p.code
-    ? `<p class="note">${p.noApp ? `<b>Don’t have ${APP_NAME} yet?</b> ` : ""}Get the ${APP_NAME} app from the host, then tap <b>Jump in</b> and enter the code above.</p>`
+    ? `<p class="note">${p.noApp ? `<b>Don’t have ${APP_NAME} yet?</b> ` : ""}Get the ${APP_NAME} app from the host, then tap <b>Join with code</b> and enter the code above.</p>`
     : `<p class="note">Ask the host for a fresh invite link.</p>`;
   return `<!doctype html>
 <html lang="en">
@@ -117,7 +117,7 @@ function renderPage(p: Landing): string {
 <title>${e(p.ogTitle)}</title>
 <meta name="description" content="${e(p.ogDescription)}">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#0b0d14">
+<meta name="theme-color" content="#0f0d1b">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="${APP_NAME}">
 <meta property="og:title" content="${e(p.ogTitle)}">

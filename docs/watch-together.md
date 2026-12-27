@@ -41,13 +41,13 @@ Check with your friend if you need to know whether it arrived.
 Open the link and check the title and service on the preview. Tap **Join
 watch room**.
 
-If the link opens in your browser, go to **Home → Jump in** in SyncRoom.
+If the link opens in your browser, go to **Home → Join with code** in SyncRoom.
 Paste the eight-character code from the page, the link or the whole
 invite message your friend shared. Paste one invite at a time.
 
 | What you have | Where to use it |
 | --- | --- |
-| Room code, link or SyncRoom invite message | **Home → Jump in** to preview this watch party |
+| Room code, link or SyncRoom invite message | **Home → Join with code** to preview this watch party |
 | Seven-character friend code | **Friends → Add friend → Send request** to connect with someone |
 | A room you visited or created with **Invite** | Pick it on **Home** or tap **Join** beside its name in **Friends** |
 

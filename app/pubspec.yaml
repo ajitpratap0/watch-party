@@ -77,6 +77,8 @@ flutter:
   # SyncRoom design fonts (SIL Open Font License, texts alongside).
   assets:
     - assets/images/rooftop-cinema.jpg
+    - assets/images/moonlit.webp
+    - assets/images/train.webp
     - assets/fonts/OFL-spacegrotesk.txt
     - assets/fonts/OFL-nunitosans.txt
     - assets/fonts/OFL-robotomono.txt

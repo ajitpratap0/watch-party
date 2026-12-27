@@ -203,10 +203,11 @@ class _CompanionPanelState extends State<CompanionPanel> {
     final s = theme.colorScheme;
     final source = session;
     final state = source.state;
-    final calibrated = source.clockReady;
+    final calibrated = source.ready && source.clockReady;
     // A paused position is fixed. A playing one needs a measured server clock;
     // until then retain only the authoritative snapshot, never local wall time.
-    final now = calibrated ? source.serverNow() : state.refTime;
+    final reportTime = source.clockReady ? source.serverNow() : null;
+    final now = calibrated ? reportTime! : state.refTime;
     if (_previousState == null ||
         !sameCompanionPosition(_previousState!, state, now)) {
       _delta = 0;
@@ -232,12 +233,14 @@ class _CompanionPanelState extends State<CompanionPanel> {
       if (state.playing && !calibrated) {
         return 'Waiting for the room clock before matching playback.';
       }
-      if (session.isHost) return offsetAdvice(_delta.toDouble());
       if (remaining > 0) {
         return 'Press play in ${app.name} when the countdown ends.';
       }
       if (justStarted) return 'Press play in ${app.name} now.';
       if (_delta != 0) return offsetAdvice(_delta.toDouble());
+      if (session.isHost) {
+        return 'Match your manual time to ${app.name} before starting the countdown.';
+      }
       return state.playing
           ? 'Match ${app.name} to the host clock.'
           : 'Pause ${app.name} at ${formatClock(room)}. Wait for the countdown.';
@@ -252,7 +255,7 @@ class _CompanionPanelState extends State<CompanionPanel> {
         : 'I’m here';
 
     Widget reportChip(Member member, PositionReport report) {
-      final ageMs = calibrated ? now - report.at : -1;
+      final ageMs = reportTime == null ? -1 : reportTime - report.at;
       final seconds = ageMs ~/ 1000;
       final String age;
       if (seconds < 1) {
@@ -345,7 +348,6 @@ class _CompanionPanelState extends State<CompanionPanel> {
               child: Text('Open in ${app.name}', textAlign: TextAlign.center),
             ),
           ),
-          const SizedBox(height: SyncRoom.gutterSm),
           Semantics(
             liveRegion: big != null,
             child: ConstrainedBox(
@@ -354,6 +356,9 @@ class _CompanionPanelState extends State<CompanionPanel> {
                 child: big != null
                     ? Text(
                         big,
+                        semanticsLabel: justStarted
+                            ? 'Play in ${app.name} now'
+                            : null,
                         key: const ValueKey('countdown'),
                         style: theme.textTheme.displaySmall?.copyWith(
                           color: s.primary,
@@ -363,6 +368,10 @@ class _CompanionPanelState extends State<CompanionPanel> {
                     : Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          Text(
+                            'Room clock',
+                            style: theme.textTheme.labelMedium,
+                          ),
                           Text(
                             formatClock(room),
                             key: const ValueKey('host-clock'),
@@ -384,7 +393,17 @@ class _CompanionPanelState extends State<CompanionPanel> {
               ),
             ),
           ),
-          const SizedBox(height: SyncRoom.gutterSm),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(
+              advice(),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: big != null ? s.primary : s.onSurface,
+              ),
+            ),
+          ),
+          const Divider(),
           _Stepper(
             value: _mine(room),
             onStep: (d) => setState(() => _delta += d),
@@ -392,16 +411,6 @@ class _CompanionPanelState extends State<CompanionPanel> {
             onSend: _positionReady(source, state)
                 ? () => _report(room, source, state)
                 : null,
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              advice(),
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: _delta == 0 ? s.secondary : s.tertiary,
-              ),
-            ),
           ),
           if (session.isHost) ...[
             const SizedBox(height: SyncRoom.gutterSm),
@@ -466,7 +475,7 @@ class _Stepper extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
     Widget step(int d) => ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: 40),
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       child: TextButton(
         style: TextButton.styleFrom(
           padding: EdgeInsets.zero,
@@ -478,6 +487,10 @@ class _Stepper extends StatelessWidget {
     );
     return Column(
       children: [
+        Text(
+          'Your manual time',
+          style: Theme.of(context).textTheme.labelMedium,
+        ),
         Text(
           formatClock(value),
           key: const ValueKey('my-clock'),
