@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree
 
 import check_android_telemetry as guard
 
@@ -27,7 +28,8 @@ MANIFEST = f"""
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
           package="synthetic">
   <uses-permission android:name="android.permission.INTERNET"/>
-  <application>
+  <application android:fullBackupContent="@xml/backup_rules"
+               android:dataExtractionRules="@xml/data_extraction_rules">
     {''.join(FLAGS)}
     <receiver android:name="{PLUGIN}Receiver"/>
     <provider android:name="{PLUGIN}InitProvider" android:exported="false"/>
@@ -39,6 +41,42 @@ MAPPING_ID = "    resource 0x7f010001 string/com.google.firebase.crashlytics.map
 
 
 class PackagedDefaultsTest(unittest.TestCase):
+    def test_packaged_backup_rules_must_be_attached(self):
+        for name in ("backup_rules", "data_extraction_rules"):
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                guard.check_manifest(MANIFEST.replace("@xml/" + name, "false"))
+
+    def test_only_reporting_state_is_excluded_from_each_transfer_path(self):
+        source = Path(__file__).resolve().parents[2] / "app/android/app/src/main"
+        app = ElementTree.parse(source / "AndroidManifest.xml").find("application")
+        expected = {
+            ("file", "datastore/FlutterSharedPreferences.preferences_pb"),
+            ("sharedpref", "com.google.android.gms.measurement.prefs.xml"),
+            ("sharedpref", "com.google.firebase.crashlytics.xml"),
+            ("sharedpref", "FirebasePerfSharedPrefs.xml"),
+            ("file", ".com.google.firebase.crashlytics.files.v1"),
+            ("file", ".crashlytics.v3"),
+            ("database", "google_app_measurement_local.db"),
+            ("database", "google_app_measurement.db"),
+        }
+        for attribute, name, root_tag in (
+            ("fullBackupContent", "backup_rules", "full-backup-content"),
+            ("dataExtractionRules", "data_extraction_rules", "data-extraction-rules"),
+        ):
+            self.assertEqual(app.get(guard.ANDROID + attribute), "@xml/" + name)
+            rules = ElementTree.parse(source / f"res/xml/{name}.xml").getroot()
+            self.assertEqual(rules.tag, root_tag)
+            groups = [rules]
+            if attribute == "dataExtractionRules":
+                self.assertCountEqual([node.tag for node in rules], ["cloud-backup", "device-transfer"])
+                groups = list(rules)
+            for group in groups:
+                with self.subTest(group=group.tag):
+                    self.assertTrue(all(node.tag == "exclude" for node in group))
+                    self.assertCountEqual(
+                        [(node.get("domain"), node.get("path")) for node in group], expected
+                    )
+
     @patch.dict("os.environ", {"ANDROID_HOME": "/sdk"})
     @patch("pathlib.Path.is_file", return_value=True)
     @patch("pathlib.Path.glob")
@@ -86,7 +124,7 @@ class PackagedDefaultsTest(unittest.TestCase):
             for tag in ("uses-permission", "uses-permission-sdk-23"):
                 node = f'<{tag} android:name="{name}"/>'
                 with self.subTest(name=name, tag=tag), self.assertRaises(SystemExit):
-                    xml = MANIFEST.replace("<application>", node + "<application>")
+                    xml = MANIFEST.replace("<application ", node + "<application ")
                     guard.check_manifest(xml)
 
     def test_provider_and_messaging_merge(self):

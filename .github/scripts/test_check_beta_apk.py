@@ -1,0 +1,238 @@
+"""Run with python3 -B .github/scripts/test_check_beta_apk.py."""
+
+from contextlib import redirect_stderr, redirect_stdout
+import hashlib
+import io
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import check_beta_apk as guard
+from test_check_android_telemetry import APP_ID, FLAGS, MANIFEST, MAPPING_ID
+
+
+PACKAGE = "app.watchparty.watch_party"
+XML = MANIFEST.replace(
+    'package="synthetic"', f'package="{PACKAGE}" android:versionCode="42"'
+)
+FINGERPRINT = "ab12" * 16
+DN = "Signer #1 certificate DN: CN=Synthetic Internal"
+DIGEST = f"Signer #1 certificate SHA-256 digest: {FINGERPRINT}"
+CERT = f"{DN}\n{DIGEST}\nSigner #1 certificate SHA-1 digest: {'b' * 40}\n"
+DATA = b"synthetic fixture only"
+
+
+class BetaApkTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.apk = self.root / "private fixture.apk"
+        self.apk.write_bytes(DATA)
+        self.tools = self.root / "build-tools/36.0.1"
+        self.analyzer = self.root / "cmdline-tools/latest/bin/apkanalyzer"
+        self.analyzer.parent.mkdir(parents=True)
+        self.analyzer.touch()
+        for version in ("35.0.0", "36.0.1", "37.0.0-rc1"):
+            directory = self.root / "build-tools" / version
+            directory.mkdir(parents=True)
+            for tool in ("aapt2", "apksigner"):
+                (directory / tool).touch()
+        env = patch.dict("os.environ", {"ANDROID_HOME": str(self.root)}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        self.args = [
+            "--apk",
+            str(self.apk),
+            "--signer-sha256",
+            FINGERPRINT,
+            "--version-code",
+            "42",
+            "--previous-version-code",
+            "41",
+        ]
+        self.output = {
+            "apksigner": CERT,
+            "apkanalyzer": XML,
+            "aapt2": f"{APP_ID}\n{MAPPING_ID}",
+        }
+        runner = patch("subprocess.run", side_effect=self.run_sdk)
+        self.run_mock = runner.start()
+        self.addCleanup(runner.stop)
+
+    def run_sdk(self, command, **kwargs):
+        self.assertTrue(kwargs["check"])
+        self.assertTrue(kwargs["capture_output"])
+        self.assertGreater(kwargs["timeout"], 0)
+        snapshot = Path(command[-1])
+        self.assertNotEqual(snapshot, self.apk)
+        self.assertEqual(snapshot.read_bytes(), DATA)
+        output = self.output[Path(command[0]).name]
+        return subprocess.CompletedProcess(command, 0, stdout=output, stderr="private fixture")
+
+    def reject(self, args=None):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            with self.assertRaises(SystemExit) as exc:
+                guard.main(self.args if args is None else args)
+        self.assertNotEqual(exc.exception.code, 0)
+        self.assertEqual(out.getvalue(), "")
+        message = err.getvalue() + str(exc.exception)
+        private_values = ("private fixture", str(self.root), "Synthetic Internal", FINGERPRINT)
+        for private in private_values:
+            self.assertNotIn(private, message)
+
+    def test_verified_artifact_and_commands(self):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            guard.main(self.args)
+        self.assertEqual(err.getvalue(), "")
+        digest = hashlib.sha256(DATA).hexdigest()
+        self.assertEqual(out.getvalue(), f"PASS package={PACKAGE} versionCode=42 sha256={digest}\n")
+        commands = [call.args[0] for call in self.run_mock.call_args_list]
+        snapshot = commands[0][-1]
+        self.assertEqual(
+            commands,
+            [
+                [self.tools / "apksigner", "verify", "--print-certs", snapshot],
+                [self.analyzer, "manifest", "print", snapshot],
+                [self.tools / "aapt2", "dump", "resources", "--no-values", snapshot],
+            ],
+        )
+        self.assertFalse(Path(snapshot).exists())
+        self.assertEqual(self.apk.read_bytes(), DATA)
+
+    def test_first_build_and_colon_separated_fingerprint(self):
+        self.args[3] = ":".join(["AB", "12"] * 16)
+        self.args[-1] = "0"
+        self.output["apkanalyzer"] = XML.replace(
+            "<application ",
+            '<application android:debuggable="false" android:testOnly="false" ',
+        )
+        with redirect_stdout(io.StringIO()):
+            guard.main(self.args)
+
+    def test_invalid_or_ambiguous_input_fails_before_tool_execution(self):
+        for index, values in (
+            (3, ["", "ab", "g" * 64, FINGERPRINT + ":", ":" + FINGERPRINT, "ab:" * 32]),
+            (5, ["0", "-1", "+42", "042", "٤٢", "1.1", "2147483648", "9" * 5000]),
+            (7, ["-1", "42", "43", "41 ", "forty", "041"]),
+        ):
+            for value in values:
+                with self.subTest(index=index, value=value):
+                    args = self.args.copy()
+                    args[index] = value
+                    self.reject(args)
+        self.reject(self.args[:-2])
+        self.reject(self.args + ["--private", "private fixture"])
+        self.reject(self.args + ["--previous-version-code", "0"])
+        self.run_mock.assert_not_called()
+
+    def test_reject_missing_duplicate_wrong_debug_or_ambiguous_signer(self):
+        for report in (
+            "",
+            DN,
+            DIGEST,
+            CERT + CERT,
+            CERT.replace(FINGERPRINT, "0" * 64),
+            CERT.replace("SHA-256", "SHA-1"),
+            CERT.replace("certificate SHA", "public key SHA"),
+            CERT.replace("Synthetic Internal", "Android Debug, O=Android, C=US"),
+            CERT.replace("Synthetic Internal", "dEbUg"),
+            CERT.replace("Synthetic Internal", " "),
+            CERT + "Signer #1 certificate SHA-256 digest:malformed",
+            CERT + CERT.replace("#1", "#2"),
+            CERT + DN.replace("#1", "#2"),
+            CERT + DIGEST.replace("#1", "(minSdkVersion=33, maxSdkVersion=35)"),
+            CERT.replace("Signer #1", "Source Stamp Signer"),
+        ):
+            with self.subTest(report=report):
+                self.output["apksigner"] = report
+                self.reject()
+
+    def test_require_registered_package_expected_version_and_non_debug_application(self):
+        for xml in (
+            "<private fixture>",
+            XML.replace(PACKAGE, PACKAGE + ".debug"),
+            XML.replace("42", "43"),
+            XML.replace('android:versionCode="42"', ""),
+            XML.replace(
+                "android:versionCode=", 'android:versionCodeMajor="1" android:versionCode='
+            ),
+            XML.replace("</manifest>", "<application/></manifest>"),
+            XML.replace(FLAGS[0], ""),
+        ):
+            with self.subTest(xml=xml):
+                self.output["apkanalyzer"] = xml
+                self.reject()
+        for flag in ("debuggable", "testOnly"):
+            for value in ("true", "1", "@bool/override", ""):
+                with self.subTest(flag=flag, value=value):
+                    self.output["apkanalyzer"] = XML.replace(
+                        "<application ", f'<application android:{flag}="{value}" '
+                    )
+                    self.reject()
+
+    def test_require_both_resources(self):
+        for table in (APP_ID, MAPPING_ID):
+            self.output["aapt2"] = table
+            self.reject()
+
+    def test_sdk_failure_does_not_disclose_input_or_diagnostics(self):
+        for error in (
+            FileNotFoundError("private fixture"),
+            subprocess.TimeoutExpired("private fixture", 90),
+            subprocess.CalledProcessError(
+                1, "private fixture", output=CERT, stderr="private fixture"
+            ),
+            UnicodeError("private fixture"),
+        ):
+            self.run_mock.side_effect = error
+            self.reject()
+        with patch.dict("os.environ", {}, clear=True):
+            self.reject()
+
+    def test_invalid_file_fails_before_tool_execution(self):
+        empty = self.root / "empty.apk"
+        empty.touch()
+        symlink = self.root / "alias.apk"
+        symlink.symlink_to(self.apk)
+        for path in (self.root / "missing.apk", self.root, empty, symlink):
+            self.reject(["--apk", str(path), *self.args[2:]])
+        self.run_mock.assert_not_called()
+
+    def test_mutation_of_source_or_snapshot_during_inspection_is_rejected(self):
+        for target in ("source", "snapshot"):
+
+            def mutate(command, target=target, **kwargs):
+                result = self.run_sdk(command, **kwargs)
+                if Path(command[0]).name == "aapt2":
+                    path = self.apk if target == "source" else Path(command[-1])
+                    path.chmod(0o600)
+                    path.write_bytes(b"changed")
+                return result
+
+            with self.subTest(target=target):
+                self.apk.write_bytes(DATA)
+                self.run_mock.side_effect = mutate
+                self.reject()
+
+    def test_source_replacement_during_verification_fails_closed(self):
+        def replace_source(command, **kwargs):
+            result = self.run_sdk(command, **kwargs)
+            if Path(command[0]).name == "apksigner":
+                replacement = self.root / "replacement"
+                replacement.write_bytes(b"different")
+                replacement.replace(self.apk)
+            return result
+
+        self.run_mock.side_effect = replace_source
+        self.reject()
+        self.assertEqual(self.apk.read_bytes(), b"different")
+        self.assertFalse(Path(self.run_mock.call_args.args[0][-1]).exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

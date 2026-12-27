@@ -38,6 +38,7 @@ jobs:
               - 'app/ios/**'
               - 'app/pubspec.*'
               - 'app/lib/firebase_options.dart'
+              - '.github/scripts/*ios*.py'
               - '.github/workflows/ci.yml'
 
   workflows:
@@ -51,6 +52,8 @@ jobs:
           ./actionlint -color
       - name: Verify required jobs and public build outputs
         run: ruby .github/scripts/check_ci.rb
+      - name: Exercise offline candidate checks with synthetic fixtures
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_check_*.py'
 
   server:
     name: Server (typecheck, test, bundle)
@@ -218,20 +221,15 @@ jobs:
           flutter build ios --debug --no-codesign \
             --dart-define="API_BASE=$PHONE_WORKER" \
             --dart-define="INVITE_BASE=$PHONE_WORKER"
-      - name: Verify invite and Google sign-in routing in the iOS app
+      - name: Verify Runner release configuration and packaged iOS defaults
         run: |
-          python3 - build/ios/iphoneos/Runner.app/Info.plist <<'PY'
-          import plistlib
+          python3 -B ../.github/scripts/test_ios_project.py
+          python3 -B - build/ios/iphoneos/Runner.app/Info.plist <<'PY'
+          from pathlib import Path
           import sys
-
-          with open(sys.argv[1], 'rb') as file:
-              info = plistlib.load(file)
-          if info.get('FlutterDeepLinkingEnabled') is not False:
-              sys.exit('Disable the Flutter link handler so app_links handles invites.')
-          callback = '.'.join(reversed(info['GIDClientID'].split('.')))
-          if not any(callback in entry.get('CFBundleURLSchemes', [])
-                     for entry in info.get('CFBundleURLTypes', [])):
-              sys.exit('The Google sign-in callback is missing from the iOS app.')
+          sys.path.insert(0, '../.github/scripts')
+          from check_ios_candidate import check_info, read_plist
+          check_info(read_plist(Path(sys.argv[1]).read_bytes()))
           PY
 
   # The one check branch protection requires; an iOS build skipped on purpose

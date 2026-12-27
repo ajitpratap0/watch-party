@@ -38,6 +38,12 @@ def check_manifest(xml):
     if root.tag != "manifest" or len(apps) != 1:
         raise SystemExit("Expected one application in the packaged manifest.")
     app = apps[0]
+    for key, resource in (
+        ("fullBackupContent", "@xml/backup_rules"),
+        ("dataExtractionRules", "@xml/data_extraction_rules"),
+    ):
+        if app.get(ANDROID + key) != resource:
+            raise SystemExit(f"Unexpected packaged backup policy for {key}.")
     for key in DEFAULTS:
         flags = [node for node in app.findall("meta-data") if node.get(NAME) == key]
         if (
