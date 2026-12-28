@@ -222,6 +222,7 @@ void main() {
     'fullscreen hides covered controls and restores them without remounting player',
     (tester) async {
       final semantics = tester.ensureSemantics();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await mount(tester);
       expectRoomControls(tester, true);
       final originalSurface = surface.currentState;
@@ -243,6 +244,7 @@ void main() {
           semanticsText(tester).join(),
           isNot(contains('Covered message $i')),
         );
+        expect(session.roomChat.unread.map((m) => m.id), ['m$i']);
         expectRoomControls(tester, false);
         expect(surface.currentState, same(originalSurface));
         expect(
@@ -251,6 +253,7 @@ void main() {
         );
         player.fullscreen(false);
         await tester.pump();
+        expect(session.roomChat.unread, isEmpty);
         expect(semanticsText(tester).join(), contains('Covered message $i'));
         expectRoomControls(tester, true);
         expect(surface.currentState, same(originalSurface));

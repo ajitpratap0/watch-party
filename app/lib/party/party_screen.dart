@@ -41,6 +41,8 @@ import 'voice_availability.dart';
 
 export 'room_chat.dart' show RoomEvent;
 
+part 'room_chat_list.dart';
+
 /// Apply a manual catch-up to the current YouTube playback.
 Future<void> manualResyncPlayback(
   PartySession session,
@@ -937,6 +939,7 @@ class RoomView extends StatelessWidget {
                               child: _translationScope(
                                 covered,
                                 _ChatList(
+                                  covered: covered,
                                   session: session,
                                   events: events,
                                   onMessageAction: covered
@@ -2012,101 +2015,6 @@ class _Reactions extends StatelessWidget {
               ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _ChatList extends StatelessWidget {
-  const _ChatList({
-    required this.session,
-    required this.events,
-    this.onMessageAction,
-    this.onViewportChanged,
-  });
-  final PartySession session;
-  final List<RoomEvent> events;
-  final ValueChanged<ChatMessage>? onMessageAction;
-  final ValueChanged<ScrollMetrics>? onViewportChanged;
-
-  Widget _messages(BuildContext context, Widget? child) {
-    final timeline = session.roomChat.timeline(events);
-    final items = timeline.rows;
-    final list = ListView.builder(
-      reverse: true,
-      padding: const EdgeInsets.fromLTRB(
-        SyncRoom.pageMargin,
-        SyncRoom.gutterSm,
-        SyncRoom.pageMargin,
-        SyncRoom.gutterSm,
-      ),
-      itemCount: items.length,
-      findChildIndexCallback: (key) =>
-          key is ValueKey<String> ? timeline.indexOfMessage(key.value) : null,
-      itemBuilder: (context, i) => switch (items[i]) {
-        final ChatMessage m => _Bubble(
-          key: ValueKey(m.id),
-          message: m,
-          session: session,
-          onAction: onMessageAction,
-        ),
-        final RoomEvent e => _EventLine(e.text),
-        _ => const SizedBox.shrink(),
-      },
-    );
-    return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (event) {
-        onViewportChanged?.call(event.metrics);
-        return false;
-      },
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (event) {
-          onViewportChanged?.call(event.metrics);
-          return false;
-        },
-        child: list,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return LayoutBuilder(
-      builder: (context, box) => Column(
-        children: [
-          if (box.maxHeight > MediaQuery.textScalerOf(context).scale(136)) ...[
-            const Divider(indent: 16, endIndent: 16, height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: SyncRoom.pageMargin,
-                vertical: 6,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Room chat',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                  ),
-                  Text(
-                    '${session.members.length} here',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          Expanded(
-            child: ListenableBuilder(
-              listenable: session.roomChat,
-              builder: _messages,
-            ),
-          ),
-        ],
       ),
     );
   }

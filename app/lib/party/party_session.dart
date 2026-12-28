@@ -40,6 +40,7 @@ class PartySession extends ChangeNotifier {
         if (!_active) return;
         status = s;
         if (s != ConnectionStatus.connected) {
+          if (_welcomed && chatOn) roomChat.markDisconnected();
           _welcomed = false;
           _clearWatch();
           _clockReadyNotified = false;
@@ -210,6 +211,7 @@ class PartySession extends ChangeNotifier {
         _watchEnabled = m.watchTogether;
         _clearWatch();
         if (me != null && me!.id != m.you.id) {
+          roomChat.clear();
           positionReports.clear();
           _reportClocks.clear();
         }

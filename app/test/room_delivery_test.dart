@@ -101,6 +101,131 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
+  testWidgets(
+    'only foreground viewport rows are read and jump reaches an unbuilt ID',
+    (tester) async {
+      await mount(tester);
+      final chat = room(tester).session.roomChat;
+      void deliver(int i) => client.incoming.add(
+        ChatReceived(
+          ChatMessage(id: 'm$i', from: _Client.guest, text: 'Repeated', at: i),
+        ),
+      );
+      expect(chat.unread, isEmpty);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      for (var i = 0; i < 60; i++) {
+        deliver(i);
+      }
+      await tester.pump();
+      expect(chat.unreadCount, 60);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump();
+      expect(chat.lastVisibleId, 'm59');
+      expect(find.text('Host: Me · No media'), findsOneWidget);
+      client.incoming.add(
+        const MembersUpdate([_Client.me, _Client.guest], host: 'guest'),
+      );
+      client.incoming.add(
+        const StateUpdate(
+          PlaybackState(
+            mediaId: 'fixture',
+            playing: false,
+            position: 65,
+            refTime: 0,
+            rate: 1,
+            version: 1,
+          ),
+          by: 'guest',
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Host: Guest · Paused 01:05'), findsOneWidget);
+      final built = find
+          .text('Repeated', skipOffstage: false)
+          .evaluate()
+          .length;
+      expect(chat.unreadCount, greaterThan(60 - built));
+      expect(find.byKey(const ValueKey('m0')), findsNothing);
+      await tester.tap(find.byTooltip('Jump to unread'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .getRect(find.byType(ListView))
+            .contains(tester.getCenter(find.byKey(const ValueKey('m0')))),
+        isTrue,
+      );
+      expect(chat.unread.any((m) => m.id == 'm0'), isFalse);
+      client.report(ConnectionStatus.closed);
+      await tester.pump();
+      expect(chat.hasGap, isTrue);
+      expect(find.text('Waiting for room'), findsOneWidget);
+      expect(find.byTooltip('Some messages may be missing'), findsOneWidget);
+      await dispose(tester);
+      expect(chat.unread, isEmpty);
+    },
+  );
+
+  testWidgets('jump finds newer unread across a viewport of notices', (
+    tester,
+  ) async {
+    await mount(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    tester.view.physicalSize = const Size(450, 820);
+    final view = room(tester);
+    view.events
+      ..clear()
+      ..addAll(List.generate(50, (i) => RoomEvent(i, 'Joined $i')));
+    await tester.pump();
+    final scroll = tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position;
+    scroll.jumpTo(scroll.maxScrollExtent);
+    await tester.pumpAndSettle();
+    view.session.roomChat.add(
+      ChatMessage(id: 'later', from: _Client.guest, text: 'Latest', at: 55),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Latest'), findsNothing);
+    await tester.tap(find.byTooltip('Jump to unread'));
+    await tester.pumpAndSettle();
+    expect(view.session.roomChat.unread, isEmpty);
+    expect(find.text('Latest'), findsOneWidget);
+    await dispose(tester);
+  });
+
+  testWidgets('only the same viewer keeps unread state after welcome', (
+    tester,
+  ) async {
+    await mount(tester);
+    final chat = room(tester).session.roomChat;
+    chat.add(
+      ChatMessage(id: 'prior', from: _Client.guest, text: 'Earlier', at: 11),
+    );
+    chat.markDisconnected();
+    client.welcome();
+    expect(chat.unreadCount, 1);
+    expect(chat.hasGap, isTrue);
+    client.incoming.add(
+      const Welcome(
+        you: _Client.guest,
+        host: 'guest',
+        members: [_Client.guest],
+        state: PlaybackState.empty,
+        serverNow: 12,
+      ),
+    );
+    expect(chat.messages, isEmpty);
+    expect(chat.hasGap, isFalse);
+    expect(chat.unreadCount, 0);
+    await dispose(tester);
+  });
+
   testWidgets('busy chat leaves the player and room controls alone', (
     tester,
   ) async {
