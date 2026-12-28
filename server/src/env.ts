@@ -14,7 +14,11 @@ export type Env = Cloudflare.Env & {
   /** Optional Cloudflare TURN key for clients behind strict NATs. The token is a secret. */
   REALTIME_TURN_KEY_ID?: string;
   REALTIME_TURN_TOKEN?: string;
-  /** Android signing cert SHA-256 fingerprints (comma-separated) for assetlinks.json. */
+  /** Set to "true" on the Android beta Worker only. Omit in production. */
+  WP_ANDROID_BETA?: string;
+  /** Android beta signing cert SHA-256 fingerprints. Never fall back to production. */
+  ANDROID_BETA_CERT_SHA256?: string;
+  /** Production Android signing cert SHA-256 fingerprints (comma-separated) for assetlinks.json. */
   ANDROID_CERT_SHA256?: string;
   /** Apple developer team id for apple-app-site-association. */
   APPLE_TEAM_ID?: string;

@@ -1,0 +1,41 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "watch-party-beta",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PartyRoom",
+        "class_name": "PartyRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "PartyRoom"
+      ]
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "watch-party-beta",
+      "database_id": "ffaaab54-29c8-471e-9616-bdf33351c6ed",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "FIREBASE_PROJECT_ID": "watch-party-beta-f3678",
+    "WP_ANDROID_BETA": "true",
+    "NOTIFY_FRIENDS_ON_START": "false"
+  },
+  "observability": {
+    "enabled": false
+  }
+}

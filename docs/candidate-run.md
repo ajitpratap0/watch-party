@@ -22,6 +22,26 @@ Copy this form into a private run log. Every dash means **NOT RUN**. Use PASS / 
 | A | `—` | `—` | `—` | `—` |
 | B | `—` | `—` | `—` | `—` |
 
+### Isolated Android beta only
+
+Compare with the [beta preflight](deployment.md#private-android-beta-preflight).
+Keep the deployment and release IDs in this private record. Omit keys and
+redact resource IDs from shared evidence.
+Stop after the unsigned checks until signing is separately approved.
+
+| Stage | Check and evidence |
+|---|---|
+| Unsigned build | File SHA-256 `—` · beta package and label `—` · staging Firebase project and registered Android app `—` · compiled Dart API and invite origins `—` / `—` |
+| Staging backend | Intended Worker and Firebase project match `—` · D1 binding and migration target both resolve to the intended beta database by ID, even if names match `—` |
+| Approved signed copy | Dedicated beta signer match and `--isolated-beta` check `—` · signed file SHA-256 `—` · compiled Dart origins rechecked `—` |
+| Two controlled phones before distribution | Distinct anonymous guests on A and B `—` · A creates a staging room and shares its staging invite `—` |
+| Invite smoke check before distribution | B opens the browser fallback `—` · entering the code opens the intended preview once `—` · B joins and follows A's play and pause actions `—` · record verified App Links separately below |
+
+Complete the [entry checklist](roadmap.md#private-android-beta-entry) before
+distribution. Mark unavailable push, voice, Google sign-in and unverified
+App Links **NOT RUN** with the reason. Split mixed journeys so a guest or
+fallback pass cannot count for an unavailable feature.
+
 ## Optional sharing
 
 Use synthetic fixtures on an approved Android release. Start fresh, then

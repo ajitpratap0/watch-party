@@ -1,6 +1,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../build_config.dart';
+
 /// Firebase Auth for the app. The Worker trusts Firebase ID tokens, so the
 /// app only ever sends `getIdToken()` (refreshed by Firebase before expiry).
 class AuthService {
@@ -14,7 +16,7 @@ class AuthService {
   /// --dart-define=GOOGLE_SERVER_CLIENT_ID=... for another project.
   static const _serverClientId = String.fromEnvironment(
     'GOOGLE_SERVER_CLIENT_ID',
-    defaultValue: '487069065014-ovd4m9d8b9pr14arru606jpm4ofhpoa2.apps.googleusercontent.com',
+    defaultValue: androidBeta ? '' : '487069065014-ovd4m9d8b9pr14arru606jpm4ofhpoa2.apps.googleusercontent.com',
   );
 
   User? get user => _auth.currentUser;
@@ -43,7 +45,13 @@ class AuthService {
     await _auth.currentUser?.getIdToken(true);
   }
 
+  // Never let a missing beta client ID fall through to a native default.
+  static bool get googleAvailable => !androidBeta;
+
   Future<void> signInWithGoogle() async {
+    if (!googleAvailable) {
+      throw UnsupportedError('Continue as a guest in the Android beta.');
+    }
     final google = GoogleSignIn.instance;
     if (!_googleReady) {
       await google.initialize(
