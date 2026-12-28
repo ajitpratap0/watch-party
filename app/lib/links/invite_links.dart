@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../api/api_client.dart';
+import '../build_config.dart';
 import '../party/room_flow.dart';
 
 /// Where invite links live: the Worker serves `/j/<code>` landing pages and
@@ -12,7 +13,9 @@ import '../party/room_flow.dart';
 /// Override with --dart-define=INVITE_BASE=https://...
 const inviteBase = String.fromEnvironment(
   'INVITE_BASE',
-  defaultValue: 'https://watch-party.watchparty-f3678.workers.dev',
+  defaultValue: androidBeta
+      ? betaOrigin
+      : 'https://watch-party.watchparty-f3678.workers.dev',
 );
 
 /// Party codes: 8 chars from the server's alphabet (no 0/O, 1/I/L).

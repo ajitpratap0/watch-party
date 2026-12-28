@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/api_client.dart';
 import '../auth/account_feedback.dart';
 import '../auth/auth_service.dart';
+import '../build_config.dart';
 import '../sync/drift.dart';
 import '../prefs/app_prefs.dart';
 import '../push/push_service.dart';
@@ -200,7 +201,7 @@ class ProfileView extends StatelessWidget {
                         icon: Icons.edit_outlined,
                         onPressed: busy ? null : onEdit,
                       ),
-                      if (isGuest)
+                      if (isGuest && AuthService.googleAvailable)
                         FilledButton.icon(
                           icon: const Icon(Icons.link_rounded),
                           label: const Text('Link Google'),
@@ -211,7 +212,9 @@ class ProfileView extends StatelessWidget {
                   if (isGuest) ...[
                     const SizedBox(height: 12),
                     Text(
-                      'Link Google to keep your account when you switch devices. Recent rooms stay on this phone. Save your room links before switching.',
+                      !AuthService.googleAvailable
+                          ? 'This beta uses guest accounts. Save your room links before signing out or switching devices.'
+                          : 'Link Google to keep your account when you switch devices. Recent rooms stay on this phone. Save your room links before switching.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
@@ -234,7 +237,13 @@ class ProfileView extends StatelessWidget {
                         'Playback catches up automatically when it drifts by more than ${DriftPolicy.defaultSeekThreshold}s.',
                     trailing: Icon(Icons.sync_rounded, color: scheme.tertiary),
                   ),
-                  const _NotificationSettings(),
+                  if (androidBeta)
+                    const ListTile(
+                      title: Text('Invite notifications are off in this beta'),
+                      subtitle: Text('Use a room link or code to join.'),
+                    )
+                  else
+                    const _NotificationSettings(),
                   if (TelemetryScope.maybeOf(context)
                       case final telemetry?) ...[
                     const SizedBox(height: SyncRoom.section),

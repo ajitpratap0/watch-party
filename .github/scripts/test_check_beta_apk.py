@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import check_beta_apk as guard
 from test_check_android_telemetry import (
-    APP_ID, COMPILED, FLAGS, LEGACY, MAPPING_ID, MODERN, TABLE,
+    APP_ID, BETA_VALUE, COMPILED, FLAGS, LEGACY, MAPPING_ID, MODERN, PRODUCTION_VALUE, TABLE,
 )
 
 
@@ -35,6 +35,19 @@ ACTIVITY = f"""<activity android:name=".MainActivity" android:exported="true">
 XML = COMPILED.replace(
     'package="synthetic"', f'package="{PACKAGE}" android:versionCode="42"'
 ).replace("</application>", ACTIVITY + "</application>")
+BETA_PACKAGE = PACKAGE + ".beta"
+BETA_HOST = "watch-party-beta.watchparty-f3678.workers.dev"
+AUTO_INIT_OFF = '<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false"/>'
+BETA_XML = XML.replace(
+    f'package="{PACKAGE}"', f'package="{BETA_PACKAGE}"'
+).replace(
+    "<application ", '<application android:label="SyncRoom Beta" '
+).replace(
+    '".MainActivity"', f'"{PACKAGE}.MainActivity"'
+).replace("watch-party.watchparty-f3678.workers.dev", BETA_HOST).replace(
+    "</application>", AUTO_INIT_OFF + "</application>"
+)
+BETA_TABLE = TABLE.replace(PRODUCTION_VALUE, BETA_VALUE)
 FINGERPRINT = "ab12" * 16
 DN = "Signer #1 certificate DN: CN=Synthetic Internal"
 DIGEST = f"Signer #1 certificate SHA-256 digest: {FINGERPRINT}"
@@ -139,6 +152,96 @@ class BetaApkTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             guard.main(self.args)
 
+    def test_isolated_beta_requires_explicit_selection_and_reports_actual_package(self):
+        self.output.update(apkanalyzer=BETA_XML, aapt2=BETA_TABLE)
+        self.reject()
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            guard.main(self.args + ["--isolated-beta"])
+        self.assertEqual(err.getvalue(), "")
+        digest = hashlib.sha256(DATA).hexdigest()
+        self.assertEqual(
+            out.getvalue(), f"PASS package={BETA_PACKAGE} versionCode=42 sha256={digest}\n"
+        )
+
+    def test_non_web_callback_does_not_override_isolated_invite_route(self):
+        callback = (
+            '<activity android:name=".Callback"><intent-filter>'
+            '<data android:scheme="callback" android:host="other.example"/>'
+            '</intent-filter></activity>'
+        )
+        self.output.update(
+            apkanalyzer=BETA_XML.replace("</application>", callback + "</application>"),
+            aapt2=BETA_TABLE,
+        )
+        with redirect_stdout(io.StringIO()):
+            guard.main(self.args + ["--isolated-beta"])
+
+    def test_production_rejects_staging_or_ambiguous_firebase_id(self):
+        for table in (
+            BETA_TABLE, TABLE.replace(PRODUCTION_VALUE, ""),
+            TABLE.replace(PRODUCTION_VALUE, PRODUCTION_VALUE + "\n" + BETA_VALUE.replace("()", "(fr)")),
+        ):
+            with self.subTest(table=table):
+                self.output["aapt2"] = table
+                self.reject()
+
+    def test_both_channels_reject_extra_cross_channel_web_filters_on_other_activities(self):
+        beta_invite = INVITE.replace("watch-party.watchparty-f3678.workers.dev", BETA_HOST)
+        for xml, table, extra, flags in (
+            (XML, TABLE, beta_invite, []),
+            (BETA_XML, BETA_TABLE, INVITE, ["--isolated-beta"]),
+        ):
+            other = f'<activity android:name=".Other">{extra}</activity>'
+            with self.subTest(flags=flags):
+                self.output.update(
+                    apkanalyzer=xml.replace("</application>", other + "</application>"), aapt2=table
+                )
+                self.reject(self.args + flags)
+
+    def test_isolated_beta_requires_explicit_disabled_messaging_auto_init(self):
+        self.output["aapt2"] = BETA_TABLE
+        for replacement in (
+            "", AUTO_INIT_OFF.replace("false", "true"), AUTO_INIT_OFF * 2,
+            AUTO_INIT_OFF.replace("/>", ' android:resource="@bool/override"/>'),
+            f"<activity>{AUTO_INIT_OFF}</activity>",
+        ):
+            with self.subTest(replacement=replacement):
+                self.output["apkanalyzer"] = BETA_XML.replace(AUTO_INIT_OFF, replacement)
+                self.reject(self.args + ["--isolated-beta"])
+
+    def test_isolated_beta_requires_matching_identity_and_only_staging_invites(self):
+        self.output["aapt2"] = BETA_TABLE
+        for xml in (
+            XML,
+            BETA_XML.replace(BETA_PACKAGE, PACKAGE),
+            BETA_XML.replace(BETA_HOST, "watch-party.watchparty-f3678.workers.dev"),
+            BETA_XML.replace("</activity>", INVITE + "</activity>"),
+            BETA_XML.replace("https", "http"),
+            BETA_XML.replace("<activity ", '<activity android:label="Watch Party" '),
+            BETA_XML.replace("<intent-filter>", '<intent-filter android:label="Watch Party">'),
+            BETA_XML.replace("SyncRoom Beta", "Watch Party"),
+            BETA_XML.replace('android:label="SyncRoom Beta"', ""),
+            BETA_XML.replace(f"{PACKAGE}.MainActivity", ".MainActivity"),
+            BETA_XML.replace(f"{PACKAGE}.MainActivity", f"{BETA_PACKAGE}.MainActivity"),
+        ):
+            with self.subTest(xml=xml):
+                self.output["apkanalyzer"] = xml
+                self.reject(self.args + ["--isolated-beta"])
+
+    def test_isolated_beta_requires_one_default_staging_firebase_id(self):
+        self.output["apkanalyzer"] = BETA_XML
+        for table in (
+            TABLE,
+            BETA_TABLE.replace(BETA_VALUE, '      () "1:123456789:android:0123456789abcdef"'),
+            BETA_TABLE.replace(BETA_VALUE, '      () "private fixture"'),
+            BETA_TABLE.replace("()", "(fr)", 1),
+            BETA_TABLE.replace(BETA_VALUE, BETA_VALUE + '\n      (fr) "private fixture"'),
+            BETA_TABLE + "\n    resource 0x7f010002 string/google_app_id\n" + BETA_VALUE,
+        ):
+            with self.subTest(table=table):
+                self.output["aapt2"] = table
+                self.reject(self.args + ["--isolated-beta"])
+
     def test_invalid_or_ambiguous_input_fails_before_tool_execution(self):
         for index, values in (
             (3, ["", "ab", "g" * 64, FINGERPRINT + ":", ":" + FINGERPRINT, "ab:" * 32]),
@@ -153,6 +256,7 @@ class BetaApkTest(unittest.TestCase):
         self.reject(self.args[:-2])
         self.reject(self.args + ["--private", "private fixture"])
         self.reject(self.args + ["--previous-version-code", "0"])
+        self.reject(self.args + ["--isolated-beta", "--isolated-beta"])
         self.run_mock.assert_not_called()
 
     def test_phone_test_certificates_cannot_be_approved_for_beta(self):
@@ -167,6 +271,7 @@ class BetaApkTest(unittest.TestCase):
                 with self.subTest(colon_separated=":" in fingerprint):
                     self.args[3] = fingerprint
                     self.reject()
+                    self.reject(self.args + ["--isolated-beta"])
         self.run_mock.assert_not_called()
 
     def test_compiled_activity_and_combined_invite_data(self):

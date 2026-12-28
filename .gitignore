@@ -2,3 +2,5 @@
 .idea/
 .vscode/
 *-debug.log
+google-services*.json
+*beta-defines.json

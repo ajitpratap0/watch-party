@@ -51,7 +51,9 @@ class AppShell extends StatelessWidget {
               builder: (_) => ProfileScreen(auth: auth, api: api),
             ),
           ),
-          onLinkGoogle: auth.signInWithGoogle,
+          onLinkGoogle: AuthService.googleAvailable
+              ? auth.signInWithGoogle
+              : null,
         );
         final links = inviteLinks;
         if (links == null) return shell;
