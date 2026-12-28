@@ -15,6 +15,7 @@ import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import 'invite_friends.dart';
 import 'account_room_guard.dart';
+import 'netflix_title_editor.dart';
 import 'party_screen.dart';
 
 /// The YouTube video id in a link or a bare id, or null.
@@ -27,11 +28,20 @@ String? youtubeIdFrom(String text) {
 
 /// Set up playback and room settings before creating an invitation or launching.
 class CreatePartyScreen extends StatefulWidget {
-  const CreatePartyScreen({super.key, required this.api, this.userName});
+  const CreatePartyScreen({
+    super.key,
+    required this.api,
+    this.userName,
+    this.sharedNetflixRef,
+  });
   final ApiClient api;
 
   /// For the default room name ("Kabir's watch party").
   final String? userName;
+
+  /// An untrusted numeric title reference, never the original share payload.
+  /// Used once, when opening a new draft.
+  final String? sharedNetflixRef;
 
   @override
   State<CreatePartyScreen> createState() => _CreatePartyScreenState();
@@ -45,6 +55,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       _links.putIfAbsent(_app, TextEditingController.new);
 
   /// Companion mode: what everyone plays in their own app.
+  late final NetflixTitleController _netflix;
+  late final bool _sharedDraft;
+  bool _showPicker = true;
   final _showTitles = <StreamingApp, TextEditingController>{};
   TextEditingController get _showTitle =>
       _showTitles.putIfAbsent(_app, TextEditingController.new);
@@ -69,6 +82,15 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   @override
   void initState() {
     super.initState();
+    final ref = widget.sharedNetflixRef;
+    _sharedDraft = ref != null;
+    if (ref != null && RegExp(r'^[0-9]{5,12}$').hasMatch(ref)) {
+      _app = StreamingApp.netflix;
+      _showPicker = false;
+      _netflix = NetflixTitleController(initialMediaId: 'nf:$ref');
+    } else {
+      _netflix = NetflixTitleController();
+    }
     final first = widget.userName?.trim().split(' ').first ?? '';
     _name = TextEditingController(
       text: first.isEmpty ? 'Watch party' : '$first’s watch party',
@@ -82,6 +104,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     if (_accountGeneration != null) return;
     final pending = PrefsScope.of(context).pendingCreation;
     _accountGeneration = pending.generation;
+    // A share is a separate intent even if the saved room settings match.
+    // Never read or replace the one persistent retry, even after changing apps.
+    if (_sharedDraft) return;
     final restored = pending.restore(widget.api.base);
     if (restored == null) return;
     final settings = restored.settings;
@@ -100,6 +125,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     _creationSettings = null;
     _creationKey = null;
     _restored = false;
+    if (_sharedDraft) return;
     unawaited(
       PrefsScope.of(context).pendingCreation
           .clear(key: key)
@@ -117,6 +143,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     for (final controller in [..._links.values, ..._showTitles.values]) {
       controller.dispose();
     }
+    _netflix.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -157,7 +184,8 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       // Retain an intent across an uncertain response. An edited room is a
       // separate intent, even if an earlier request reached the Worker.
       final settings = (_title, _app.id, _chat, _voice);
-      if (pending.account != null) {
+      final persist = !_sharedDraft && pending.account != null;
+      if (persist) {
         _creationKey = await pending.begin(api.base, settings);
       } else if (_creationSettings != settings) {
         _creationKey = PendingCreation.newKey();
@@ -173,11 +201,11 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
         voiceOn: _voice,
       );
       if (!current()) return null;
-      if (pending.account != null && !pending.isCurrent(generation, key)) {
-        return null;
+      if (persist) {
+        if (!pending.isCurrent(generation, key)) return null;
+        await pending.clear(key: key);
+        if (!current()) return null;
       }
-      await pending.clear(key: key);
-      if (!current()) return null;
       setState(() {
         _party = p;
         if (!_modesSaved) {
@@ -212,6 +240,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     final p = await _ensureParty();
     if (p == null ||
         !mounted ||
+        ModalRoute.isCurrentOf(context) == false ||
         _accountGeneration !=
             PrefsScope.of(context).pendingCreation.generation) {
       return;
@@ -241,17 +270,37 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   Future<void> _launch() async {
     FocusScope.of(context).unfocus();
     final companion = _companion;
-    final link = _link.text;
-    final showTitle = _showTitle.text.trim();
-    if (companion != null && showTitle.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Add what you’re watching on ${_app.name}.')),
+    final String? videoId;
+    String? title;
+    double? position;
+    if (_app == StreamingApp.netflix) {
+      final selection = _netflix.validate();
+      if (selection == null) return;
+      videoId = selection.mediaId;
+      title = selection.title;
+      position = selection.position;
+    } else if (companion != null) {
+      final showTitle = _showTitle.text.trim();
+      if (showTitle.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Add what you’re watching on ${_app.name}.')),
+        );
+        return;
+      }
+      videoId = companion.mediaIdFor(
+        link: _link.text,
+        nowMs: DateTime.now().millisecondsSinceEpoch,
       );
-      return;
+      title = showTitle.length > maxTitleLength
+          ? showTitle.substring(0, maxTitleLength)
+          : showTitle;
+    } else {
+      videoId = youtubeIdFrom(_link.text);
     }
     final p = await _ensureParty();
     if (p == null ||
         !mounted ||
+        ModalRoute.isCurrentOf(context) == false ||
         _accountGeneration !=
             PrefsScope.of(context).pendingCreation.generation) {
       return;
@@ -269,20 +318,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
             code: p.id,
             title: p.title,
             app: _app,
-            initialVideoId: companion == null
-                ? youtubeIdFrom(link)
-                : companion.mediaIdFor(
-                    link: link,
-                    nowMs: DateTime.now().millisecondsSinceEpoch,
-                  ),
-            initialTitle: companion == null
-                ? null
-                : showTitle.substring(
-                    0,
-                    showTitle.length > maxTitleLength
-                        ? maxTitleLength
-                        : showTitle.length,
-                  ),
+            initialVideoId: videoId,
+            initialTitle: title,
+            initialPosition: position,
             voiceOn: p.voiceOn,
             chatOn: p.chatOn,
           );
@@ -442,31 +480,63 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       onPick: _settingsLocked ? null : () => _pick(app),
     );
 
+    final header = Row(
+      children: [
+        GlassIconButton(
+          size: 48,
+          icon: Icons.arrow_back_rounded,
+          tooltip: 'Back',
+          onPressed: () => Navigator.maybePop(context),
+        ),
+        SizedBox(width: compact ? 6 : 14),
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text(
+              _showPicker ? 'Start a party' : 'Netflix link',
+              style: compact
+                  ? theme.textTheme.titleMedium
+                  : theme.textTheme.displayMedium,
+            ),
+          ),
+        ),
+        if (!_showPicker && !compact)
+          const ExcludeSemantics(
+            child: AppBadge(StreamingApp.netflix, size: 36),
+          ),
+      ],
+    );
+    if (!_showPicker) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          header,
+          const SizedBox(height: SyncRoom.gutterMd),
+          Text(
+            'Add a title to launch. Everyone presses Play in Netflix when the countdown ends.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          if (!_settingsLocked)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: () {
+                  FocusScope.of(context).unfocus();
+                  setState(() => _showPicker = true);
+                },
+                icon: const Icon(Icons.swap_horiz_rounded),
+                label: const Text('Change app'),
+              ),
+            ),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            GlassIconButton(
-              size: 48,
-              icon: Icons.arrow_back_rounded,
-              tooltip: 'Back',
-              onPressed: () => Navigator.maybePop(context),
-            ),
-            SizedBox(width: compact ? 6 : 14),
-            Expanded(
-              child: Semantics(
-                header: true,
-                child: Text(
-                  'Start a party',
-                  style: compact
-                      ? theme.textTheme.titleMedium
-                      : theme.textTheme.displayMedium,
-                ),
-              ),
-            ),
-          ],
-        ),
+        header,
         if (!compact) ...[
           const SizedBox(height: 24),
           _heading('Where will you watch?'),
@@ -526,10 +596,18 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 26),
-        _heading('Room details'),
+        if (_showPicker) ...[
+          const SizedBox(height: 26),
+          _heading('Room details'),
+        ],
         const SizedBox(height: 18),
-        if (companion != null) ...[
+        if (_app == StreamingApp.netflix)
+          NetflixTitleEditor(
+            controller: _netflix,
+            enabled: !_busy,
+            nextAfterTime: !_settingsLocked,
+          )
+        else if (companion != null) ...[
           if (externalLabels) const FieldLabel('What are you watching?'),
           GlassField(
             key: ValueKey('title-${_app.id}'),
@@ -543,32 +621,38 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
           ),
           const SizedBox(height: 18),
         ],
-        if (externalLabels) FieldLabel(linkLabel),
-        GlassField(
-          key: ValueKey('link-${_app.id}'),
-          controller: _link,
-          enabled: !_busy,
-          label: externalLabels ? null : linkLabel,
-          hint: externalLabels
-              ? 'Optional'
-              : companion?.homeUrl ?? 'youtube.com/watch?v=…',
-          icon: Icons.link,
-          textInputAction: _settingsLocked
-              ? TextInputAction.done
-              : TextInputAction.next,
-          onChanged: companion == null
-              ? (text) => setState(() {
-                  if (text.trim().isEmpty || youtubeIdFrom(text) != null) {
-                    _videoError = null;
-                  }
-                })
-              : null,
-        ),
+        if (_app != StreamingApp.netflix) ...[
+          if (externalLabels) FieldLabel(linkLabel),
+          GlassField(
+            key: ValueKey('link-${_app.id}'),
+            controller: _link,
+            enabled: !_busy,
+            label: externalLabels ? null : linkLabel,
+            hint: externalLabels
+                ? 'Optional'
+                : companion?.homeUrl ?? 'youtube.com/watch?v=…',
+            icon: Icons.link,
+            textInputAction: _settingsLocked
+                ? TextInputAction.done
+                : TextInputAction.next,
+            onChanged: companion == null
+                ? (text) => setState(() {
+                    if (text.trim().isEmpty || youtubeIdFrom(text) != null) {
+                      _videoError = null;
+                    }
+                  })
+                : null,
+          ),
+        ],
         if (companion == null && videoId == null)
           const HelperText('Optional. You can pick a video in the room.'),
         if (videoId != null) ...[
           const SizedBox(height: 12),
-          _VideoPreview(videoId: videoId),
+          // The thumbnail would contact YouTube while editing a private share.
+          if (_sharedDraft && _party == null)
+            const HelperText('YouTube video selected.')
+          else
+            _VideoPreview(videoId: videoId),
         ],
         const SizedBox(height: 18),
         GlassField(

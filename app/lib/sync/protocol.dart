@@ -27,6 +27,8 @@ abstract final class ErrorCodes {
 
 /// A countdown starts playback this long after the server accepts it.
 const countdownMs = 3500;
+const longCountdownMs = 15000;
+const maxReportPosition = 48 * 3600;
 const maxTitleLength = 100;
 
 /// Maximum trimmed chat length in UTF-16 code units, matching the server.
@@ -171,6 +173,7 @@ sealed class ServerMessage {
           // A legacy welcome omits these fields. Invalid flags never grant access.
           chatOn: j.containsKey('chatOn') ? j['chatOn'] == true : null,
           voiceOn: j.containsKey('voiceOn') ? j['voiceOn'] == true : null,
+          watchTogether: j['watchTogether'] == true,
           serverNow: (j['now'] as num).toInt(),
         );
       case 'pong':
@@ -202,8 +205,11 @@ sealed class ServerMessage {
           emoji: j['e'] as String,
           at: (j['at'] as num).toInt(),
         );
+      case 'watch':
+        return WatchSnapshot.fromJson(j);
       case 'at':
         return PositionReport(
+          version: j.containsKey('version') ? j['version'] as int : null,
           from: j['from'] as String,
           pos: (j['pos'] as num).toDouble(),
           at: (j['at'] as num).toInt(),
@@ -225,6 +231,7 @@ class Welcome extends ServerMessage {
     this.appId,
     this.chatOn,
     this.voiceOn,
+    this.watchTogether = false,
     required this.serverNow,
   });
   final Member you;
@@ -235,6 +242,7 @@ class Welcome extends ServerMessage {
   final String? appId;
   final bool? chatOn;
   final bool? voiceOn;
+  final bool watchTogether;
   final int serverNow;
 }
 
@@ -280,10 +288,87 @@ class ReactionReceived extends ServerMessage {
   final int at;
 }
 
+typedef WatchReadiness = ({String from, String status, int expiresAt});
+
+class PauseRequest {
+  const PauseRequest({
+    required this.from,
+    required this.id,
+    required this.expiresAt,
+  });
+  final String from;
+  final String id;
+  final int expiresAt;
+}
+
+/// Full, recipient-specific replacement of the live Netflix check-ins and
+/// requests. A malformed snapshot must never partially replace a valid one.
+class WatchSnapshot extends ServerMessage {
+  const WatchSnapshot({
+    required this.version,
+    required this.host,
+    required this.ready,
+    required this.requests,
+  });
+
+  final int version;
+  final String? host;
+  final List<WatchReadiness> ready;
+  final List<PauseRequest> requests;
+
+  static const _maxSafeInteger = 9007199254740991; // Number.MAX_SAFE_INTEGER
+  static final _validRequestId = RegExp(r'^[a-zA-Z0-9_-]{1,64}$');
+
+  factory WatchSnapshot.fromJson(Map<String, dynamic> j) {
+    List<T> entries<T>(
+      String key,
+      String field,
+      T Function(String, String, int) build,
+    ) {
+      final items = j[key] as List;
+      if (items.length > maxMembers) throw const FormatException();
+      final seen = <String>{};
+      return items
+          .map((item) {
+            final entry = item as Map<String, dynamic>;
+            final from = entry['from'] as String;
+            final expiresAt = entry['expiresAt'] as int;
+            if (from.isEmpty ||
+                !seen.add(from) ||
+                expiresAt < 0 ||
+                expiresAt > _maxSafeInteger) {
+              throw const FormatException();
+            }
+            return build(from, entry[field] as String, expiresAt);
+          })
+          .toList(growable: false);
+    }
+
+    final requestIds = <String>{};
+    return WatchSnapshot(
+      version: j['version'] as int,
+      host: j['host'] as String?,
+      ready: entries('ready', 'status', (from, status, expiresAt) {
+        if (status != 'ready' && status != 'wait') {
+          throw const FormatException();
+        }
+        return (from: from, status: status, expiresAt: expiresAt);
+      }),
+      requests: entries('requests', 'id', (from, id, expiresAt) {
+        if (!_validRequestId.hasMatch(id) || !requestIds.add(id)) {
+          throw const FormatException();
+        }
+        return PauseRequest(from: from, id: id, expiresAt: expiresAt);
+      }),
+    );
+  }
+}
+
 /// Companion mode: a member's self-reported position [pos] ("I'm at
 /// 12:34"), as of server time [at].
 class PositionReport extends ServerMessage {
   const PositionReport({
+    this.version,
     required this.from,
     required this.pos,
     required this.at,
@@ -291,6 +376,7 @@ class PositionReport extends ServerMessage {
   final String from;
   final double pos;
   final int at;
+  final int? version;
 }
 
 class ServerError extends ServerMessage {
@@ -328,11 +414,16 @@ abstract final class Outgoing {
   };
 
   /// [title]: a human title, for companion-mode media (max 100 chars).
-  static Map<String, Object?> load(String mediaId, {String? title}) => {
+  static Map<String, Object?> load(
+    String mediaId, {
+    String? title,
+    double? position,
+  }) => {
     't': 'ctl',
     'op': 'load',
     'mediaId': mediaId,
     'title': ?title,
+    'pos': ?position,
   };
 
   /// Companion mode (host): everyone presses play together in 3-2-1,
@@ -344,7 +435,31 @@ abstract final class Outgoing {
   };
 
   /// Companion mode: "I'm at [pos] seconds" in my own streaming app.
-  static Map<String, Object?> at(double pos) => {'t': 'at', 'pos': pos};
+  static Map<String, Object?> at(double pos, {int? version}) => {
+    't': 'at',
+    'pos': pos,
+    'version': ?version,
+  };
+
+  static Map<String, Object?> watch(
+    String op,
+    int version, {
+    String? status,
+    String? host,
+    String? id,
+    int? delayMs,
+    double? pos,
+  }) => {
+    't': 'watch',
+    'op': op,
+    'version': version,
+    'status': ?status,
+    'host': ?host,
+    'id': ?id,
+    'delayMs': ?delayMs,
+    'pos': ?pos,
+  };
+
   static Map<String, Object?> rate(double rate) => {
     't': 'ctl',
     'op': 'rate',

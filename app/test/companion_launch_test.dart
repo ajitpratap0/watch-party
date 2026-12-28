@@ -15,6 +15,11 @@ class _GuestSession extends FakeSession {
     client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
   }
 
+  bool current = true;
+  @override
+  bool Function() get isCurrent =>
+      () => current;
+
   int now = 10000;
 
   @override
@@ -60,6 +65,27 @@ void main() {
     );
     return session;
   }
+
+  testWidgets('a stale account cannot launch a title or a fallback store', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    final result = Completer<bool>();
+    final session = await mount(tester, (uri) {
+      opened.add(uri);
+      return result.future;
+    });
+    session.current = false;
+    await tester.tap(find.text('Open in Netflix'));
+    expect(opened, isEmpty);
+    session.current = true;
+    await tester.tap(find.text('Open in Netflix'));
+    session.current = false;
+    result.complete(false);
+    await tester.pump();
+    expect(opened.single.host, 'www.netflix.com');
+    expect(find.byType(SnackBar), findsNothing);
+  });
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     testWidgets('a failed title link opens the correct store on $platform', (
@@ -188,7 +214,7 @@ void main() {
     expect(find.text('Press play in Netflix now.'), findsOneWidget);
     session.now += 2000;
     await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('HOST • PLAYING'), findsOneWidget);
+    expect(find.text('Room clock running'), findsOneWidget);
     expect(find.text('Press play in Netflix now.'), findsNothing);
   });
 }

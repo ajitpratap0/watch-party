@@ -6,6 +6,8 @@ export type Env = Cloudflare.Env & {
   FIREBASE_AUTH_EMULATOR_HOST?: string;
   /** Optional override (ms) of how long a disconnected host keeps the role. Tests set "0". */
   HOST_GRACE_MS?: string;
+  /** Set "false" to disable Netflix shared signals and extended countdowns. */
+  WATCH_TOGETHER?: string;
   /** Cloudflare Realtime SFU app; voice is off (503) until both are set. The token is a secret. */
   REALTIME_APP_ID?: string;
   REALTIME_APP_TOKEN?: string;

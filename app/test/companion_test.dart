@@ -282,6 +282,7 @@ void main() {
       required PlaybackState state,
       required int now,
       bool host = true,
+      bool manual = true,
     }) async {
       final prefs = await testPrefs();
       final s = _RecordingSession()..nowMs = now;
@@ -295,8 +296,17 @@ void main() {
         state: state,
       );
       await tester.pumpWidget(
-        app(prefs, Scaffold(body: CompanionPanel(session: s))),
+        app(
+          prefs,
+          Scaffold(
+            body: SingleChildScrollView(child: CompanionPanel(session: s)),
+          ),
+        ),
       );
+      if (manual) {
+        await tester.tap(find.text('Manual time'));
+        await tester.pump();
+      }
       return s;
     }
 
@@ -313,7 +323,7 @@ void main() {
         session.client.clock.reset();
         await tester.pump(const Duration(milliseconds: 250));
         expect(session.clockReady, isFalse);
-        expect(find.text('HOST • PAUSED'), findsOneWidget);
+        expect(find.text('Room clock paused'), findsOneWidget);
         await tester.tap(find.text('+1'));
         await tester.pump();
         await tester.tap(find.text('I’m here'));
@@ -337,6 +347,84 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       });
     }
+
+    testWidgets(
+      'Netflix start is single-send and a pending countdown can be canceled',
+      (tester) async {
+        final s = await pumpPanel(
+          tester,
+          state: _state(playing: false),
+          now: 10000,
+          manual: false,
+        );
+        expect(find.text('2 together'), findsOneWidget);
+        expect(find.byTooltip('Set starting time'), findsOneWidget);
+        final start = find.textContaining('Start 3-2-1');
+        await tester.tap(start);
+        await tester.tap(start);
+        expect(s.sent, ['countdown 754.0']);
+        s.state = _state(refTime: 10000 + countdownMs, version: 5);
+        s.changed();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(find.text('Cancel countdown'));
+        await tester.tap(find.text('Cancel countdown'));
+        expect(s.sent, ['countdown 754.0', 'pause 754.0']);
+        s.state = _state(playing: false, version: 6);
+        s.nowMs += countdownMs;
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('Play!'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets('Pause is single-send until the room responds or times out', (
+      tester,
+    ) async {
+      final session = await pumpPanel(
+        tester,
+        state: _state(),
+        now: 10000,
+        manual: false,
+      );
+      final pause = find.text('Pause room clock');
+      await tester.tap(pause);
+      await tester.tap(pause);
+      await tester.pump();
+      expect(session.sent, ['pause 754.0']);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.tap(pause);
+      expect(session.sent, ['pause 754.0', 'pause 754.0']);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets(
+      'Netflix guest can see the host and catch up without room controls',
+      (tester) async {
+        final s = await pumpPanel(
+          tester,
+          state: _state(),
+          now: 10000,
+          manual: false,
+          host: false,
+        );
+        expect(find.text('Change episode'), findsNothing);
+        expect(find.byTooltip('Set starting time'), findsNothing);
+        await tester.tap(find.text('2 together'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Priya'), findsOneWidget);
+        expect(find.text('Host'), findsOneWidget);
+        Navigator.of(tester.element(find.text('Priya'))).pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text('Catch up'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.textContaining('12:49'), findsWidgets);
+        expect(s.sent, isEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
 
     testWidgets('a guest cannot get a Play cue from a disconnected clock', (
       tester,
@@ -383,9 +471,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('12:39'), findsWidgets);
       expect(find.text('Your manual time'), findsOneWidget);
-      expect(find.text('Room clock'), findsOneWidget);
+      expect(find.byKey(const ValueKey('host-clock')), findsOneWidget);
       expect(find.text('You’re in sync with the host'), findsNothing);
-      expect(find.text('HOST • PLAYING'), findsOneWidget);
+      expect(find.text('Room clock running'), findsOneWidget);
     });
 
     testWidgets('the stepper reports a position and advises', (tester) async {
@@ -510,6 +598,8 @@ void main() {
               Scaffold(body: CompanionPanel(session: session)),
             ),
           );
+          await tester.tap(find.text('Manual time'));
+          await tester.pump();
           await tester.tap(find.text('−10'));
           await tester.pump();
           final countdown = tester
@@ -613,11 +703,13 @@ void main() {
                 ),
               ),
             );
+            await tester.tap(find.text('Manual time'));
+            await tester.pump();
             for (var connection = 0; connection < 2; connection++) {
               expect(session.ready, isTrue);
               expect(session.clockReady, isFalse);
               expect(find.text('Calibrating clock…'), findsOneWidget);
-              expect(find.text('HOST • PLAYING'), findsNothing);
+              expect(find.text('Room clock running'), findsNothing);
               expect(find.byKey(const ValueKey('countdown')), findsNothing);
               expect(
                 tester
@@ -660,7 +752,7 @@ void main() {
               await tester.pump();
               expect(session.clockReady, isTrue);
               expect(find.text('Calibrating clock…'), findsNothing);
-              expect(find.text('HOST • PLAYING'), findsOneWidget);
+              expect(find.text('Room clock running'), findsOneWidget);
               expect(
                 tester
                     .widget<Text>(find.byKey(const ValueKey('host-clock')))

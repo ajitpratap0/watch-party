@@ -10,6 +10,8 @@ import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import '../api/api_client.dart';
 import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
+import '../links/netflix_share_prompt.dart';
+import '../links/netflix_shares.dart';
 import '../prefs/app_prefs.dart';
 import '../push/push_service.dart';
 import '../sync/drift_stats.dart';
@@ -21,6 +23,7 @@ import '../ui/glass.dart';
 import '../voice/voice_service.dart';
 import 'account_room_guard.dart';
 import 'companion_room.dart';
+import 'netflix_episode_sheet.dart';
 import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
 import 'party_session.dart';
 import 'reaction_overlay.dart';
@@ -101,6 +104,7 @@ class PartyScreen extends StatefulWidget {
     this.app = StreamingApp.youtube,
     this.initialVideoId,
     this.initialTitle,
+    this.initialPosition,
     this.voiceOn = true,
     this.chatOn = true,
   }) : clientFactory = null,
@@ -119,6 +123,7 @@ class PartyScreen extends StatefulWidget {
     this.app = StreamingApp.youtube,
     this.initialVideoId,
     this.initialTitle,
+    this.initialPosition,
     this.voiceOn = true,
     this.chatOn = true,
   });
@@ -136,6 +141,7 @@ class PartyScreen extends StatefulWidget {
 
   /// Host only: the human title for a companion-mode [initialVideoId].
   final String? initialTitle;
+  final double? initialPosition;
 
   /// Initial settings from creation or the join preview.
   final bool voiceOn;
@@ -326,7 +332,11 @@ class _PartyScreenState extends State<_ActiveRoom> {
         session.ready &&
         session.isHost &&
         session.state.mediaId == null) {
-      session.load(_pendingVideo!, title: _screen.initialTitle);
+      session.load(
+        _pendingVideo!,
+        title: _screen.initialTitle,
+        position: _screen.initialPosition,
+      );
       if (session.ready) _pendingVideo = null;
     }
     // Joins and leaves show as small lines in the chat.
@@ -791,29 +801,39 @@ class RoomView extends StatelessWidget {
                 final submit = pending == null
                     ? () => _submitVideo(context)
                     : () => _shareTitle(context, pending);
-                final hostField = Padding(
-                  key: const ValueKey('host-media-editor'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: SyncRoom.pageMargin,
-                    vertical: 6,
-                  ),
-                  child: GlassField(
-                    controller: videoInput,
-                    hint: waiting
-                        ? 'Enter a ${roomApp.name} title'
-                        : 'Paste a YouTube link',
-                    icon: waiting ? Icons.movie : Icons.link,
-                    onSubmitted: (_) => submit(),
-                    suffix: IconButton(
-                      tooltip: waiting ? 'Share title' : 'Play for everyone',
-                      onPressed: submit,
-                      icon: Icon(
-                        Icons.play_circle,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                  ),
-                );
+                final hostField = roomApp == StreamingApp.netflix
+                    ? TextButton.icon(
+                        onPressed: session.ready
+                            ? () => showNetflixEpisodeSheet(context, session)
+                            : null,
+                        icon: const Icon(Icons.movie_outlined),
+                        label: const Text('Choose Netflix title'),
+                      )
+                    : Padding(
+                        key: const ValueKey('host-media-editor'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: SyncRoom.pageMargin,
+                          vertical: 6,
+                        ),
+                        child: GlassField(
+                          controller: videoInput,
+                          hint: waiting
+                              ? 'Enter a ${roomApp.name} title'
+                              : 'Paste a YouTube link',
+                          icon: waiting ? Icons.movie : Icons.link,
+                          onSubmitted: (_) => submit(),
+                          suffix: IconButton(
+                            tooltip: waiting
+                                ? 'Share title'
+                                : 'Play for everyone',
+                            onPressed: submit,
+                            icon: Icon(
+                              Icons.play_circle,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                      );
                 final actions = ExcludeSemantics(
                   key: const ValueKey('room-actions'),
                   excluding: covered,
@@ -861,11 +881,25 @@ class RoomView extends StatelessWidget {
                     ),
                   ],
                 );
+                final reviewingLink =
+                    roomApp == StreamingApp.netflix &&
+                    session.isHost &&
+                    session.ready &&
+                    !typing &&
+                    NetflixShareScope.of(context)?.pending != null;
                 final stage = SingleChildScrollView(
                   primary: false,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (reviewingLink)
+                        NetflixSharePrompt(
+                          onReview: (ref) => showNetflixEpisodeSheet(
+                            context,
+                            session,
+                            sharedNetflixRef: ref,
+                          ),
+                        ),
                       Offstage(
                         // The fullscreen portal inherits accessibility from
                         // its owner even while the keyboard covers the room.
@@ -900,7 +934,10 @@ class RoomView extends StatelessWidget {
                             if (session.isHost && mediaId == null) hostField,
                             if (!typing) _Reactions(onReact: session.react),
                             if (!chatOn && !compactMedia) actions,
-                            if (session.isHost && mediaId != null) hostField,
+                            if (session.isHost &&
+                                mediaId != null &&
+                                roomApp != StreamingApp.netflix)
+                              hostField,
                             if (!chatOn && compactMedia) actions,
                           ],
                         ),
@@ -936,11 +973,14 @@ class RoomView extends StatelessWidget {
                           final extra = showActions
                               ? math.max(0.0, lineHeight - 24)
                               : 0.0;
+                          // Let the share prompt borrow one line of message
+                          // history while keeping reactions above the dock.
+                          final chatLimit = reviewingLink ? 164.0 : 196.0;
                           final chatSpace = chatOn
                               ? math.min(
                                   height,
                                   math.min(
-                                    196.0 + extra,
+                                    chatLimit + extra,
                                     math.max(108.0, height * .44 + extra),
                                   ),
                                 )
@@ -1101,7 +1141,8 @@ class _RoomHeader extends StatelessWidget {
               ],
             ),
           ),
-          if (MediaQuery.sizeOf(context).width >= 370 &&
+          if ((app != StreamingApp.netflix || session.state.mediaId == null) &&
+              MediaQuery.sizeOf(context).width >= 370 &&
               MediaQuery.textScalerOf(context).scale(14) <= 20)
             _Crew(session: session),
           IconButton(
@@ -1202,7 +1243,7 @@ class _SyncStatus extends StatelessWidget {
           : 'Share a title to start';
       color = s.onSurfaceVariant;
     } else if (!app.playsInApp) {
-      label = 'Companion mode';
+      label = app == StreamingApp.netflix ? 'Watch Together' : 'Companion mode';
       color = s.secondary;
     } else if (!session.clockReady) {
       label = 'Calibrating clock…';
@@ -1493,7 +1534,10 @@ class _RoomMediaState extends State<_RoomMedia> {
           Offstage(
             key: const ValueKey('companion-stage'),
             offstage: widget.typing,
-            child: CompanionPanel(session: widget.session),
+            child: CompanionPanel(
+              session: widget.session,
+              stageVisible: !widget.typing,
+            ),
           ),
         if (!widget.showPlayer && !widget.companion)
           const SizedBox(width: double.infinity, height: 64),

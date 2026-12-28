@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COMPANION_APPS, companionApp, companionUrl, isValidCompanionId, storeUrl } from "../src/companion";
+import { applyWatch, type WatchMember } from "../src/watch";
 import {
   applyControl,
   applyHeartbeat,
@@ -116,5 +117,72 @@ describe("parseClientMessage (companion)", () => {
     ]) {
       expect(parseClientMessage(bad)).toBeNull();
     }
+  });
+});
+
+describe("versioned Netflix messages", () => {
+  const parse = (m: unknown) => parseClientMessage(JSON.stringify(m));
+  const base = { t: "watch", version: 4 };
+
+  it("lets only the current host pause at the exact server position beyond the 48-hour input limit", () => {
+    const loaded = applyControl(initialState(T0), { op: "load", mediaId: "nf:1", pos: 172800 }, T0);
+    const playing = applyControl(loaded, { op: "play" }, T0);
+    const pause = parse({ t: "watch", op: "pause", version: playing.version });
+    expect(pause).toEqual({ t: "watch", op: "pause", version: playing.version });
+    if (pause?.t !== "watch") throw new Error("Expected a watch action");
+    const accounts = new Map<string, WatchMember>([["host", {}], ["guest", {}]]);
+    const now = T0 + 1250;
+    expect(applyWatch(pause, playing, "guest", "host", accounts, now)).toEqual({ error: "not_host" });
+    expect(applyWatch({ ...pause, version: loaded.version }, playing, "host", "host", accounts, now))
+      .toEqual({ error: "bad_message" });
+    expect(applyWatch(pause, playing, "host", "host", accounts, now))
+      .toMatchObject({ playback: { playing: false, position: 172801.25, refTime: now, version: playing.version + 1 } });
+  });
+
+  it("rejects actions before a title loads, and expired asks even if the alarm is late", () => {
+    const empty = initialState(T0);
+    const accounts = new Map<string, WatchMember>([["host", {}], ["guest", {}]]);
+    const ready = { t: "watch", op: "ready", version: 0, status: "ready" } as const;
+    expect(applyWatch(ready, empty, "host", "host", accounts, T0)).toEqual({ error: "bad_message" });
+    const paused = applyControl(empty, { op: "load", mediaId: "nf:1" }, T0);
+    const playing = applyControl(paused, { op: "play" }, T0);
+    const ask = { t: "watch", op: "ask", host: "host", version: playing.version } as const;
+    expect(applyWatch(ask, playing, "visitor", "host", accounts, T0)).toEqual({ error: "bad_message" });
+    expect(applyWatch(ask, playing, "host", "host", accounts, T0)).toEqual({ error: "bad_message" });
+    expect(applyWatch({ ...ready, version: playing.version }, playing, "guest", "host", accounts, T0)).toEqual({ error: "bad_message" });
+    const accept = { ...ask, op: "accept", id: "req" } as const;
+    const expiresAt = T0 + 30000;
+    accounts.set("guest", { signal: { host: "host", id: "req", version: playing.version, expiresAt } });
+    expect(applyWatch(accept, playing, "host", "host", accounts, expiresAt - 1))
+      .toMatchObject({ playback: { playing: false, position: 29.999 } });
+    expect(applyWatch(accept, playing, "host", "host", accounts, expiresAt)).toEqual({ error: "bad_message" });
+  });
+
+  it("preserves versions and accepted delays, never caller-supplied identity or expiry", () => {
+    for (const action of [
+      { op: "ready", status: "wait" }, { op: "ready", status: "clear" }, { op: "ready", status: "ready" },
+      { op: "ask", host: "host" }, { op: "withdraw", id: "abc" }, { op: "accept", id: "abc" }, { op: "decline", id: "abc" },
+      { op: "pause", pos: 172800 }, { op: "countdown", delayMs: 3500, pos: 0 }, { op: "countdown", delayMs: 15000, pos: 1.5 },
+    ]) {
+      expect(parse({ ...base, ...action, from: "host", expiresAt: 1 })).toEqual({ ...base, ...action });
+    }
+    expect(parse({ t: "at", pos: 1, version: 0 })).toEqual({ t: "at", pos: 1, version: 0 });
+  });
+
+  it("rejects malformed versions, signals, positions and unnegotiated countdown fields", () => {
+    for (const version of [-1, 0.5, 2 ** 53, "1", null]) {
+      expect(parse({ ...base, op: "ask", version })).toBeNull();
+      expect(parse({ t: "at", pos: 1, version })).toBeNull();
+    }
+    for (const action of [
+      { op: "ask", host: "host", version: undefined }, { op: "unknown" }, { op: "ready", status: "away" },
+      { op: "ask" }, { op: "ask", host: "" }, { op: "ask", host: "h".repeat(129) }, { op: "withdraw" },
+      { op: "accept" }, { op: "decline", id: "" }, { op: "accept", id: "x".repeat(200) },
+      { op: "pause", pos: null }, { op: "pause", pos: "1" }, { op: "pause", pos: -1 }, { op: "pause", pos: 172801 },
+      { op: "countdown", pos: 1 }, { op: "countdown", delayMs: 3500 }, { op: "countdown", pos: 1, delayMs: 15001 },
+      { op: "countdown", pos: 1, delayMs: "15000" }, { op: "countdown", pos: 172801, delayMs: 15000 },
+    ]) expect(parse({ ...base, ...action })).toBeNull();
+    expect(parse({ t: "ctl", op: "countdown", delayMs: 15000 })).toBeNull();
+    expect(parse({ t: "ctl", op: "countdown", version: 1, delayMs: 3000 })).toBeNull();
   });
 });

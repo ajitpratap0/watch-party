@@ -13,12 +13,14 @@ import 'package:flutter/foundation.dart'
         kReleaseMode;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api/api_client.dart';
 import 'auth/auth_service.dart';
 import 'build_config.dart';
 import 'firebase_options.dart';
 import 'links/invite_links.dart';
+import 'links/netflix_shares.dart';
 import 'prefs/app_prefs.dart';
 import 'push/push_service.dart';
 import 'shell/app_shell.dart';
@@ -107,6 +109,9 @@ Future<void> _startServices() async {
   final auth = AuthService();
   final prefs = await AppPrefs.load();
   await prefs.bindAccount(auth.user?.uid);
+  final shares = _mobile
+      ? NetflixShares(prefs, await SharedPreferences.getInstance())
+      : null;
   final telemetry =
       supportsTelemetry(
         platform: defaultTargetPlatform,
@@ -122,7 +127,8 @@ Future<void> _startServices() async {
   }
   final api = ApiClient(token: auth.idToken, telemetry: telemetry);
   final links = InviteLinks.fromPlatform();
-  final push = _pushSupported
+  // The isolated Worker has no sender. Keep mobile sharing independent.
+  final push = _mobile && !androidBeta
       ? PushService(api: api, messaging: FirebasePushMessaging(), links: links)
       : null;
   auth.changes.listen((u) {
@@ -134,26 +140,29 @@ Future<void> _startServices() async {
     // Clear private history and retries while the token can still remove push.
     await Future.wait([
       prefs.bindAccount(null),
+      if (shares != null) shares.whenBound,
       if (push != null) push.unregister(),
     ]);
   };
   runApp(
     TelemetryScope(
       notifier: telemetry,
-      child: WatchPartyApp(
-        auth: auth,
-        api: api,
-        prefs: prefs,
-        inviteLinks: links,
-        push: push,
+      child: NetflixShareScope(
+        shares: shares,
+        child: WatchPartyApp(
+          auth: auth,
+          api: api,
+          prefs: prefs,
+          inviteLinks: links,
+          push: push,
+        ),
       ),
     ),
   );
 }
 
-/// The isolated Worker has no push sender. Skip token registration and prompts.
-bool get _pushSupported =>
-    !androidBeta &&
+/// Platforms with native sharing and push bridges. iOS push also needs APNs.
+bool get _mobile =>
     !kIsWeb &&
     (defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS);

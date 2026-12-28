@@ -9,6 +9,10 @@ import '../home/cinema_banner.dart';
 import '../home/home_screen.dart';
 import '../home/welcome_screen.dart';
 import '../links/invite_links.dart';
+import '../links/netflix_share_prompt.dart';
+import '../party/account_room_guard.dart';
+import '../party/create_party_screen.dart';
+import '../prefs/app_prefs.dart';
 import '../profile/profile_screen.dart';
 import '../push/push_service.dart';
 import '../theme/syncroom.dart';
@@ -43,6 +47,7 @@ class AppShell extends StatelessWidget {
         if (user == null) return WelcomeScreen(auth: auth, api: api);
         final shell = SignedInShell(
           key: ValueKey(user.uid),
+          account: user.uid,
           userName: user.displayName ?? '',
           isGuest: user.isAnonymous,
           api: api,
@@ -81,6 +86,7 @@ class SignedInShell extends StatefulWidget {
     required this.api,
     required this.onProfile,
     this.onLinkGoogle,
+    this.account,
     this.initialTab = 0,
   });
   final String userName;
@@ -89,6 +95,7 @@ class SignedInShell extends StatefulWidget {
   final VoidCallback onProfile;
   final Future<void> Function()? onLinkGoogle;
   final int initialTab;
+  final String? account;
 
   @override
   State<SignedInShell> createState() => _SignedInShellState();
@@ -116,6 +123,26 @@ class _SignedInShellState extends State<SignedInShell> {
         if (!didPop) _select(0);
       },
       child: _buildTabs(),
+    );
+  }
+
+  void _reviewNetflix(String ref) {
+    final prefs = PrefsScope.of(context);
+    final generation = prefs.accountGeneration;
+    final api = widget.api;
+    final name = widget.userName;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AccountRoomGuard(
+          prefs: prefs,
+          generation: generation,
+          builder: (_, _) => CreatePartyScreen(
+            api: api,
+            userName: name,
+            sharedNetflixRef: ref,
+          ),
+        ),
+      ),
     );
   }
 
@@ -154,6 +181,11 @@ class _SignedInShellState extends State<SignedInShell> {
                 onTap: widget.onProfile,
               ),
             ),
+            if (MediaQuery.viewInsetsOf(context).bottom == 0)
+              NetflixSharePrompt(
+                account: widget.account,
+                onReview: _reviewNetflix,
+              ),
             Expanded(
               child: IndexedStack(
                 index: _tab,

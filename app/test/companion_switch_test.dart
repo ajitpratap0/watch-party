@@ -75,6 +75,8 @@ void main() {
         ),
       ),
     );
+    await tester.tap(find.text('Manual time'));
+    await tester.pump();
     return session;
   }
 
@@ -177,6 +179,6 @@ void main() {
     session.showTitle('nf:second', playing: true);
     await tester.pump();
     expect(find.text('Play!'), findsNothing);
-    expect(find.text('HOST • PLAYING'), findsOneWidget);
+    expect(find.text('Room clock running'), findsOneWidget);
   });
 }
