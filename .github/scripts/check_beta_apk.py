@@ -19,6 +19,17 @@ from check_android_telemetry import (
 
 
 PACKAGE = "app.watchparty.watch_party"
+# Public certificate digests from the two phone-test builds. Keep these pins
+# independent of assetlinks.json, which may also list approved beta signers.
+PHONE_TEST_SIGNERS = {
+    "593c8bd421f41b446c96645e06c72de9537125b4ef6835e8e3b2ffb29274b242",
+    "da73fe985d6c8b1610d8845953e472b26ad0d6dda43e071bafc1d7e0f1068c1c",
+}
+INVITE_DATA = {
+    (ANDROID + "scheme", "https"),
+    (ANDROID + "host", "watch-party.watchparty-f3678.workers.dev"),
+    (ANDROID + "pathPrefix", "/j/"),
+}
 
 
 class Parser(argparse.ArgumentParser):
@@ -43,6 +54,9 @@ def parse_args(argv):
     pattern = r"[a-fA-F0-9]{64}|(?:[a-fA-F0-9]{2}:){31}[a-fA-F0-9]{2}"
     if not re.fullmatch(pattern, fingerprint):
         raise SystemExit("Invalid expected certificate fingerprint.")
+    fingerprint = fingerprint.replace(":", "").lower()
+    if fingerprint in PHONE_TEST_SIGNERS:
+        raise SystemExit("Phone-test certificate supplied. Use the approved beta signer.")
     code, previous = args.version_code[0], args.previous_version_code[0]
     if (
         not re.fullmatch(r"[1-9][0-9]{0,9}", code)
@@ -50,7 +64,7 @@ def parse_args(argv):
         or not int(previous) < int(code) <= 2_147_483_647
     ):
         raise SystemExit("Expected an increasing Android version code.")
-    return Path(args.apk[0]), fingerprint.replace(":", "").lower(), code
+    return Path(args.apk[0]), fingerprint, code
 
 
 def inspect(tool, *args):
@@ -85,6 +99,41 @@ def check_signer(report, expected):
         raise SystemExit("Expected one approved non-debug APK signer.")
 
 
+def check_entry_points(app):
+    names = {".MainActivity", PACKAGE + ".MainActivity"}
+    activities = [a for a in app.findall("activity") if a.get(ANDROID + "name") in names]
+    if (
+        len(activities) != 1
+        or app.get(ANDROID + "enabled", "true") != "true"
+        or activities[0].get(ANDROID + "enabled", "true") != "true"
+        or activities[0].get(ANDROID + "exported") != "true"
+    ):
+        raise SystemExit("Expected an enabled, exported main activity.")
+
+    launcher = invite = False
+    for intent in activities[0].findall("intent-filter"):
+        actions = {a.get(ANDROID + "name") for a in intent.findall("action")}
+        categories = {c.get(ANDROID + "name") for c in intent.findall("category")}
+        if (
+            "android.intent.action.MAIN" in actions
+            and "android.intent.category.LAUNCHER" in categories
+            and intent.find("data") is None
+        ):
+            launcher = True
+        # Android combines data elements within one filter. Never assemble a
+        # matching route from attributes belonging to different filters.
+        data = {item for node in intent.findall("data") for item in node.attrib.items()}
+        if (
+            intent.get(ANDROID + "autoVerify") == "true"
+            and "android.intent.action.VIEW" in actions
+            and {"android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"} <= categories
+            and data == INVITE_DATA
+        ):
+            invite = True
+    if not launcher or not invite:
+        raise SystemExit("Expected a launcher and an HTTPS invite filter with autoVerify.")
+
+
 def check_package(xml, code, table):
     root = check_manifest(xml, table)
     if (
@@ -109,6 +158,7 @@ def check_package(xml, code, table):
     flags = ("debuggable", "testOnly")
     if any(app.get(ANDROID + key, "false") != "false" for key in flags):
         raise SystemExit("Expected a non-debuggable, non-test-only application.")
+    check_entry_points(app)
 
 
 def verify(snapshot, fingerprint, code):

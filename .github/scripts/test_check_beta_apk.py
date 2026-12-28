@@ -16,9 +16,25 @@ from test_check_android_telemetry import (
 
 
 PACKAGE = "app.watchparty.watch_party"
+LAUNCHER = """<intent-filter>
+  <action android:name="android.intent.action.MAIN"/>
+  <category android:name="android.intent.category.LAUNCHER"/>
+</intent-filter>"""
+INVITE = """<intent-filter android:autoVerify="true">
+  <action android:name="android.intent.action.VIEW"/>
+  <category android:name="android.intent.category.DEFAULT"/>
+  <category android:name="android.intent.category.BROWSABLE"/>
+  <data android:scheme="https"/>
+  <data android:host="watch-party.watchparty-f3678.workers.dev"/>
+  <data android:pathPrefix="/j/"/>
+</intent-filter>"""
+ACTIVITY = f"""<activity android:name=".MainActivity" android:exported="true">
+  {LAUNCHER}
+  {INVITE}
+</activity>"""
 XML = COMPILED.replace(
     'package="synthetic"', f'package="{PACKAGE}" android:versionCode="42"'
-)
+).replace("</application>", ACTIVITY + "</application>")
 FINGERPRINT = "ab12" * 16
 DN = "Signer #1 certificate DN: CN=Synthetic Internal"
 DIGEST = f"Signer #1 certificate SHA-256 digest: {FINGERPRINT}"
@@ -85,7 +101,9 @@ class BetaApkTest(unittest.TestCase):
         self.assertNotEqual(exc.exception.code, 0)
         self.assertEqual(out.getvalue(), "")
         message = err.getvalue() + str(exc.exception)
-        private_values = ("private fixture", str(self.root), "Synthetic Internal", FINGERPRINT)
+        private_values = (
+            "private fixture", str(self.root), "Synthetic Internal", FINGERPRINT, self.args[3]
+        )
         for private in private_values:
             self.assertNotIn(private, message)
 
@@ -136,6 +154,69 @@ class BetaApkTest(unittest.TestCase):
         self.reject(self.args + ["--private", "private fixture"])
         self.reject(self.args + ["--previous-version-code", "0"])
         self.run_mock.assert_not_called()
+
+    def test_phone_test_certificates_cannot_be_approved_for_beta(self):
+        # The two public phone-test certificates registered for Android App Links.
+        for pin in (
+            "59:3C:8B:D4:21:F4:1B:44:6C:96:64:5E:06:C7:2D:E9:53:71:25:B4:EF:68:35:E8:E3:B2:FF:B2:92:74:B2:42",
+            "DA:73:FE:98:5D:6C:8B:16:10:D8:84:59:53:E4:72:B2:6A:D0:D6:DD:A4:3E:07:1B:AF:C1:D7:E0:F1:06:8C:1C",
+        ):
+            digest = pin.replace(":", "").lower()
+            self.output["apksigner"] = CERT.replace(FINGERPRINT, digest)
+            for fingerprint in (pin, digest):
+                with self.subTest(colon_separated=":" in fingerprint):
+                    self.args[3] = fingerprint
+                    self.reject()
+        self.run_mock.assert_not_called()
+
+    def test_compiled_activity_and_combined_invite_data(self):
+        xml = XML.replace('".MainActivity"', f'"{PACKAGE}.MainActivity"')
+        xml = xml.replace(
+            '<data android:scheme="https"/>\n  <data android:host=',
+            '<data android:scheme="https" android:host=',
+        )
+        self.output["apkanalyzer"] = xml
+        with redirect_stdout(io.StringIO()):
+            guard.main(self.args)
+
+    def test_requires_an_enabled_exported_launcher(self):
+        restricted = LAUNCHER.replace(
+            "</intent-filter>", '<data android:scheme="https"/></intent-filter>'
+        )
+        for xml in (
+            XML.replace(ACTIVITY, ""),
+            XML.replace(".MainActivity", ".OtherActivity"),
+            XML.replace("<application ", '<application android:enabled="false" '),
+            XML.replace("<activity ", '<activity android:enabled="false" '),
+            XML.replace(ACTIVITY, ACTIVITY.replace('android:exported="true"', "")),
+            XML.replace('android:exported="true"', 'android:exported="false"'),
+            XML.replace(LAUNCHER, ""),
+            XML.replace("<category ", "</intent-filter><intent-filter><category ", 1),
+            XML.replace(LAUNCHER, restricted),
+        ):
+            with self.subTest(xml=xml):
+                self.output["apkanalyzer"] = xml
+                self.reject()
+
+    def test_requires_the_verified_invite_route_on_the_same_activity(self):
+        for invite in (
+            "",
+            INVITE.replace('android:autoVerify="true"', ""),
+            INVITE.replace("android.intent.action.VIEW", "android.intent.action.SEND"),
+            INVITE.replace("BROWSABLE", "OTHER"),
+            INVITE.replace("DEFAULT", "OTHER"),
+            INVITE.replace("https", "http"),
+            INVITE.replace("watch-party.watchparty-f3678.workers.dev", "other.example"),
+            INVITE.replace("/j/", "/"),
+            INVITE.replace(
+                "<data ", '</intent-filter><intent-filter android:autoVerify="true"><data ', 1
+            ),
+            INVITE.replace("</intent-filter>", '<data android:host="other.example"/></intent-filter>'),
+            '</activity><activity android:name=".OtherActivity">' + INVITE,
+        ):
+            with self.subTest(invite=invite):
+                self.output["apkanalyzer"] = XML.replace(INVITE, invite)
+                self.reject()
 
     def test_reject_missing_duplicate_wrong_debug_or_ambiguous_signer(self):
         for report in (
