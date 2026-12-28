@@ -23,6 +23,10 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(await figmaScreens()['room_companion']!());
+    await tester.ensureVisible(find.text('Manual time'));
+    await tester.pump();
+    await tester.tap(find.text('Manual time'));
+    await tester.pump();
     for (final (step, label) in [
       ('−10', 'Subtract 10 seconds from your manual time'),
       ('−1', 'Subtract 1 second from your manual time'),
@@ -147,12 +151,35 @@ void main() {
         state: shareTitle ? PlaybackState.empty : session.state,
       );
       await tester.pump();
+      if (shareTitle) {
+        final choose = find.text('Choose Netflix title');
+        await tester.ensureVisible(choose);
+        await tester.pump();
+        await tester.tap(choose);
+        await tester.pumpAndSettle();
+        final title = find.descendant(
+          of: find.byKey(const ValueKey('title-netflix')),
+          matching: find.byType(TextField),
+        );
+        await tester.enterText(title, 'Synthetic draft');
+        tester.view.viewInsets = const FakeViewPadding(bottom: 344);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(title);
+        await tester.pumpAndSettle();
+        expect(title.hitTestable(), findsOneWidget);
+        expect(tester.getBottomRight(title).dy, lessThanOrEqualTo(224));
+        expect(find.text('Synthetic draft'), findsOneWidget);
+        await tester.ensureVisible(find.text('Share title'));
+        await tester.pumpAndSettle();
+        expect(find.text('Share title').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        return;
+      }
       final editor = find.byWidgetPredicate(
         (w) => w is TextField && w.controller == room.videoInput,
       );
-      final submit = find.byTooltip(
-        shareTitle ? 'Share title' : 'Play for everyone',
-      );
+      final submit = find.byTooltip('Play for everyone');
       await tester.ensureVisible(editor);
       await tester.enterText(editor, 'Synthetic draft');
       tester.view.viewInsets = const FakeViewPadding(bottom: 344);
@@ -307,6 +334,10 @@ void main() {
       );
       expect(send.hitTestable(), findsOneWidget);
       if (screen == 'room_companion') {
+        await tester.ensureVisible(find.text('Manual time'));
+        await tester.pump();
+        await tester.tap(find.text('Manual time'));
+        await tester.pump();
         await tester.ensureVisible(find.text('+10'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('+10'));

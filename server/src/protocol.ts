@@ -56,7 +56,27 @@ export type ControlOp =
   | { op: "load"; mediaId: string; pos?: number; title?: string }
   | { op: "rate"; rate: number }
   /** Companion mode: everyone presses play together, COUNTDOWN_MS from now. */
-  | { op: "countdown"; pos?: number };
+  | { op: "countdown"; pos?: number; delayMs?: CountdownDelay; version?: number };
+
+export const LONG_COUNTDOWN_MS = 15000;
+type CountdownDelay = typeof COUNTDOWN_MS | typeof LONG_COUNTDOWN_MS;
+export type WatchStatus = "ready" | "wait";
+export type WatchAction = { t: "watch"; version: number } & (
+  | { op: "ready"; status: WatchStatus | "clear" }
+  | { op: "ask"; host: string }
+  | { op: "withdraw"; id: string }
+  | { op: "accept" | "decline"; id: string }
+  | { op: "countdown"; delayMs: CountdownDelay; pos: number }
+  | { op: "pause"; pos?: number }
+);
+
+export interface WatchSnapshot {
+  t: "watch";
+  version: number;
+  host: string | null;
+  ready: { from: string; status: WatchStatus; expiresAt: number }[];
+  requests: { from: string; id: string; expiresAt: number }[];
+}
 
 /** Client → server */
 export type ClientMessage =
@@ -68,7 +88,8 @@ export type ClientMessage =
   /** A quick emoji reaction; `e` must be one of REACTIONS. */
   | { t: "react"; e: Reaction }
   /** Companion mode: "I'm at `pos` seconds" in my own streaming app. */
-  | { t: "at"; pos: number }
+  | { t: "at"; pos: number; version?: number }
+  | WatchAction
   | { t: "voice"; sessionId: string; track: string; muted: boolean }
   | { t: "voice"; leave: true };
 
@@ -77,6 +98,7 @@ export type ServerMessage =
   | (RoomOptions & {
       t: "welcome";
       v: number;
+      watchTogether: boolean;
       you: Member;
       host: string | null;
       state: PlaybackState;
@@ -92,7 +114,8 @@ export type ServerMessage =
   /** A reaction from user `from`, sent to everyone (the sender too). Not kept in history. */
   | { t: "react"; from: string; e: Reaction; at: number }
   /** A member's self-reported position `pos`, as of server time `at`. */
-  | { t: "at"; from: string; pos: number; at: number }
+  | { t: "at"; from: string; pos: number; at: number; version?: number }
+  | WatchSnapshot
   | { t: "err"; code: ErrorCode; msg: string };
 
 export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long" | "not_your_session" | "room_full" | "chat_disabled" | "voice_disabled";
@@ -203,7 +226,7 @@ export function applyControl(s: PlaybackState, ctl: ControlOp, now: number): Pla
     case "rate":
       return next({ rate: Math.min(MAX_RATE, Math.max(MIN_RATE, ctl.rate)), refTime: keepRef });
     case "countdown":
-      return next({ playing: true, position: ctl.pos === undefined ? here : clampPos(ctl.pos), refTime: now + COUNTDOWN_MS });
+      return next({ playing: true, position: ctl.pos === undefined ? here : clampPos(ctl.pos), refTime: now + (ctl.delayMs ?? COUNTDOWN_MS) });
   }
 }
 
@@ -238,6 +261,32 @@ const TRACK_NAME = /^[A-Za-z0-9_\-]{1,64}$/;
 const isMediaId = (x: unknown): x is string =>
   isStr(x) && MEDIA_ID.test(x) && (!x.includes(":") || isValidCompanionId(x));
 
+const isVersion = (x: unknown): x is number => isNum(x) && Number.isSafeInteger(x) && x >= 0;
+const isReportPos = (x: unknown): x is number => isNum(x) && x >= 0 && x <= MAX_REPORT_POS;
+
+function parseWatch(m: Record<string, unknown>): WatchAction | null {
+  const { version, op, pos, id, status, delayMs, host } = m;
+  if (!isVersion(version)) return null;
+  switch (op) {
+    case "ready":
+      return status === "ready" || status === "wait" || status === "clear" ? { t: "watch", version, op, status } : null;
+    case "ask":
+      return isStr(host) && host.length > 0 && host.length <= 128 ? { t: "watch", version, op, host } : null;
+    case "withdraw":
+    case "accept":
+    case "decline":
+      return isStr(id) && /^[a-zA-Z0-9_-]{1,64}$/.test(id) ? { t: "watch", version, op, id } : null;
+    case "countdown":
+      return isReportPos(pos) && (delayMs === COUNTDOWN_MS || delayMs === LONG_COUNTDOWN_MS)
+        ? { t: "watch", version, op, pos, delayMs } : null;
+    case "pause":
+      if (pos === undefined) return { t: "watch", version, op };
+      return isReportPos(pos) ? { t: "watch", version, op, pos } : null;
+    default:
+      return null;
+  }
+}
+
 /** Validate untrusted input. Returns null for anything malformed. */
 export function parseClientMessage(raw: unknown): ClientMessage | null {
   let m: any;
@@ -263,7 +312,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case "react":
       return isReaction(m.e) ? { t: "react", e: m.e } : null;
     case "at":
-      return isNum(m.pos) && m.pos >= 0 && m.pos <= MAX_REPORT_POS ? { t: "at", pos: m.pos } : null;
+      if (!isReportPos(m.pos) || (m.version !== undefined && !isVersion(m.version))) return null;
+      return { t: "at", pos: m.pos, ...(m.version !== undefined ? { version: m.version } : {}) };
+    case "watch":
+      return parseWatch(m);
     case "voice":
       if (m.leave === true) return { t: "voice", leave: true };
       if (!isStr(m.sessionId) || !isStr(m.track) || typeof m.muted !== "boolean") return null;
@@ -297,7 +349,14 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
         }
         case "countdown":
           if (m.pos !== undefined && !isNum(m.pos)) return null;
-          return { t: "ctl", op: "countdown", ...(m.pos !== undefined ? { pos: m.pos } : {}) };
+          // Never silently downgrade an attempted extended start to the legacy delay.
+          if (m.delayMs !== undefined && m.delayMs !== COUNTDOWN_MS) return null;
+          if (m.version !== undefined && !isVersion(m.version)) return null;
+          return {
+            t: "ctl", op: "countdown",
+            ...(m.pos !== undefined ? { pos: m.pos } : {}),
+            ...(m.version !== undefined ? { version: m.version } : {}),
+          };
         case "rate":
           return isNum(m.rate) ? { t: "ctl", op: "rate", rate: m.rate } : null;
       }

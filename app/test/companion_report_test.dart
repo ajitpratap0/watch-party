@@ -92,6 +92,10 @@ void main() {
         ),
       ),
     );
+    await tester.ensureVisible(find.text('Manual time'));
+    await tester.pump();
+    await tester.tap(find.text('Manual time'));
+    await tester.pump();
     return (socket, session);
   }
 
@@ -310,6 +314,8 @@ void main() {
           ),
         ),
       );
+      await tester.tap(find.text('Manual time'));
+      await tester.pump();
       await tester.tap(find.text('+10'));
       await tester.pump();
       final previousReport = tester
@@ -325,6 +331,8 @@ void main() {
       await tester.pump();
       previousReport();
       expect(nextSocket.sent, isEmpty);
+      await tester.tap(find.text('Manual time'));
+      await tester.pump();
       await tester.tap(find.text('I’m here'));
       expect(nextSocket.sent, [Outgoing.at(60)]);
       await tester.pumpWidget(const SizedBox.shrink());

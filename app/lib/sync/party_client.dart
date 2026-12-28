@@ -35,6 +35,7 @@ class PartyClient {
   static const _setupTimeout = Duration(seconds: 10);
 
   final clock = ClockSync();
+  int? _clockResetAt;
   final _messages = StreamController<ServerMessage>.broadcast();
   final _status = StreamController<ConnectionStatus>.broadcast();
 
@@ -69,6 +70,16 @@ class PartyClient {
 
   /// Server time now, corrected for this device's clock offset.
   int serverNow() => clock.serverNow(_now());
+
+  /// Recalibrate after foregrounding. An in-flight ping from before the
+  /// switch may include the entire time spent away from the app.
+  void refreshClock() {
+    if (currentStatus != ConnectionStatus.connected) return;
+    clock.reset();
+    final now = _now();
+    _clockResetAt = now;
+    send(Outgoing.ping(now));
+  }
 
   void start() {
     if (_started || _closed) return;
@@ -176,6 +187,7 @@ class PartyClient {
       final url = await _setup(uri());
       if (!_isCurrent(generation)) return;
       clock.reset();
+      _clockResetAt = null;
       final channel = _connect(url);
       _channel = channel;
       // Failed handshakes can also fail the stream before ready completes.
@@ -242,6 +254,8 @@ class PartyClient {
     }
     if (msg is ServerError && msg.code == ErrorCodes.roomFull) _roomFull = true;
     if (msg is Pong) {
+      final resetAt = _clockResetAt;
+      if (resetAt != null && msg.clientSent < resetAt) return;
       _awaitPong(generation);
       clock.addSample(
         sentMs: msg.clientSent,

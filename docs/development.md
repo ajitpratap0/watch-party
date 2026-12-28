@@ -111,6 +111,13 @@ WP_AUTH_EMULATOR=127.0.0.1:9099 \
 flutter test integration_server_test
 ```
 
+To test Netflix compatibility separately, restart the local Worker with
+`--var WATCH_TOGETHER:false` alongside the grace override. Use the same
+`WP_API` and `WP_AUTH_EMULATOR` values and set `WP_EXPECT_WATCH_DISABLED=true`
+for `flutter test integration_server_test/companion_reports_e2e_test.dart
+--name 'paired manual reports'`. The other Netflix tests expect the feature
+to be enabled.
+
 The tests create their own `demo-watch-party` emulator guests independently
 of the app's Firebase initialization. These are environment variables for the
 test process. The `--dart-define` settings used by `flutter run` are separate.
@@ -248,6 +255,22 @@ For example, run just the voice timing tests while debugging a slow join.
 ```sh
 flutter test test/voice_timing_test.dart
 ```
+
+### Mobile sharing
+
+The Flutter suite exercises review, dismissal, replacement, expiry and
+account changes with a simulated platform channel. After building the
+[Android debug APK](deployment.md#build-an-app-for-phone-testing) with
+Java 17, run the receiver and manifest tests from `app/android/`.
+
+```sh
+./gradlew :app:testDebugUnitTest --max-workers=3
+```
+
+On macOS, follow the [Swift and project checks](../app/ios/NetflixShare/README.md#check-locally).
+The project test exercises both configurations in a temporary copy. Use
+the [device checklist](phone-test.md#receive-a-netflix-link) to test the
+actual share sheets and Netflix payloads.
 
 ## When setup stalls
 

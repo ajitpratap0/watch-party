@@ -22,6 +22,7 @@ import {
   type VoicePeer,
 } from "./protocol";
 import type { Env } from "./env";
+import { applyWatch, liveSignal, watchSnapshot, type WatchMember } from "./watch";
 import { Sfu, SfuError, parseSessionDescription, parseTracks } from "./sfu";
 import { presenceJoin, presenceLeave, presenceSafely } from "./presence";
 import { roomOptions, type RoomOptions } from "./room-options";
@@ -42,6 +43,7 @@ interface ConnState {
   react?: Bucket;
   /** Companion-mode "I'm at" reports (see AT_BURST). */
   reports?: Bucket;
+  watch?: WatchMember;
   voice?: { sessionId: string; track: string; muted: boolean };
 }
 
@@ -101,14 +103,11 @@ export class PartyRoom extends Server<Env> {
     this.meta = meta ?? null;
   }
 
-  /** Fires when a disconnected host's grace period runs out. */
+  /** The single alarm covers both host succession and live signal expiry. */
   async onAlarm() {
-    if (this.refreshHost()) this.broadcastMembers();
-    // An alarm can fire a moment early; if the host is still inside the
-    // grace period, check again when it ends.
-    if (this.hostAwaySince !== null) {
-      await this.ctx.storage.setAlarm(this.hostAwaySince + this.hostGraceMs);
-    }
+    const hostChanged = this.refreshHost();
+    if (hostChanged) this.broadcastMembers();
+    this.syncWatch({ hostChanged });
   }
 
   /** Called by the Worker (RPC) right after the party row is created in D1. */
@@ -144,8 +143,9 @@ export class PartyRoom extends Server<Env> {
       return;
     }
     const now = Date.now();
-    conn.setState({ user, joinedAt: now, chat: { tokens: 5, at: now }, msgs: { tokens: MSG_BURST, at: now } });
-    if (!this.hasOtherConnection(user.id, conn.id)) {
+    const accounts = this.watchAccounts(conn.id);
+    conn.setState({ user, joinedAt: now, chat: { tokens: 5, at: now }, msgs: { tokens: MSG_BURST, at: now }, watch: accounts.get(user.id) });
+    if (!accounts.has(user.id)) {
       this.ctx.waitUntil(presenceSafely(presenceJoin(this.env.DB, user.id, this.name, now)));
     }
     if (this.meta?.creatorPending && user.id === this.meta.hostUserId) {
@@ -153,9 +153,10 @@ export class PartyRoom extends Server<Env> {
       await this.ctx.storage.put("meta", this.meta);
     }
 
-    this.refreshHost();
+    const hostChanged = this.refreshHost();
     this.send(conn, {
       t: "welcome",
+      watchTogether: this.watchTogether,
       ...this.options,
       v: PROTOCOL_VERSION,
       you: user,
@@ -166,6 +167,7 @@ export class PartyRoom extends Server<Env> {
       now,
     });
     this.broadcastMembers(conn.id);
+    this.syncWatch({ joined: conn.id, hostChanged });
   }
 
   onClose(conn: Connection, code: number) {
@@ -175,12 +177,14 @@ export class PartyRoom extends Server<Env> {
     // A host who leaves on purpose hands over at once; a dropped one gets the grace period.
     // Only the host's own deliberate leave skips the grace period; a guest
     // leaving must not cut short an absent host's grace.
-    const user = (conn.state as ConnState | null)?.user.id;
-    if (user && !this.hasOtherConnection(user, conn.id)) {
+    const { user: { id: user }, watch } = conn.state as ConnState;
+    const last = !this.hasOtherConnection(user, conn.id);
+    if (last) {
       this.ctx.waitUntil(presenceSafely(presenceLeave(this.env.DB, user, this.name)));
     }
-    this.refreshHost(conn.id, code === LEAVE_CLOSE_CODE && user === this.host);
+    const hostChanged = this.refreshHost(conn.id, code === LEAVE_CLOSE_CODE && user === this.host);
     this.broadcastMembers(undefined, conn.id);
+    this.syncWatch({ exclude: conn.id, change: last ? { from: user, signal: watch?.signal } : undefined, hostChanged });
     if ((conn.state as ConnState | null)?.voice) this.broadcastVoice(conn.id);
   }
 
@@ -356,6 +360,9 @@ export class PartyRoom extends Server<Env> {
 
       case "ctl": {
         if (!this.isHost(me.user.id)) return this.send(conn, { t: "err", code: "not_host", msg: "only the host controls playback" });
+        if (msg.op === "countdown" && msg.version !== undefined && msg.version !== this.state.version) {
+          return this.send(conn, { t: "err", code: "bad_message", msg: "playback changed" });
+        }
         await this.setState(applyControl(this.state, msg, now), me.user.id);
         return;
       }
@@ -387,21 +394,41 @@ export class PartyRoom extends Server<Env> {
         return;
       }
 
+      case "watch": {
+        const accounts = this.watchAccounts();
+        const result = this.watchTogether
+          ? applyWatch(msg, this.state, me.user.id, this.host, accounts, now)
+          : { error: "bad_message" as const };
+        if (!result) return;
+        if ("error" in result) {
+          const text = { bad_message: "watch action unavailable", rate_limited: "slow down", not_host: "only the host controls playback" };
+          return this.send(conn, { t: "err", code: result.error, msg: text[result.error] });
+        }
+        if ("playback" in result) return this.setState(result.playback, me.user.id);
+        this.setWatchMember(result.from, result.member);
+        const signal = result.member.signal ?? accounts.get(result.from)?.signal;
+        this.syncWatch({ change: { from: result.from, signal } });
+        return;
+      }
+
       case "at": {
+        if (msg.version !== undefined && this.state.version !== msg.version) return;
         const [ok, reports] = takeToken(me.reports ?? { tokens: AT_BURST, at: now }, now, AT_BURST, AT_PER_SEC);
         conn.setState({ ...me, reports });
         if (!ok) return this.send(conn, { t: "err", code: "rate_limited", msg: "slow down" });
-        this.broadcastMsg({ t: "at", from: me.user.id, pos: msg.pos, at: now });
+        this.broadcastMsg({ ...msg, from: me.user.id, at: now });
         return;
       }
 
       case "host": {
         if (!this.isHost(me.user.id)) return this.send(conn, { t: "err", code: "not_host", msg: "only the host can hand over" });
         if (!this.presentUserIds().includes(msg.to)) return;
+        const hostChanged = this.host !== msg.to;
         this.host = msg.to;
         this.hostAwaySince = null;
         await this.ctx.storage.put({ host: this.host, hostAwaySince: null });
         this.broadcastMembers();
+        if (hostChanged) this.syncWatch({ hostChanged });
         return;
       }
 
@@ -433,9 +460,74 @@ export class PartyRoom extends Server<Env> {
   }
 
   private async setState(next: PlaybackState, by: string) {
+    const wasNetflix = this.state.mediaId?.startsWith("nf:");
     this.state = next;
     await this.ctx.storage.put("state", next);
     this.broadcastMsg({ t: "state", state: next, by });
+    if (wasNetflix) this.syncWatch();
+  }
+
+  private get watchTogether(): boolean {
+    return this.env.WATCH_TOGETHER !== "false";
+  }
+
+  private watchAccounts(exclude?: string): Map<string, WatchMember> {
+    const accounts = new Map<string, WatchMember>();
+    for (const c of this.getConnections<ConnState>()) {
+      if (c.id !== exclude && c.state) accounts.set(c.state.user.id, c.state.watch ?? {});
+    }
+    return accounts;
+  }
+
+  private setWatchMember(user: string, watch: WatchMember, exclude?: string) {
+    for (const c of this.getConnections<ConnState>()) {
+      if (c.id !== exclude && c.state?.user.id === user) c.setState({ ...c.state, watch });
+    }
+  }
+
+  /** Filter before every delivery, including the first snapshot after a join.
+   * A disconnected host can still hold the role in grace, but cannot receive asks. */
+  private syncWatch({ joined, exclude, change, hostChanged = false }: {
+    joined?: string; exclude?: string; change?: { from: string; signal: WatchMember["signal"] }; hostChanged?: boolean;
+  } = {}) {
+    const accounts = this.watchAccounts(exclude);
+    const now = Date.now();
+    const presentHost = this.host && accounts.has(this.host) ? this.host : null;
+    let next = this.hostAwaySince === null ? Infinity : this.hostAwaySince + this.hostGraceMs;
+    // Restrict even empty clearing frames to viewers who could see the old
+    // request. A bystander should learn nothing from the timing of these frames.
+    const recipients = new Set<string>();
+    let publicChange = false;
+    const notify = (from: string, signal: NonNullable<WatchMember["signal"]>) => {
+      if ("status" in signal) publicChange = true;
+      else {
+        recipients.add(signal.host);
+        recipients.add(from);
+      }
+    };
+    if (change?.signal) notify(change.from, change.signal);
+    for (const [from, member] of accounts) {
+      if (!member.signal) continue;
+      if (!this.watchTogether || !liveSignal(member, this.state, presentHost, now)) {
+        notify(from, member.signal);
+        const cleared = { ...member, signal: undefined };
+        this.setWatchMember(from, cleared, exclude);
+        accounts.set(from, cleared);
+      } else {
+        if (hostChanged && "status" in member.signal) publicChange = true;
+        next = Math.min(next, member.signal.expiresAt);
+      }
+    }
+    if (Number.isFinite(next)) void this.ctx.storage.setAlarm(next);
+    if (!this.watchTogether || (!joined && !publicChange && !recipients.size)) return;
+    for (const c of this.getConnections<ConnState>()) {
+      if (!c.state || c.id === exclude) continue;
+      const viewer = c.state.user.id;
+      if (c.id !== joined && !publicChange && !recipients.has(viewer)) continue;
+      const snapshot = watchSnapshot(accounts, this.state.version, this.host, viewer);
+      if (c.id === joined && !snapshot.ready.length && !snapshot.requests.length) continue;
+      this.send(c, snapshot);
+    }
   }
 
   /** User ids present, in join order, de-duplicated (one user may use two devices). */
@@ -481,10 +573,6 @@ export class PartyRoom extends Server<Env> {
     const grace = leftOnPurpose ? 0 : this.hostGraceMs;
     const next = nextHost(this.host, this.hostAwaySince, this.presentUserIds(excludeConn), this.meta?.hostUserId, now, grace);
     const changed = next.host !== this.host;
-    if (next.awaySince !== null && this.hostAwaySince === null && grace > 0) {
-      // The host just dropped off: re-check once the grace period is over.
-      void this.ctx.storage.setAlarm(next.awaySince + grace);
-    }
     if (changed || next.awaySince !== this.hostAwaySince) {
       this.host = next.host;
       this.hostAwaySince = next.awaySince;

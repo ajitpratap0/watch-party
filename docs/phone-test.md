@@ -10,7 +10,7 @@ report per phone and record a measured result or an open item for every check.
 | [Playback](#1-playback-and-recovery) | 10 minutes | Guest drift, controls and recovery |
 | [Voice](#2-voice-and-network-recovery) | 10 minutes | Join time, mute, leave and handover |
 | [Echo](#3-speakers-and-headphones) | 5 minutes | What another listener actually hears |
-| [Companion rooms](#4-companion-invites-and-settings) | One room | Invite metadata, countdown and settings |
+| [Companion rooms](#4-companion-invites-and-settings) | One run per host | Invitations, manual playback, private catch-up and episode changes |
 | [Beta journeys](#5-private-beta-journeys) | One pass per platform | Creation, invites, capacity and return visits |
 
 ## Prepare the run
@@ -180,17 +180,147 @@ a headphones recommendation or push-to-talk for speaker playback.
 
 ## 4. Companion invites and settings
 
-- [ ] Pick Netflix, disable live chat and voice, then tap **Invite**. Keep the
-  creator on the creation screen.
-- [ ] On a second phone with Netflix absent from saved services, open the
-  invite. Preview must say Netflix and permit joining. Join as the guest
-  first and check the waiting message with no remote.
-- [ ] Launch a title as creator. Confirm both phones show the same title.
-  Tap **Start 3-2-1** and press play in each streaming app at countdown end.
-- [ ] Pass the remote and reconnect. Chat and voice stay hidden and reactions
-  still work.
-- [ ] Paste a YouTube link as the new host. The room badge and a fresh invite
-  show YouTube and the video plays inside SyncRoom.
+Run the [Netflix walkthrough](watch-together.md#watch-together-on-netflix)
+with an Android build and a signed iPhone build on separate networks.
+Swap host roles and repeat. Record each room clock and each Netflix
+player’s displayed time separately. Matching room clocks alone cannot
+establish matching playback.
+
+### Receive a Netflix link
+
+- [ ] Record the platform, build, Netflix app version and payload shape for
+  a test movie and episode. Note the MIME type or item provider type,
+  attachment count, hostname and path pattern. Keep raw payloads, tracking
+  parameters, identifiers and account details out of logs and reports.
+  Confirm each accepted link opens the expected title before broadening
+  support. Check paste and manual entry on both platforms.
+- [ ] On Android, sign in, share one title to **Watch Party** from a cold
+  start, then share again with a room already open. Check the same room
+  stays open and a single **Review Netflix link** appears for the host.
+  Test Back, Recents, interrupted sign-in and a verified room invite.
+  Reopening the task must never replay a share or join an unrelated room.
+- [ ] On iPhone, test a default build and a signed build with the
+  [extension enabled](deployment.md#netflix-sharing-on-iphone). Sign in
+  once. Cancel a share, then save one. Open Watch Party manually within
+  ten minutes. Check cold start, resume, a newer saved title, duplicate
+  foreground events and an account change during **Save draft**.
+- [ ] Test signed out, a non-Netflix URL, two URLs, an expired draft, and
+  account A → B → A. No rejected share should expose a title or create a
+  room. Dismiss a valid link, relaunch, and check that it stays dismissed.
+- [ ] Review from Home and check the editable canonical link and blank
+  title, episode and time. Dismiss without creating a room. Repeat with
+  another share arriving while typing. Keep the first edits until closing
+  the editor. Check that an existing creation retry is unchanged.
+- [ ] As host, review a new link during playback. Confirm only **Share
+  title** changes the room. Transfer the remote while editing and verify
+  the stale editor cannot publish. As guest, verify no replacement action
+  appears. Repeat at large text sizes with TalkBack and VoiceOver.
+
+### Invite, reopen and choose a title
+
+- [ ] Pick Netflix, disable live chat and voice, then tap **Invite** before
+  entering a title. Keep the creator on the creation screen. On a second
+  phone without Netflix in saved services, preview the invite and join
+  first. Check the Netflix label and waiting message. The guest has no
+  remote.
+- [ ] Leave setup and reopen the saved room from **Home** as creator. Use
+  **Choose Netflix title**. Try a blank name, a link in the name field, a
+  combined title and episode over 100 UTF-16 units, and `48:00:01`. Check
+  the inline errors and confirm no partial title reaches the guest.
+- [ ] Enter a show, episode and `12:00`. Try a Netflix watch link with a
+  dummy tracking parameter, then an unrelated link. Check the clean title
+  destination and the search fallback. Restore the Netflix link and tap
+  **Share title**. Both phones should show the episode and paused time.
+  Tap the people count to verify membership and host.
+- [ ] On the second run, enter the details during creation. Share the
+  invite and use **Launch watch room**. Check that the invite omits the
+  show, pasted link and position, and that both viewers reach the same room.
+
+### Open Netflix and start manually
+
+- [ ] Try **Open in Netflix** with the app installed and missing. Record
+  app, profile chooser, browser-only and unavailable-title outcomes as
+  encountered. Return to **Netflix options** (•••) and test **Search by
+  title**, **Copy title** and the correct store. Check that a launch never
+  starts the clock or signals readiness. Leave missing cases open.
+- [ ] As host, tap the room clock and use **Set time** with `1:02:03`, then
+  `12:00`. Verify each confirmed pause on both phones. Interrupt the network
+  during a save. Check the retained edit and actual room time before retry.
+- [ ] Match each Netflix player manually. Start and **Cancel countdown**,
+  then start again. Check the 3.5-second cue on both screens, press play in
+  both players and compare scenes. Tap **Pause room clock**, pause both
+  players separately and resume with another countdown.
+- [ ] Repeat with voice and notifications off. Try Picture in Picture where
+  available and full-screen playback. Record whether each person saw the
+  cue. On return, verify the latest episode and clock without a stale
+  **Play!** prompt. Check large text, high contrast, reduced motion and
+  VoiceOver or TalkBack. The clock should stay readable without announcing
+  every tick.
+
+### Check readiness, app switching and pause requests
+
+- [ ] With chat and voice off, match the paused target. Tap **I’m ready
+  at 12:00** on one phone and **I need a minute** on the other. Check the
+  people list on both. Have the host choose **Wait**. Confirm that the
+  clock stays paused. Repeat and choose **Start anyway**.
+- [ ] Use a second device on one account. Verify one seat and one shared
+  check-in. Check **Clear check-in**, an unanswered check-in after two
+  minutes, a new room time and a different episode. Each should clear the
+  applicable signal. Confirm that an unanswered viewer can still join.
+- [ ] Choose **15s to switch** and start. Compare the local time shown on
+  each phone with the same instant, including across a minute boundary.
+  Cancel once and wait past the original deadline. Neither screen should
+  prompt playback. Repeat without cancelling and switch to Netflix. Note
+  whether each viewer could start at the intended time.
+- [ ] As a guest, tap **Ask to pause** while playing. Confirm that only the
+  host and requester see it. Check **Withdraw request**, **Keep going**,
+  expiry after 30 seconds and finally **Pause room clock**. Only acceptance
+  should pause the room. The Netflix players still need manual pauses.
+- [ ] Ask again, then transfer the remote or disconnect the host. Verify
+  the old prompt disappears and cannot be accepted on return. Repeat
+  while changing episodes. A late report from the previous episode on
+  an updated client must not appear on the new one.
+- [ ] Join with an older client. Check the shared target, countdown and
+  manual reports. In a separate room with the feature disabled, verify
+  the short countdown still works and shared check-ins are absent.
+
+### Recover and continue in the same room
+
+- [ ] Join late, then deliberately fall ten seconds behind. As guest tap
+  **Catch up**. Check that the target stays fixed as the 15 seconds count
+  down. Seek and press play manually. Measure time to recover by comparing
+  both players. Check that the host’s clock keeps running and no report is
+  shared. Repeat paused and verify a fixed time with no countdown.
+- [ ] Miss the cue, switch apps, lose the network or have the host change
+  the time during catch-up. Check that the old cue expires. Wait for the
+  clock to refresh and try **New target**. If the host or title changes,
+  close the sheet and check the room again.
+- [ ] Compare a skipped intro or ad break where available. Open **Manual
+  time**, adjust in one- and ten-second steps and share with **I’m here**.
+  Check report age and reconnect labels as described in section 5.
+- [ ] While the guest is away in Netflix, use **Change episode**. Keep the
+  same link, change the episode and tap **Share episode** with an empty
+  starting time. Verify the new label, paused **00:00**, cleared reports,
+  unchanged code and membership on return. Repeat with a different link.
+- [ ] Background the host beyond the normal 20-second disconnect grace
+  period. Record whether the socket dropped and who holds the remote on
+  return. Close the app completely, then rejoin the room.
+  Verify the host, episode and clock. Pass the remote explicitly and
+  reconnect. Check that chat and voice remain hidden and reactions work.
+- [ ] As the new host, choose **Change episode → Switch to YouTube**,
+  paste a YouTube link and tap **Play for everyone**. The room badge and
+  a fresh invite preview should show YouTube. Verify in-app playback.
+- [ ] In another companion service, check the existing title entry,
+  countdown, manual reports and direct YouTube link field.
+
+### First-time pairs
+
+For each of five pairs, record whether they identified the same episode
+and started unaided. Introduce a ten-second gap and time recovery by
+comparing the two Netflix players. Record the device combination and
+any help needed. The proposed target is four of five unaided starts and
+four of five recoveries within 30 seconds. Block release for any stale
+start cue or wrong-account disclosure.
 
 ## 5. Private beta journeys
 

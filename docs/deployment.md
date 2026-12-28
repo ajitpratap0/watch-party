@@ -31,8 +31,16 @@ Firebase project is `watch-party-f3678`.
 | `REALTIME_TURN_TOKEN` | Optional Worker secret | TURN credential generation |
 | `FCM_SERVICE_ACCOUNT` | Worker secret containing service-account JSON | FCM HTTP v1 sends |
 | `NOTIFY_FRIENDS_ON_START` | Worker `vars`, `"true"` or `"false"` | Optional party-start notifications |
+| `WATCH_TOGETHER` | Optional Worker `vars`, defaults to enabled | Set to `"false"` to disable Netflix check-ins, pause requests and the longer start |
 | `ANDROID_CERT_SHA256` | Worker `vars`, comma-separated signing fingerprints | Android App Links association |
 | `APPLE_TEAM_ID` | Worker `vars`, ten-character developer team ID | iOS Universal Links association |
+
+Roll out the compatible Worker before the updated mobile clients. The
+Netflix controls appear when the socket welcome advertises
+`watchTogether: true`. To roll back, set `WATCH_TOGETHER` to `"false"` in
+the Worker environment and reconnect test clients. Confirm that the
+short countdown, room clock and manual reports still work. This feature
+adds no database migration or notification permission.
 
 Use Cloudflare authentication authorized for the intended Worker and D1
 database. Keep account tokens, service-account keys and signing material out
@@ -256,6 +264,16 @@ Sign-out attempts to unregister device tokens, including registrations whose
 responses were lost. Cleanup can miss a registration if a write finishes after
 removal or the phone is offline during sign-out. Include account switching
 and sign-out in device verification.
+
+## Netflix sharing on iPhone
+
+The standard Runner build supports manual entry and pasted links. Embedding
+the share extension requires an approved [App Group](https://developer.apple.com/documentation/xcode/configuring-app-groups)
+for Runner and NetflixShare. Use the [opt-in build steps](../app/ios/NetflixShare/README.md)
+in a disposable build checkout. Verify both signed products, including
+push and Universal Links on Runner Release. Check the normal build first
+and repeat the [phone checklist](phone-test.md#receive-a-netflix-link)
+on the opted-in build. The extension requires no Worker deployment.
 
 ## Invite links
 
@@ -558,8 +576,8 @@ The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, pushes to
 | Server | Typecheck, Vitest and Worker dry-run bundle |
 | App | Dart formatting, analyzer with fatal infos, unit tests and coverage |
 | End-to-end | Dart app client against a local Worker and Firebase Auth emulator |
-| Android | Compiles a debug APK with the runner's default debug key. Checks packaged reporting defaults and the contents of backup policies. No APK is uploaded. |
-| iOS | Checks Runner Release settings and an unsigned debug build with packaged messaging, links, Google callback and privacy defaults |
+| Android | Compiles a debug APK, runs share intake and routing tests, and checks packaged reporting defaults and backup policies. No APK is uploaded. |
+| iOS | Tests native share intake and project configuration, typechecks the extension, then checks Runner Release settings and an unsigned default debug build with packaged messaging, links, Google callback and privacy defaults |
 | CI passed | Requires all jobs to succeed except an explicitly filtered iOS build on a pull request |
 
 iOS runs for pull requests changing iOS files, app pubspec files, Firebase

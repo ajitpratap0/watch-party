@@ -78,7 +78,7 @@ Map<String, Future<Widget> Function()> figmaScreens() {
       ],
       state: PlaybackState(
         mediaId: companion ? 'nf:80100172' : 'dQw4w9WgXcQ',
-        mediaTitle: companion ? 'Stranger Things 4' : null,
+        mediaTitle: companion ? 'Night Shift · S1 E3' : null,
         playing: true,
         position: 2538,
         refTime: now,

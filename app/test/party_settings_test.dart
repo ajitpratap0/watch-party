@@ -305,27 +305,17 @@ void main() {
       await tester.tap(find.text('Live chat'));
       await tester.tap(find.text('Voice call'));
       await tester.pump();
-      final show = find.byWidgetPredicate(
-        (w) => w is GlassField && w.hint == 'e.g. Panchayat S3 E1',
-      );
-      await tester.scrollUntilVisible(
-        show,
-        -250,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.enterText(
-        find.descendant(of: show, matching: find.byType(TextField)),
-        'Dark',
-      );
-      final link = find.byWidgetPredicate(
-        (w) => w is GlassField && w.hint == 'https://www.netflix.com/',
-      );
-      await tester.ensureVisible(link);
-      await tester.enterText(
-        find.descendant(of: link, matching: find.byType(TextField)),
-        'https://www.netflix.com/title/80100172',
-      );
-      await tester.pump();
+      Future<void> edit(String key, String text) async {
+        final field = find.byKey(ValueKey('$key-netflix'));
+        await tester.ensureVisible(field);
+        await tester.enterText(field, text);
+        await tester.pump();
+      }
+
+      await edit('title', ' Dark ');
+      await edit('episode', ' S2 E3 ');
+      await edit('link', 'https://www.netflix.com/watch/80100172?trackId=7');
+      await edit('position', '1:02:03');
       await tester.runAsync(() async {
         tester
             .widget<PrimaryPill>(
@@ -340,11 +330,60 @@ void main() {
       expect(observer.room?.app, StreamingApp.netflix);
       expect(observer.room?.chatOn, isFalse);
       expect(observer.room?.voiceOn, isFalse);
-      expect(observer.room?.initialTitle, 'Dark');
+      expect(observer.room?.initialTitle, 'Dark · S2 E3');
+      expect(observer.room?.initialPosition, 3723);
       expect(observer.room?.initialVideoId, 'nf:80100172');
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('Invite keeps Netflix drafts private even before validation', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    final api = ApiClient(
+      token: () async => 'token',
+      httpClient: MockClient((req) async {
+        requests.add(req);
+        return req.method == 'POST'
+            ? http.Response(jsonEncode({..._party, 'appId': 'netflix'}), 201)
+            : http.Response('not found', 404);
+      }),
+    );
+    await mount(tester, CreatePartyScreen(api: api));
+    await tester.tap(find.text('Netflix'));
+    await tester.pump();
+    for (final entry in {
+      'title': 'Hidden title',
+      'episode': 'Episode 8',
+      'link': 'https://www.netflix.com/watch/80100172?private=tracking',
+      'position': '48:00:01',
+    }.entries) {
+      final field = find.byKey(ValueKey('${entry.key}-netflix'));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, entry.value);
+      await tester.pump();
+    }
+    await tester.tap(find.text('Launch watch room'));
+    await tester.pumpAndSettle();
+    expect(requests, isEmpty);
+    expect(find.textContaining('48:00:00').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Invite'));
+    await tester.pumpAndSettle();
+    expect(find.byType(InviteSheet), findsOneWidget);
+    expect(jsonDecode(requests.first.body), {
+      'title': 'Watch party',
+      'appId': 'netflix',
+      'chatOn': true,
+      'voiceOn': true,
+    });
+    for (final request in requests) {
+      expect(
+        '${request.url} ${request.body}',
+        isNot(matches(r'Hidden|Episode|80100172|tracking|48:00')),
+      );
+    }
+  });
 
   testWidgets('launch creates a room with the default service and modes', (
     tester,

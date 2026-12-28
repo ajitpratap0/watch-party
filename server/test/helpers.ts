@@ -56,6 +56,7 @@ export async function join(code: string, token: string) {
       await new Promise<void>((r) => waiters.push(r));
     }
   };
-  return { ws, next, send: (m: unknown) => ws.send(JSON.stringify(m)) };
+  const hasPending = (t: ServerMessage["t"]) => inbox.some((message) => message.t === t);
+  return { ws, next, hasPending, send: (m: unknown) => ws.send(JSON.stringify(m)) };
 }
 
