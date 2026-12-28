@@ -101,6 +101,9 @@ jobs:
         run: >-
           flutter test --no-pub --dart-define=WP_DICTATION=true --dart-define=WP_TRANSLATION=true
           --dart-define=WP_MOMENTS=true --dart-define=WP_REACTION_MOMENTS=true
+          --dart-define=WP_INPUT_ASSIST=true
+          test/room_input_assist_test.dart test/title_classifier_test.dart
+          test/create_video_validation_test.dart test/shared_netflix_editor_test.dart
           test/room_moments_test.dart test/party_player_retry_test.dart test/reactions_test.dart
           test/message_translation_test.dart test/room_input_test.dart test/room_layout_test.dart
           test/voice_test.dart test/voice_reconnect_test.dart test/account_room_lifecycle_test.dart

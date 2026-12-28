@@ -45,6 +45,10 @@ class NetflixTitleController extends ChangeNotifier {
   final _link = TextEditingController();
   final _time = TextEditingController();
   final _errorKey = GlobalKey();
+  TextEditingController get titleInput => _title;
+  TextEditingController get linkInput => _link;
+  void refreshSuggestion() => notifyListeners();
+
   bool _submitted = false;
 
   String get _label {
