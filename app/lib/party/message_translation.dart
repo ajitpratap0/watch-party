@@ -125,11 +125,73 @@ class ProtectedMessage {
     return ProtectedMessage._(masked, tokens);
   }
 
+  static final _marker = RegExp(r'⟦[0-9]+⟧');
+  static final _numeric = RegExp(r'^[0-9]+(?::[0-9]+)*$');
+  static final _attached = RegExp(
+    r'[\p{L}\p{M}_]⟦|⟧[\p{L}\p{M}_]',
+    unicode: true,
+  );
+
+  Future<TranslationReply> translate(
+    TranslationEngine engine,
+    TranslationDirection direction, {
+    required bool Function() isCurrent,
+  }) async {
+    const failed = TranslationReply(TranslationStatus.failed);
+    const stale = TranslationReply(TranslationStatus.stale);
+    if (!isCurrent()) return stale;
+    final first = await engine.run(
+      TranslationRequest(TranslationAction.translate, direction, masked),
+    );
+    if (!isCurrent()) return stale;
+    if (first.status != TranslationStatus.ok) return first;
+    final value = first.text;
+    if (value == null || value.trim().isEmpty) return failed;
+    final text = restore(value);
+    if (text != null) return TranslationReply(TranslationStatus.ok, text);
+
+    // Some models damage bracketed markers. Retry once with distinct
+    // three-digit stand-ins, keeping the complete sentence for unit context.
+    if (direction != TranslationDirection.hindiToEnglish ||
+        tokens.isEmpty ||
+        !tokens.every(_numeric.hasMatch) ||
+        _attached.hasMatch(masked)) {
+      return failed;
+    }
+    final used = tokens.toSet();
+    final aliases = <String>[];
+    for (var n = 731; aliases.length < tokens.length && n <= 999; n++) {
+      if (!used.contains('$n')) aliases.add('$n');
+    }
+    if (aliases.length != tokens.length) return failed;
+    var index = 0;
+    final retry = masked.replaceAllMapped(_marker, (_) => aliases[index++]);
+    final input = parse(retry);
+    if (input?.masked != masked || !listEquals(input?.tokens, aliases)) {
+      return failed;
+    }
+    final second = await engine.run(
+      TranslationRequest(TranslationAction.translate, direction, retry),
+    );
+    if (!isCurrent()) return stale;
+    if (second.status != TranslationStatus.ok) return second;
+    final output = parse(second.text ?? '');
+    if (output == null ||
+        !listEquals(output.tokens, aliases) ||
+        _attached.hasMatch(output.masked)) {
+      return failed;
+    }
+    final restored = restore(output.masked);
+    return restored == null
+        ? failed
+        : TranslationReply(TranslationStatus.ok, restored);
+  }
+
   // Re-mask after restoration to catch changed boundaries and invented tokens.
   String? restore(String value) {
     int i = 0;
     final text = value.replaceAllMapped(
-      RegExp(r'⟦[0-9]+⟧'),
+      _marker,
       (m) => i < tokens.length ? tokens[i++] : '',
     );
     final check = parse(text);
@@ -283,18 +345,16 @@ class _Room extends ChangeNotifier {
               action == TranslationAction.download) &&
           result.status == TranslationStatus.available) {
         if (manage) return result;
-        result = await engine.run(
-          TranslationRequest(
-            TranslationAction.translate,
-            direction,
-            safe.masked,
-          ),
+        result = await safe.translate(
+          engine,
+          direction,
+          isCurrent: () => active == request,
         );
         if (active != request) {
           return const TranslationReply(TranslationStatus.stale);
         }
         if (result.status == TranslationStatus.ok) {
-          final text = safe.restore(result.text ?? '');
+          final text = result.text;
           if (text == null) {
             return const TranslationReply(TranslationStatus.failed);
           }
