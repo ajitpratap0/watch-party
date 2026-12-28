@@ -195,8 +195,12 @@ establish matching playback.
   Confirm each accepted link opens the expected title before broadening
   support. Check paste and manual entry on both platforms.
 - [ ] On Android, sign in, share one title to **Watch Party** from a cold
-  start, then share again with a room already open. Check the same room
-  stays open and a single **Review Netflix link** appears for the host.
+  start. In an active room as host, tap **Open in Netflix**, then use the
+  Netflix app’s **Share → More options → Watch Party**. Check that the
+  original room stays open with one **Review Netflix link** prompt.
+  Confirm Android kept one SyncRoom MainActivity in the original task
+  and the temporary share activity finished. A direct SEND from adb
+  alone misses chooser launches that forward an activity result.
   Test Back, Recents, interrupted sign-in and a verified room invite.
   Reopening the task must never replay a share or join an unrelated room.
 - [ ] On iPhone, test a default build and a signed build with the

@@ -4,25 +4,35 @@ import android.content.Intent
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
 
 class MainActivityManifestTest {
-    @Test fun externalSharesAndInvitesReuseTheFlutterTaskWithSeparateFilters() {
+    @Test fun chooserLaunchesOnlyTheShortLivedReceiverAndInvitesStillOpenFlutter() {
         val manifest = DocumentBuilderFactory.newInstance().newDocumentBuilder()
             .parse(File("src/main/AndroidManifest.xml")).documentElement
-        val main = manifest.elements("activity").single { it.android("name") == ".MainActivity" }
-        // singleTop can create another Flutter engine in the sharing app's task.
+        val activities = manifest.elements("activity")
+        val main = activities.single { it.android("name") == ".MainActivity" }
         assertEquals("singleTask", main.android("launchMode"))
-        val filters = main.elements("intent-filter")
-        fun filter(action: String) = filters.single { filter ->
-            filter.elements("action").any { it.android("name") == action }
+        fun route(action: String) = activities.flatMap { activity ->
+            activity.elements("intent-filter").filter { filter ->
+                filter.elements("action").any { it.android("name") == action }
+            }.map { activity to it }
+        }.single()
+        val (receiver, share) = route(Intent.ACTION_SEND)
+        assertEquals(".NetflixShareActivity", receiver.android("name"))
+        for (flag in listOf("exported", "noHistory", "excludeFromRecents")) {
+            assertEquals(flag, "true", receiver.android(flag))
         }
-        val share = filter(Intent.ACTION_SEND)
-        val invite = filter(Intent.ACTION_VIEW)
-        assertNotSame(share, invite)
+        assertEquals(1, receiver.elements("intent-filter").size)
+        assertEquals(Intent.CATEGORY_DEFAULT, share.elements("category").single().android("name"))
         assertEquals("text/plain", share.elements("data").single().android("mimeType"))
+        val (launcher, launch) = route(Intent.ACTION_MAIN)
+        assertEquals(main, launcher)
+        assertTrue(launch.elements("category").any { it.android("name") == Intent.CATEGORY_LAUNCHER })
+        val (invited, invite) = route(Intent.ACTION_VIEW)
+        assertEquals(main, invited)
         assertEquals("true", invite.android("autoVerify"))
         val path = invite.elements("data").single { it.hasAttribute("android:pathPrefix") }
         assertEquals("/j/", path.android("pathPrefix"))
