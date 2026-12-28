@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/party/party_session.dart';
 import 'package:watch_party/party/reaction_overlay.dart';
 import 'package:watch_party/party/room_full_view.dart';
 import 'package:watch_party/sync/party_client.dart';
@@ -116,6 +117,33 @@ void main() {
         contains(jsonEncode({'t': 'react', 'e': '🎉'})),
       );
       await sub.cancel();
+    });
+
+    test('chat and reactions notify different listeners', () async {
+      final session = PartySession('ABCDEFGH', client);
+      addTearDown(session.dispose);
+      await pumpEventQueue();
+      var roomUpdates = 0;
+      var chatUpdates = 0;
+      session.addListener(() => roomUpdates++);
+      session.roomChat.addListener(() => chatUpdates++);
+      final reaction = session.reactions.first;
+      opened.single.incoming.add(
+        jsonEncode({
+          't': 'chat',
+          'id': 'first',
+          'text': 'Hello',
+          'at': 1,
+          'from': {'id': 'u1', 'name': 'A'},
+        }),
+      );
+      opened.single.incoming.add(
+        jsonEncode({'t': 'react', 'from': 'u1', 'e': '🔥', 'at': 2}),
+      );
+      expect((await reaction).emoji, '🔥');
+      expect(session.chat.single.id, 'first');
+      expect(chatUpdates, 1);
+      expect(roomUpdates, 0);
     });
 
     test('stops retrying when the room is full', () async {

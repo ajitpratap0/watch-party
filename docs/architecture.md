@@ -111,6 +111,14 @@ welcome each have a ten-second deadline. Pings run every five seconds after
 an initial burst. Three missed pong intervals trigger reconnection.
 Retries use jittered exponential backoff capped at eight seconds.
 
+On foreground return or a mobile network path change, the room sends one
+extra ping. Android and iOS skip the initial network snapshot and send no
+network identifiers. Further hints share the pending three-second deadline.
+Only the matching echo on this connection cancels it. The client restores
+the local send time before sampling the clock. A timeout uses the existing
+fresh-ticket retry path. Regular pings and their watchdog remain independent
+of platform notifications.
+
 [PartySession.ready](../app/lib/party/party_session.dart) requires a connected
 transport and a welcome for that connection. The last room remains visible
 during recovery, but controls stay disabled until the server confirms
@@ -168,8 +176,10 @@ five seconds of transit time for playing reports. Host heartbeats re-anchor
 the room when play state differs or position error exceeds 0.5 seconds.
 
 For YouTube, ClockSync uses the fastest round trip in an eight-sample window
-to estimate server offset. PlayerSync waits for a clock estimate, then checks
-updates and a one-second tick. The [drift policy](../app/lib/sync/drift.dart)
+to estimate server offset. PlayerSync checks the latest playback snapshot
+as soon as both the welcome and clock estimate arrive, in either order.
+The one-second tick still retries pending corrections after buffering.
+The [drift policy](../app/lib/sync/drift.dart)
 loads changed media, matches play state and seeks when absolute drift exceeds
 0.25 seconds. Buffering suppresses seeks. The player adapter also suppresses
 its own control echoes and discards asynchronous reads after a playback,
@@ -201,6 +211,14 @@ acceptance. Viewers can report their position against the room clock.
 [CompanionRoom](../app/lib/party/companion_room.dart) owns the companion UI,
 and PartySession associates reports with their playback snapshot. Changes
 of title or playback position clear observations that no longer apply.
+Tap the manual clock to preview an elapsed time such as `4218`, `42:18` or
+`1:02:03`, up to 48 hours. Confirming adjusts this phone only. Reporting or
+starting a countdown reads the current position again. Moving time requires
+a calibrated clock. Account changes, reconnects, handovers and incompatible
+playback changes invalidate the editor. A visible panel schedules its next
+refresh for a clock, countdown, Play cue or report-age change. Hidden panels
+and paused panels without reports need no periodic refresh.
+
 Saving a service records a phone preference and joining requires no saved
 service or subscription check.
 
@@ -279,6 +297,18 @@ to enabled chat and voice and to YouTube without media. A preview from an
 older server with neither service nor media shows a waiting message. The
 [room options tests](../server/test/room-options.test.ts) and
 [companion switch tests](../app/test/companion_switch_test.dart) cover these cases.
+
+### Room chat
+
+[RoomChat](../app/lib/party/room_chat.dart) keeps the last 200 messages in
+the active session. Arrivals notify the transcript directly. The room still
+updates badges and membership, and reactions use their existing stream.
+The list reuses its ordering until messages or local join and leave events
+change, including replacement at capacity. For equal timestamps the newest
+message comes first, followed by local events in reverse arrival order.
+Message IDs keep rows stable when they move. A viewport change alone does
+not establish that someone read a message. Leaving the session clears the
+in-memory transcript.
 
 ## Voice setup, ownership and timing
 

@@ -22,9 +22,16 @@ class PlayerSync {
     this.policy = const DriftPolicy(),
     this.now = DateTime.now,
   }) {
+    if (session.ready && !session.clockReady && !_companion) {
+      _waitingForClock = session.state;
+    }
     _trackRun();
     session.addListener(_trackRun);
-    _subs.add(session.stateChanges.listen((_) => _correct()));
+    _subs.add(
+      session.stateChanges.listen((state) {
+        if (identical(state, session.state)) unawaited(_correct());
+      }),
+    );
     _subs.add(player.stream.listen(_onPlayerValue));
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
   }
@@ -48,6 +55,7 @@ class PlayerSync {
   ValueListenable<bool> get correctionFailed => _correctionFailed;
 
   (String?, bool)? _run;
+  PlaybackState? _waitingForClock;
   // A role can pass away and back while a player read is pending. Keep
   // that invalidation separate from the drift run preserved on reconnect.
   (bool, String?, bool)? _membership;
@@ -64,10 +72,21 @@ class PlayerSync {
       _needsCorrect = true;
     }
     final run = (session.state.mediaId, session.isHost);
-    if (_run == run) return;
-    _run = run;
-    _correctionFailed.value = false;
-    stats.clear();
+    if (_run != run) {
+      _run = run;
+      _correctionFailed.value = false;
+      stats.clear();
+    }
+
+    // The state stream handles a welcome if the clock is already ready.
+    // Only resume a correction that actually had to wait for calibration.
+    if (!session.ready) {
+      _waitingForClock = null;
+    } else if (session.clockReady &&
+        identical(_waitingForClock, session.state)) {
+      _waitingForClock = null;
+      unawaited(_correct());
+    }
   }
 
   /// Host seeks larger than this (s) are treated as intentional.
@@ -90,8 +109,7 @@ class PlayerSync {
   PlaybackState? _ending;
   ({PlaybackState state, double position})? _resume;
 
-  /// A correction was skipped (no clock yet, e.g. right after a reconnect);
-  /// the next tick runs it, for the host too, before anything else.
+  /// The periodic tick retries a skipped correction before host reporting.
   bool _needsCorrect = true;
 
   bool get _suppressed => now().isBefore(_suppressUntil);
@@ -347,7 +365,8 @@ class PlayerSync {
   /// [sample]: record drift (only the steady 1 s tick does, so the stats
   /// measure drift rather than the jump right after a host's seek).
   Future<void> _correct({bool sample = false}) async {
-    if (_disposed) return;
+    // An idle iframe may never answer. Leave it free for the first title.
+    if (_disposed || session.state.mediaId == null) return;
     if (_busy) {
       _pendingCorrect = true;
       return;
@@ -370,8 +389,16 @@ class PlayerSync {
         return;
       }
       if (!session.clockReady) {
+        _waitingForClock = s;
         // Stopping YouTube for a companion title needs no position clock.
         _needsCorrect = true;
+        return;
+      }
+      _waitingForClock = null;
+      final catchingUp = _needsCorrect && s.mediaId == _localMediaId;
+      if (catchingUp && _localBuffering) {
+        // Preserve the pending catch-up until this renderer can seek. A
+        // returning host must not report a stale position after buffering.
         return;
       }
       if (_needsCorrect || s.mediaId != _localMediaId) {
@@ -400,6 +427,11 @@ class PlayerSync {
       if (!_current(s, epoch)) {
         _needsCorrect = true;
         _pendingCorrect = true;
+        return;
+      }
+      // Buffering can start while the position read is outstanding.
+      if (catchingUp && _localBuffering) {
+        _needsCorrect = true;
         return;
       }
       final room = _roomPosition;

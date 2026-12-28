@@ -13,6 +13,7 @@ import 'package:watch_party/sync/party_client.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import 'party_e2e_test.dart' show emulatorGuest, until;
+import 'silent_path.dart';
 
 /// Only the native renderer is simulated. Reads and seeks can complete late,
 /// while playback advances in real time alongside the real room clock.
@@ -116,7 +117,7 @@ void main() {
       Completer<void> firstPlaySeek,
     })
   >
-  restoreGuest() async {
+  restoreGuest({bool silent = false}) async {
     final owner = ApiClient(
       base: Uri.parse(base!),
       token: await emulatorGuest(emulator),
@@ -140,10 +141,12 @@ void main() {
     // and its disconnect/retry lifecycle entirely under PartyClient.
     final reconnectEntered = Completer<void>();
     final releaseReconnect = Completer<void>();
+    final path = SilentPath();
     var attempts = 0;
     final guest = PartySession(
       party.id,
       PartyClient(
+        connect: silent ? path.connect : null,
         uri: () async {
           if (++attempts > 1) {
             if (!reconnectEntered.isCompleted) reconnectEntered.complete();
@@ -189,7 +192,13 @@ void main() {
     player.nextRead = staleRead;
     await until(() => player.reads > reads, what: 'old title read started');
     final beforeDrop = List.of(player.commands);
-    await guest.client.debugDropConnection();
+    if (silent) {
+      path.silence();
+      guest.client.probeConnection();
+      await path.droppedPong.future.timeout(const Duration(seconds: 2));
+    } else {
+      await guest.client.debugDropConnection();
+    }
     await reconnectEntered.future.timeout(const Duration(seconds: 5));
     expect(guest.ready, isFalse);
     expect(guest.clockReady, isFalse);
@@ -296,9 +305,9 @@ void main() {
     skip: base == null ? 'set WP_API to run against a server' : false,
   );
 
-  test('a returning guest promoted mid-seek resumes without another Play', () async {
+  test('a silent guest recovers and resumes after promotion mid-seek', () async {
     final (:host, :guest, :viewer, :player, :sync, :firstPlaySeek) =
-        await restoreGuest();
+        await restoreGuest(silent: true);
     final other = PartySession(
       guest.code,
       PartyClient(uri: () => viewer.partySocketUri(guest.code)),

@@ -1,15 +1,18 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, listEquals, mapEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
+import '../prefs/app_prefs.dart';
 import '../sync/protocol.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
+import 'account_room_guard.dart';
 import 'companion_time.dart';
+import 'companion_time_dialog.dart';
 import 'netflix_banner.dart';
 import 'netflix_episode_sheet.dart';
 import 'netflix_options.dart';
@@ -88,18 +91,30 @@ Uri? _storeFor(CompanionApp app, TargetPlatform platform) {
   return null;
 }
 
+// Chat and voice notifications do not change companion controls.
+typedef _PanelInputs = (
+  PlaybackState,
+  bool,
+  bool,
+  String?,
+  Member?,
+  List<Member>,
+  bool,
+  String?,
+);
+
 /// Shown in the room instead of the YouTube player while the room's media
 /// is a companion title.
 class CompanionPanel extends StatefulWidget {
   const CompanionPanel({
     super.key,
     required this.session,
-    this.stageVisible = true,
     this.openUrl = _openExternal,
+    this.visible = true,
   });
   final PartySession session;
-  final bool stageVisible;
   final UrlOpener openUrl;
+  final bool visible;
 
   @override
   State<CompanionPanel> createState() => _CompanionPanelState();
@@ -107,31 +122,25 @@ class CompanionPanel extends StatefulWidget {
 
 class _CompanionPanelState extends State<CompanionPanel>
     with WidgetsBindingObserver {
+  Timer? _tick;
+  late StreamSubscription<ServerMessage> _clockUpdates;
+  int? _scheduledOffset;
+  DialogRoute<void>? _editor;
+  late AppPrefs _prefs;
+  int? _generation;
+  bool Function()? _editorCurrent;
+  late _PanelInputs _inputs;
+  Map<String, PositionReport> _reports = const {};
+  bool _foreground = true;
   bool _manual = false;
-  bool _away = false;
   PlaybackState? _pendingControl;
   Timer? _controlTimeout;
-  Timer? _deadlineTimer;
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) {
-      _away = true;
-      _countdownVersion = null;
-      _deadlineTimer?.cancel();
-    } else if (_away) {
-      _away = false;
-      if (CompanionApp.forMediaId(session.state.mediaId)?.appId == 'netflix') {
-        session.refreshCompanionClock();
-      }
-    }
-  }
-
-  late final Timer _tick;
+  Map<String, String> _readiness = const {};
+  List<PauseRequest> _requests = const [];
 
   /// The stepper reads as the room clock plus this many seconds: the
   /// viewer nudges it until it matches their app, and that is the offset.
-  int _delta = 0;
+  double _delta = 0;
 
   /// The state version of the countdown we watched, for the "Go!" beat.
   int? _countdownVersion;
@@ -143,38 +152,119 @@ class _CompanionPanelState extends State<CompanionPanel>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    session.addListener(_rememberReportsBeforeReconnect);
-    _rememberReportsBeforeReconnect();
-    _tick = Timer.periodic(const Duration(milliseconds: 200), (_) {
-      if (mounted) setState(() {});
-    });
+    final binding = WidgetsBinding.instance;
+    _foreground =
+        binding.lifecycleState == null ||
+        binding.lifecycleState == AppLifecycleState.resumed;
+    binding.addObserver(this);
+    _listen();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _prefs = PrefsScope.of(context);
+    _generation ??= _prefs.accountGeneration;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = state == AppLifecycleState.resumed;
+    if (_foreground == foreground) return;
+    _tick?.cancel();
+    setState(() => _foreground = foreground);
+    _countdownVersion = null;
+    if (foreground &&
+        CompanionApp.forMediaId(session.state.mediaId)?.appId == 'netflix') {
+      session.refreshCompanionClock();
+    }
   }
 
   @override
   void didUpdateWidget(CompanionPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session != session) {
-      oldWidget.session.removeListener(_rememberReportsBeforeReconnect);
-      _countdownVersion = null;
-      _deadlineTimer?.cancel();
+      oldWidget.session.removeListener(_sessionChanged);
+      unawaited(_clockUpdates.cancel());
+      _invalidateEditor();
       _previousState = null;
+      _generation = _prefs.accountGeneration;
+      _countdownVersion = null;
       _manual = false;
+      _controlTimeout?.cancel();
       _pendingControl = null;
       _reportsBeforeReconnect.clear();
-      session.addListener(_rememberReportsBeforeReconnect);
-      _rememberReportsBeforeReconnect();
+      _listen();
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    session.removeListener(_sessionChanged);
+    unawaited(_clockUpdates.cancel());
+    _invalidateEditor();
+    _tick?.cancel();
     _controlTimeout?.cancel();
-    _deadlineTimer?.cancel();
-    session.removeListener(_rememberReportsBeforeReconnect);
-    _tick.cancel();
     super.dispose();
+  }
+
+  _PanelInputs get _currentInputs => (
+    session.state,
+    session.ready,
+    session.clockReady,
+    session.hostId,
+    session.me,
+    session.members,
+    session.watchTogether,
+    session.lastChangeBy,
+  );
+
+  void _listen() {
+    _inputs = _currentInputs;
+    _reports = Map.of(session.positionReports);
+    _readiness = Map.of(session.watchReadiness);
+    _requests = List.of(session.pauseRequests);
+    _rememberReportsBeforeReconnect();
+    session.addListener(_sessionChanged);
+    // The room only rebuilds for its first clock estimate. A later, better
+    // sample can move a countdown beat before our scheduled wake-up.
+    _clockUpdates = session.client.messages.listen((message) {
+      if (message is Pong &&
+          _tick?.isActive == true &&
+          _scheduledOffset != session.client.clock.offsetMs) {
+        setState(() {});
+      }
+    });
+  }
+
+  void _sessionChanged() {
+    final inputs = _currentInputs;
+    if (inputs == _inputs &&
+        mapEquals(_reports, session.positionReports) &&
+        mapEquals(_readiness, session.watchReadiness) &&
+        listEquals(_requests, session.pauseRequests)) {
+      return;
+    }
+    _inputs = inputs;
+    _reports = Map.of(session.positionReports);
+    _readiness = Map.of(session.watchReadiness);
+    _requests = List.of(session.pauseRequests);
+    _rememberReportsBeforeReconnect();
+    if (_editorCurrent?.call() == false) _invalidateEditor();
+    setState(() {});
+  }
+
+  // Invalidate synchronously, even when a disconnect and welcome arrive in
+  // the same frame. Remove only the route we own, never a covering route.
+  void _invalidateEditor() {
+    final route = _editor;
+    if (route == null) return;
+    _editor = null;
+    _editorCurrent = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (route.isActive) route.navigator?.removeRoute(route);
+    });
   }
 
   void _rememberReportsBeforeReconnect() {
@@ -186,7 +276,6 @@ class _CompanionPanelState extends State<CompanionPanel>
     }
     if (!session.ready || !session.clockReady) {
       _countdownVersion = null;
-      _deadlineTimer?.cancel();
     }
   }
 
@@ -219,19 +308,99 @@ class _CompanionPanelState extends State<CompanionPanel>
     );
   }
 
-  double _mine(double room) => (room + _delta) < 0 ? 0 : room + _delta;
+  double _mine(double room) {
+    final value = room + _delta;
+    if (value < 0) return 0;
+    // Subtracting then adding a fractional room position can land a fraction
+    // of a microsecond below the intended whole second. formatClock floors.
+    final whole = value.roundToDouble();
+    return (value - whole).abs() < 0.0000001 ? whole : value;
+  }
 
   bool _positionReady(PartySession source, PlaybackState snapshot) =>
       mounted &&
       source == session &&
+      source.isCurrent?.call() != false &&
+      _prefs.roomsAllowed &&
+      _generation == _prefs.accountGeneration &&
       source.ready &&
-      (!_away || snapshot.mediaId?.startsWith('nf:') != true) &&
+      (_foreground || snapshot.mediaId?.startsWith('nf:') != true) &&
       identical(source.state, snapshot) &&
       (!snapshot.playing || source.clockReady);
 
-  void _report(double room, PartySession source, PlaybackState snapshot) {
-    if (_positionReady(source, snapshot)) {
-      source.reportPosition(_mine(room));
+  double _readPosition(PartySession source, PlaybackState snapshot) =>
+      snapshot.playing
+      ? snapshot.expectedPosition(source.serverNow())
+      : snapshot.position;
+
+  void _edit(PartySession source, PlaybackState snapshot) {
+    if (_editor != null || !_positionReady(source, snapshot)) return;
+    final host = source.hostId;
+    final viewer = source.me?.id;
+    final prefs = _prefs;
+    final generation = _generation!;
+    bool valid() {
+      final latest = source.state;
+      if (!_positionReady(source, latest) ||
+          source.hostId != host ||
+          source.me?.id != viewer ||
+          latest.playing != snapshot.playing) {
+        return false;
+      }
+      return identical(latest, snapshot) ||
+          sameCompanionPosition(
+            snapshot,
+            latest,
+            latest.playing ? source.serverNow() : latest.refTime,
+          );
+    }
+
+    late final DialogRoute<void> route;
+    route = DialogRoute<void>(
+      context: context,
+      builder: (_) => AccountRoomGuard(
+        prefs: prefs,
+        generation: generation,
+        builder: (dialogContext, current) => CompanionTimeDialog(
+          onConfirm: (seconds) {
+            if (!current() || !route.isCurrent) return;
+            if (identical(_editor, route) && valid()) {
+              final room = _readPosition(source, source.state);
+              setState(() => _delta = seconds - room);
+            }
+            Navigator.of(dialogContext).pop();
+          },
+        ),
+      ),
+    );
+    _editor = route;
+    _editorCurrent = valid;
+    unawaited(
+      Navigator.of(context).push(route).whenComplete(() {
+        if (identical(_editor, route)) {
+          _editor = null;
+          _editorCurrent = null;
+        }
+      }),
+    );
+  }
+
+  void _report(PartySession source, PlaybackState snapshot) {
+    if (!_positionReady(source, snapshot)) return;
+    final position = _mine(_readPosition(source, snapshot));
+    if (position <= maxCompanionSeconds) source.reportPosition(position);
+  }
+
+  void _pause(
+    PartySession source,
+    PlaybackState snapshot, {
+    bool cancelCountdown = false,
+  }) {
+    if (!_positionReady(source, snapshot) || !source.isHost) return;
+    final now = source.serverNow();
+    if ((snapshot.countdownRemaining(now) > 0) == cancelCountdown &&
+        _beginControl(source, snapshot)) {
+      source.pause(snapshot.expectedPosition(now));
     }
   }
 
@@ -249,15 +418,73 @@ class _CompanionPanelState extends State<CompanionPanel>
     return true;
   }
 
-  void _pause(double room, PartySession source, PlaybackState snapshot) {
-    if (_beginControl(source, snapshot)) source.pause(room);
+  void _countdown(PartySession source, PlaybackState snapshot) {
+    if (!_positionReady(source, snapshot) || !source.isHost) return;
+    final now = snapshot.playing ? source.serverNow() : snapshot.refTime;
+    if (snapshot.countdownRemaining(now) > 0) return;
+    final position = _mine(snapshot.expectedPosition(now));
+    if (position <= maxCompanionSeconds && _beginControl(source, snapshot)) {
+      source.countdown(position);
+    }
+    // Keep the adjustment until an authoritative playback update rebases it.
   }
 
-  void _countdown(double room, PartySession source, PlaybackState snapshot) {
-    if (!_beginControl(source, snapshot)) return;
-    source.countdown(_mine(room));
-    // A write can fail synchronously or be lost before the server accepts it.
-    // Keep the adjustment until the authoritative playback update rebases it.
+  // One wake-up at the next visible change, with no polling while idle.
+  void _scheduleRefresh({
+    required bool visible,
+    required bool together,
+    required PlaybackState state,
+    required int now,
+    required int? reportTime,
+    required Iterable<PositionReport> reports,
+    required bool justStarted,
+  }) {
+    _tick?.cancel();
+    _tick = null;
+    if (!visible) return;
+    int? delay;
+    void schedule(int ms) {
+      if (ms > 0 && (delay == null || ms < delay!)) delay = ms;
+    }
+
+    if (session.ready && session.clockReady && state.playing) {
+      final remaining = state.countdownRemaining(now);
+      if (remaining > 0) {
+        schedule(
+          !together && remaining > 3000
+              ? remaining - 3000
+              : (remaining - 1) % 1000 + 1,
+        );
+      } else {
+        if (justStarted) {
+          schedule((together ? 1000 : 1500) - (now - state.refTime));
+        }
+        final room = state.expectedPosition(now);
+        if (state.rate > 0) {
+          void nextSecond(double value) {
+            // A fractional manual adjustment can cross a different boundary.
+            final ms = (value.floor() + 1 - value) * 1000 / state.rate;
+            schedule((ms - 1e-7).ceil().clamp(1, 0x7fffffff));
+          }
+
+          if (!justStarted) nextSecond(room);
+          nextSecond(_mine(room));
+        }
+      }
+    }
+    if (reportTime != null) {
+      for (final report in reports) {
+        final age = reportTime - report.at;
+        final interval = age >= 3600000 ? 60000 : 1000;
+        schedule(age < 0 ? -age : interval - age % interval);
+      }
+    }
+    if (delay case final ms?) {
+      _scheduledOffset = session.client.clock.offsetMs;
+      _tick = Timer(Duration(milliseconds: ms), () {
+        if (mounted) setState(() {});
+      });
+    }
   }
 
   @override
@@ -269,7 +496,7 @@ class _CompanionPanelState extends State<CompanionPanel>
     final netflix = state.mediaId?.startsWith('nf:') == true;
     final together = netflix && source.watchTogether;
     final calibrated =
-        source.ready && source.clockReady && (!netflix || !_away);
+        source.ready && source.clockReady && (!netflix || _foreground);
     if (!source.ready || !source.isHost || !identical(_pendingControl, state)) {
       _pendingControl = null;
     }
@@ -283,28 +510,22 @@ class _CompanionPanelState extends State<CompanionPanel>
       _countdownVersion = null;
     }
     _previousState = state;
-    final app = CompanionApp.forMediaId(state.mediaId)!;
+    final app = CompanionApp.forMediaId(state.mediaId);
+    if (app == null) {
+      _tick?.cancel();
+      return const SizedBox.shrink();
+    }
     final badge = StreamingApp.byId(app.appId) ?? StreamingApp.youtube;
     final room = state.expectedPosition(now);
     final remaining = calibrated ? state.countdownRemaining(now) : 0;
     // A sheet or a trip out of the app can hide the cue. A returning viewer
     // must have actually seen this version counting down to get a Play beat.
     final visible =
-        !together ||
-        (widget.stageVisible && ModalRoute.of(context)?.isCurrent == true);
+        _foreground &&
+        widget.visible &&
+        (ModalRoute.isCurrentOf(context) ?? true);
     if (!calibrated || !visible) _countdownVersion = null;
     if (remaining > 0 && visible) _countdownVersion = state.version;
-    // The regular 200ms clock tick can miss the precise end of a countdown.
-    // This wake-up only requests a fresh reading of the calibrated clock.
-    if (together &&
-        visible &&
-        remaining > 0 &&
-        remaining <= 250 &&
-        _deadlineTimer?.isActive != true) {
-      _deadlineTimer = Timer(Duration(milliseconds: remaining), () {
-        if (mounted) setState(() {});
-      });
-    }
     final justStarted =
         calibrated &&
         _countdownVersion == state.version &&
@@ -316,6 +537,7 @@ class _CompanionPanelState extends State<CompanionPanel>
         : countdownLabel(remaining) ?? (justStarted ? 'Play!' : null);
     final title = state.mediaTitle ?? app.name;
     final adjust = !netflix || _manual;
+    final adjustment = _delta;
     final canAct = _positionReady(source, state);
     final canControl = canAct && source.isHost && _pendingControl == null;
     final canEdit = canControl && remaining == 0;
@@ -346,9 +568,10 @@ class _CompanionPanelState extends State<CompanionPanel>
         return 'Press play in ${app.name} when the countdown ends.';
       }
       if (justStarted) return 'Press play in ${app.name} now.';
-      if (_delta != 0 && (!together || adjust)) {
-        return offsetAdvice(_delta.toDouble());
+      if (adjust && _mine(room) > maxCompanionSeconds) {
+        return 'Choose a manual time up to 48:00:00.';
       }
+      if (adjust && _delta.round() != 0) return offsetAdvice(_delta);
       if (together && !state.playing && !adjust) {
         final mine = source.watchReadiness[source.me?.id];
         if (mine == 'ready') {
@@ -377,6 +600,17 @@ class _CompanionPanelState extends State<CompanionPanel>
       for (final m in session.members)
         if (session.positionReports[m.id] case final r?) (m, r),
     ];
+    _scheduleRefresh(
+      visible: visible,
+      together: together,
+      state: state,
+      now: now,
+      reportTime: reportTime,
+      reports: reports.map((pair) => pair.$2),
+      justStarted: justStarted,
+    );
+    final ready = _positionReady(source, state);
+    final canShare = ready && _mine(room) <= maxCompanionSeconds;
     final reportLabel = session.positionReports.containsKey(session.me?.id)
         ? 'Refresh my report'
         : 'I’m here';
@@ -615,13 +849,23 @@ class _CompanionPanelState extends State<CompanionPanel>
           const Divider(),
           _Stepper(
             value: _mine(room),
-            onStep: (d) => setState(() => _delta += d),
+            onEdit: ready ? () => _edit(source, state) : null,
+            onStep: (d) {
+              if (!mounted ||
+                  source != session ||
+                  !identical(state, source.state)) {
+                return;
+              }
+              final live =
+                  state.playing && ready && _positionReady(source, state)
+                  ? _readPosition(source, state)
+                  : room;
+              final target = _mine(live) + d;
+              if (target < 0 || (target > maxCompanionSeconds && d > 0)) return;
+              setState(() => _delta = target - live);
+            },
             reportLabel: reportLabel,
-            onSend:
-                _positionReady(source, state) &&
-                    _mine(room) <= maxReportPosition
-                ? () => _report(room, source, state)
-                : null,
+            onSend: canShare ? () => _report(source, state) : null,
           ),
           if (_mine(room) > maxReportPosition)
             const Text(
@@ -644,9 +888,15 @@ class _CompanionPanelState extends State<CompanionPanel>
             )),
             session: source,
             position: adjust ? _mine(room) : room,
+            readPosition: () {
+              final live = _readPosition(source, state);
+              return adjust ? _mine(live) : live;
+            },
             manual: adjust,
             canAct: () =>
                 _positionReady(source, state) &&
+                _manual == adjust &&
+                _delta == adjustment &&
                 source.clockReady &&
                 _pendingControl == null,
             beginControl: () => _beginControl(source, state),
@@ -656,12 +906,7 @@ class _CompanionPanelState extends State<CompanionPanel>
           if (netflix && remaining > 0)
             OutlinedButton(
               onPressed: canControl
-                  ? () {
-                      if (source.clockReady &&
-                          state.countdownRemaining(source.serverNow()) > 0) {
-                        _pause(room, source, state);
-                      }
-                    }
+                  ? () => _pause(source, state, cancelCountdown: true)
                   : null,
               child: const Text('Cancel countdown'),
             )
@@ -674,9 +919,7 @@ class _CompanionPanelState extends State<CompanionPanel>
                   foregroundColor: s.surface,
                   shape: const StadiumBorder(),
                 ),
-                onPressed: canControl
-                    ? () => _pause(room, source, state)
-                    : null,
+                onPressed: canControl ? () => _pause(source, state) : null,
                 icon: const Icon(Icons.pause_rounded),
                 label: const Text('Pause room clock'),
               ),
@@ -688,9 +931,9 @@ class _CompanionPanelState extends State<CompanionPanel>
                   child: PrimaryPill(
                     label: 'Start 3-2-1 from ${formatClock(_mine(room))}',
                     icon: Icons.timer,
-                    onPressed: !canEdit
+                    onPressed: !canEdit || !canShare
                         ? null
-                        : () => _countdown(room, source, state),
+                        : () => _countdown(source, state),
                   ),
                 ),
                 if (state.playing && remaining == 0) ...[
@@ -699,9 +942,7 @@ class _CompanionPanelState extends State<CompanionPanel>
                     icon: Icons.pause,
                     tooltip: 'Pause room clock',
                     size: 48,
-                    onPressed: canControl
-                        ? () => _pause(room, source, state)
-                        : null,
+                    onPressed: canControl ? () => _pause(source, state) : null,
                   ),
                 ],
               ],
@@ -790,11 +1031,13 @@ class _Stepper extends StatelessWidget {
   const _Stepper({
     required this.value,
     required this.onStep,
+    required this.onEdit,
     required this.onSend,
     required this.reportLabel,
   });
   final double value;
   final ValueChanged<int> onStep;
+  final VoidCallback? onEdit;
   final VoidCallback? onSend;
   final String reportLabel;
 
@@ -824,11 +1067,26 @@ class _Stepper extends StatelessWidget {
           'Your manual time',
           style: Theme.of(context).textTheme.labelMedium,
         ),
-        Text(
-          formatClock(value),
-          key: const ValueKey('my-clock'),
-          textAlign: TextAlign.center,
-          style: SyncRoom.monoSmall(s.onSurface).copyWith(fontSize: 18),
+        Tooltip(
+          message: 'Edit manual time',
+          child: TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: onEdit,
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              children: [
+                Text(
+                  formatClock(value),
+                  key: const ValueKey('my-clock'),
+                  textAlign: TextAlign.center,
+                  style: SyncRoom.monoSmall(s.onSurface).copyWith(fontSize: 18),
+                ),
+                const Icon(Icons.edit_outlined, size: 18),
+              ],
+            ),
+          ),
         ),
         Wrap(
           alignment: WrapAlignment.center,

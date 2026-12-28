@@ -443,17 +443,19 @@ void main() {
           client.welcome();
           await tester.pump();
           final room = tester.widget<RoomView>(find.byType(RoomView));
-          if (transition == 'refresh') {
-            client.incoming.add(
-              const ChatReceived(
-                ChatMessage(
-                  id: 'prior',
-                  from: _Client.guest,
-                  text: 'Transcript fixture',
-                  at: 0,
-                ),
+          client.incoming.add(
+            const ChatReceived(
+              ChatMessage(
+                id: 'prior',
+                from: _Client.guest,
+                text: 'Transcript fixture',
+                at: 0,
               ),
-            );
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Transcript fixture'), findsOneWidget);
+          if (transition == 'refresh') {
             room.chatInput.text = 'Uncertain fixture';
             room.onSend();
           }
@@ -529,7 +531,11 @@ void main() {
             room.session.handOver('guest');
             await tester.pump();
             expect(room.session.ready, isFalse);
-            expect(room.session.chat.where((m) => m.id == 'late'), isEmpty);
+            expect(room.session.chat, isEmpty);
+            expect(
+              find.text('Transcript fixture', skipOffstage: false),
+              findsNothing,
+            );
             expect(client.sent, isEmpty);
           }
           expect(tester.takeException(), isNull);

@@ -71,8 +71,9 @@ class NetflixTitleController extends ChangeNotifier {
     return null;
   }
 
-  double? get _position =>
-      _time.text.trim().isEmpty ? 0 : parseCompanionTime(_time.text.trim());
+  double? get _position => _time.text.trim().isEmpty
+      ? 0
+      : parseCompanionStartTime(_time.text.trim());
 
   void _edited(String _) => notifyListeners();
 

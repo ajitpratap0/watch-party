@@ -10,15 +10,33 @@ import '../ui/glass.dart';
 import 'account_room_guard.dart';
 import 'party_session.dart';
 
-/// A complete playback timestamp, bounded like a manual position report.
-double? parseCompanionTime(String input) {
-  final match = RegExp(r'^(?:(\d{1,2}):)?([0-5]\d):([0-5]\d)$')
-      .firstMatch(input.trim());
-  if (match == null) return null;
-  final hours = int.parse(match[1] ?? '0');
-  final seconds =
-      hours * 3600 + int.parse(match[2]!) * 60 + int.parse(match[3]!);
-  return seconds <= 48 * 3600 ? seconds.toDouble() : null;
+// Keep this aligned with MAX_REPORT_POS in server/src/protocol.ts.
+const maxCompanionSeconds = 48 * 3600;
+
+/// Shared start times require complete mm:ss or h:mm:ss fields.
+double? parseCompanionStartTime(String input) => _seconds(
+  RegExp(r'^(?:(\d{1,2}):)?(\d{2}):(\d{2})$').firstMatch(input.trim()),
+)?.toDouble();
+
+/// Local elapsed time also accepts m:ss and compact digits on numeric keyboards.
+int? parseCompanionTime(String input) {
+  final text = input.trim();
+  if (text.length > 8) return null;
+  final parts =
+      RegExp(r'^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$').firstMatch(text) ??
+      RegExp(r'^(\d{1,2})?(\d{2})(\d{2})$').firstMatch(text);
+  if (parts != null && parts[1] != null && parts[2]!.length != 2) return null;
+  return _seconds(parts);
+}
+
+int? _seconds(RegExpMatch? parts) {
+  if (parts == null) return null;
+  final hours = int.parse(parts[1] ?? '0');
+  final minutes = int.parse(parts[2]!);
+  final seconds = int.parse(parts[3]!);
+  if (minutes >= 60 || seconds >= 60) return null;
+  final total = hours * 3600 + minutes * 60 + seconds;
+  return total <= maxCompanionSeconds ? total : null;
 }
 
 Future<void> showCompanionStartTime(
@@ -182,7 +200,7 @@ class _TimeSheetState extends State<_TimeSheet> with WidgetsBindingObserver {
     if (!_canAct || _pending != null || !identical(snapshot, room.state)) {
       return;
     }
-    final time = parseCompanionTime(_input.text);
+    final time = parseCompanionStartTime(_input.text);
     if (time == null) {
       setState(() => _error = 'Enter mm:ss or h:mm:ss up to 48:00:00.');
       return;

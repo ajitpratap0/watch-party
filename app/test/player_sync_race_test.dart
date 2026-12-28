@@ -1292,6 +1292,156 @@ void main() {
     });
   }
 
+  void pong() {
+    client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+    client.incoming.add(const Pong(clientSent: 0, serverTime: 0));
+  }
+
+  for (final order in ['clock first', 'welcome first', 'same turn']) {
+    test('one correction before the safety tick on rejoin ($order)', () async {
+      update(state('dQw4w9WgXcQ', 1));
+      await pumpEventQueue();
+      player.calls.clear();
+      final reads = player.reads;
+      client.connectAs(ConnectionStatus.reconnecting);
+      client.connectAs(ConnectionStatus.connected);
+      if (order == 'clock first') {
+        pong();
+        await pumpEventQueue();
+        expect(player.reads, reads);
+      }
+      client.incoming.add(rejoinWelcome);
+      if (order == 'welcome first') {
+        await pumpEventQueue();
+        expect(player.reads, reads);
+      }
+      pong();
+      pong();
+      client.incoming.add(const MembersUpdate([], host: 'me'));
+      await pumpEventQueue();
+      expect(player.reads, reads + 1);
+      expect(player.calls, ['seek']);
+      expect(player.targets.last, ('seek', 100.0));
+      expect(client.sent, isEmpty);
+    });
+  }
+
+  test(
+    'first clock waits for a busy seek and corrects only the latest title',
+    () async {
+      update(state('dQw4w9WgXcQ', 1));
+      await pumpEventQueue();
+      player.calls.clear();
+      final seeking = player.seeking = Completer<void>();
+      update(state('dQw4w9WgXcQ', 2, playing: true));
+      await pumpEventQueue();
+      expect(player.calls, ['seek']);
+      client.connectAs(ConnectionStatus.reconnecting);
+      client.connectAs(ConnectionStatus.connected);
+      client.incoming.add(rejoinWelcome);
+      update(state('aqz-KE-bpKQ', 3));
+      await pumpEventQueue();
+      pong();
+      await pumpEventQueue();
+      expect(player.calls, ['seek']);
+      seeking.complete();
+      await pumpEventQueue();
+      expect(player.calls, ['seek', 'cue:aqz-KE-bpKQ']);
+      expect(client.sent, isEmpty);
+    },
+  );
+
+  test(
+    'an empty welcome never blocks the first title on an idle renderer',
+    () async {
+      client.connectAs(ConnectionStatus.reconnecting);
+      client.connectAs(ConnectionStatus.connected);
+      client.incoming.add(
+        const Welcome(
+          you: Member(id: 'guest', name: 'Guest'),
+          host: 'host',
+          state: PlaybackState.empty,
+          members: [],
+          serverNow: 0,
+        ),
+      );
+      await pumpEventQueue();
+      pong();
+      await pumpEventQueue();
+      expect(player.reads, 0);
+      update(state('dQw4w9WgXcQ', 1));
+      await pumpEventQueue();
+      expect(player.calls, ['cue:dQw4w9WgXcQ']);
+    },
+  );
+
+  test('a renderer attached after welcome reacts to its first clock', () async {
+    sync.dispose();
+    client.connectAs(ConnectionStatus.reconnecting);
+    client.connectAs(ConnectionStatus.connected);
+    client.incoming.add(rejoinWelcome);
+    await pumpEventQueue();
+    sync = PlayerSync(session, player);
+    expect(player.reads, 0);
+    pong();
+    await pumpEventQueue();
+    expect(player.calls, ['cue:dQw4w9WgXcQ']);
+    expect(player.targets.single, ('dQw4w9WgXcQ', 100.0));
+    expect(client.sent, isEmpty);
+  });
+
+  testWidgets('buffering during the rejoin read preserves the pending seek', (
+    tester,
+  ) async {
+    final reading = Completer<double>();
+    try {
+      await readyHost(tester);
+      player.calls.clear();
+      player.reading = reading;
+      client.connectAs(ConnectionStatus.reconnecting);
+      client.connectAs(ConnectionStatus.connected);
+      pong();
+      client.incoming.add(rejoinWelcome);
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pump();
+      player.value = YoutubePlayerValue(playerState: PlayerState.buffering);
+      player.reading = null;
+      reading.complete(0);
+      await tester.pump();
+      expect(player.calls, isEmpty);
+      player.value = YoutubePlayerValue(playerState: PlayerState.paused);
+      await tester.pump(const Duration(seconds: 1));
+      expect(player.calls, ['seek']);
+      expect(client.sent, isEmpty);
+    } finally {
+      sync.dispose();
+      if (!reading.isCompleted) reading.complete(0);
+    }
+  });
+
+  testWidgets('a buffering rejoin waits before correcting a paused host', (
+    tester,
+  ) async {
+    try {
+      await readyHost(tester);
+      player.calls.clear();
+      player.value = YoutubePlayerValue(playerState: PlayerState.buffering);
+      client.connectAs(ConnectionStatus.reconnecting);
+      client.connectAs(ConnectionStatus.connected);
+      client.incoming.add(rejoinWelcome);
+      pong();
+      await tester.pump(const Duration(seconds: 2));
+      expect(player.calls, isEmpty);
+      player.value = YoutubePlayerValue(playerState: PlayerState.paused);
+      await tester.pump(const Duration(seconds: 1));
+      expect(player.calls, ['seek']);
+      expect(player.targets.last, ('seek', 100.0));
+      expect(client.sent, isEmpty);
+    } finally {
+      sync.dispose();
+    }
+  });
+
   testWidgets('rejoined host catches up after the new clock before reporting', (
     tester,
   ) async {

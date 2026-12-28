@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/apps/companion.dart';
 import 'package:watch_party/apps/streaming_apps.dart';
 import 'package:watch_party/party/companion_room.dart';
+import 'package:watch_party/party/companion_time.dart';
 import 'package:watch_party/party/create_party_screen.dart';
 import 'package:watch_party/party/party_session.dart';
 import 'package:watch_party/sync/party_client.dart';
@@ -37,7 +38,12 @@ class _RecordingSession extends FakeSession {
   final sent = <String>[];
   int nowMs = 0;
   @override
-  int serverNow() => nowMs;
+  int serverNow() {
+    clockReads++;
+    return nowMs;
+  }
+
+  int clockReads = 0;
   @override
   void countdown([double? pos]) => sent.add('countdown $pos');
   @override
@@ -187,6 +193,46 @@ void main() {
     });
   });
 
+  test('manual time accepts compact digits or complete clock fields up to 48 hours', () {
+    for (final (entry, seconds) in [
+      ('4218', 2538),
+      ('42:18', 2538),
+      ('0:01', 1),
+      ('0000', 0),
+      ('1:02:03', 3723),
+      ('10203', 3723),
+      ('010203', 3723),
+      ('48:00:00', 172800),
+      ('480000', 172800),
+    ]) {
+      expect(parseCompanionTime(entry), seconds, reason: entry);
+    }
+    for (final entry in [
+      '',
+      '-1',
+      '-00:01',
+      '+1:00',
+      '0:60',
+      '1:60:00',
+      '12:3',
+      '1:2:03',
+      '12::34',
+      '00:00:60',
+      '6000',
+      '9999',
+      '48:00:01',
+      '480001',
+      '49:00:00',
+      '1e15',
+      '1.20',
+      '42999x',
+      '123456789',
+      '1:23:45:00',
+    ]) {
+      expect(parseCompanionTime(entry), isNull, reason: entry);
+    }
+  });
+
   group('countdown math', () {
     test('playback holds at pos until the countdown ends', () {
       final s = _state(refTime: 10000 + countdownMs);
@@ -309,6 +355,112 @@ void main() {
       }
       return s;
     }
+
+    testWidgets('a better clock sample can advance the pending Play cue', (
+      tester,
+    ) async {
+      final channel = _CompanionChannel();
+      final client = PartyClient(
+        uri: () async => Uri.parse('ws://test'),
+        now: () => 10000,
+        connect: (_) => channel,
+      );
+      final session = PartySession('ABCDEFGH', client);
+      addTearDown(() async {
+        session.dispose();
+        await client.close();
+        await channel.incoming.close();
+      });
+      await tester.pump();
+      channel.welcome(host: 'other', playing: true, refTime: 10500);
+      channel.incoming.add(jsonEncode({'t': 'pong', 'c': 8800, 's': 9400}));
+      await tester.pump();
+      await tester.pumpWidget(
+        app(
+          await testPrefs(),
+          Scaffold(body: CompanionPanel(session: session)),
+        ),
+      );
+      expect(find.text('1'), findsOneWidget);
+      // The second sample has a lower RTT and moves the server estimate
+      // ahead of the start before the previous 500 ms timer fires.
+      channel.incoming.add(jsonEncode({'t': 'pong', 'c': 9990, 's': 10505}));
+      await tester.pump();
+      expect(session.serverNow(), 10510);
+      expect(find.text('Play!'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('idle paused panel requests no periodic clock refresh', (
+      tester,
+    ) async {
+      final s = await pumpPanel(
+        tester,
+        state: _state(playing: false),
+        now: 10000,
+      );
+      final start = s.clockReads;
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(s.clockReads - start, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets(
+      'report, start and pause use the clock at tap, between frames',
+      (tester) async {
+        final s = await pumpPanel(tester, state: _state(), now: 10000);
+        s.nowMs += 250;
+        await tester.tap(find.text('I’m here'));
+        s.nowMs += 250;
+        await tester.tap(find.textContaining('Start 3-2-1'));
+        // Netflix holds further commands until an authoritative update.
+        await tester.tap(find.byTooltip('Pause room clock'));
+        expect(s.sent, ['at 754.25', 'countdown 754.5']);
+        s.state = _state(version: 5);
+        s.changed();
+        await tester.pump();
+        s.nowMs += 250;
+        await tester.tap(find.byTooltip('Pause room clock'));
+        expect(s.sent, ['at 754.25', 'countdown 754.5', 'pause 754.75']);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets('paused manual time previews, cancels and confirms locally', (
+      tester,
+    ) async {
+      final s = await pumpPanel(tester, state: _state(playing: false), now: 0);
+      s.client.clock.reset();
+      s.changed();
+      await tester.pump();
+      await tester.tap(find.text('+10'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Edit manual time'));
+      await tester.pumpAndSettle();
+      final input = find.byType(TextField);
+      await tester.enterText(input, '4218');
+      await tester.pump();
+      expect(find.text('Preview 42:18'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('12:44'), findsOneWidget);
+      await tester.tap(find.byTooltip('Edit manual time'));
+      await tester.pumpAndSettle();
+      await tester.enterText(input, '1:02:03');
+      await tester.pump();
+      expect(find.text('Preview 1:02:03'), findsOneWidget);
+      await tester.tap(find.text('Use time'));
+      await tester.pumpAndSettle();
+      expect(s.sent, isEmpty);
+      expect(find.text('1:02:03'), findsOneWidget);
+      await tester.tap(find.text('I’m here'));
+      expect(s.sent, ['at 3723.0']);
+      await tester.tap(find.textContaining('Start 3-2-1'));
+      expect(s.sent, ['at 3723.0', 'countdown 3723.0']);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     for (final host in [false, true]) {
       testWidgets('paused controls work before calibration (host=$host)', (
@@ -438,6 +590,7 @@ void main() {
       expect(find.text('3'), findsOneWidget);
       s.status = ConnectionStatus.reconnecting;
       s.nowMs = 13000;
+      s.changed();
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('Play!'), findsNothing);
       expect(find.text('Press play in Netflix now.'), findsNothing);
@@ -453,9 +606,11 @@ void main() {
       expect(find.text('Get ready'), findsOneWidget);
       expect(find.text('Open in Netflix'), findsOneWidget);
       expect(find.text('Stranger Things'), findsOneWidget);
-      s.nowMs = 12000;
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('2'), findsOneWidget);
+      for (final (wait, beat) in [(500, '3'), (1000, '2')]) {
+        s.nowMs += wait;
+        await tester.pump(Duration(milliseconds: wait));
+        expect(find.text(beat), findsOneWidget);
+      }
       final instruction = find.text(
         'Press play in Netflix when the countdown ends.',
       );
@@ -463,18 +618,130 @@ void main() {
         tester.getTopLeft(instruction).dy,
         lessThan(tester.getTopLeft(find.text('+1')).dy),
       );
-      s.nowMs = 10000 + countdownMs + 200;
-      await tester.pump(const Duration(milliseconds: 250));
+      s.nowMs += 1000;
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('1'), findsOneWidget);
+      s.nowMs += 1000;
+      await tester.pump(const Duration(seconds: 1));
       expect(find.text('Play!'), findsOneWidget);
       expect(find.text('Press play in Netflix now.'), findsOneWidget);
-      s.nowMs = 10000 + countdownMs + 5000;
-      await tester.pump(const Duration(milliseconds: 250));
+      s.nowMs += 1499;
+      await tester.pump(const Duration(milliseconds: 1499));
+      expect(find.text('Play!'), findsOneWidget);
+      s.nowMs += 1;
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(find.text('Play!'), findsNothing);
+      s.nowMs += 3500;
+      await tester.pump(const Duration(milliseconds: 3500));
       expect(find.text('12:39'), findsWidgets);
       expect(find.text('Your manual time'), findsOneWidget);
       expect(find.byKey(const ValueKey('host-clock')), findsOneWidget);
       expect(find.text('You’re in sync with the host'), findsNothing);
       expect(find.text('Room clock running'), findsOneWidget);
     });
+
+    testWidgets(
+      'moving time rebases at confirmation and follows the live clock',
+      (tester) async {
+        final s = await pumpPanel(
+          tester,
+          state: _state(),
+          now: 10000,
+          host: false,
+        );
+        await tester.tap(find.byTooltip('Edit manual time'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '4218');
+        await tester.pump();
+        s.nowMs = 12500;
+        await tester.tap(find.text('Use time'));
+        await tester.pumpAndSettle();
+        expect(find.text('42:18'), findsOneWidget);
+        expect(find.textContaining('Start 3-2-1'), findsNothing);
+        expect(s.sent, isEmpty);
+        s.nowMs += 1250;
+        await tester.tap(find.text('I’m here'));
+        expect(s.sent, ['at 2539.25']);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets('manual time cannot share beyond the cap even between frames', (
+      tester,
+    ) async {
+      final s = await pumpPanel(
+        tester,
+        state: _state(position: 172800),
+        now: 10000,
+      );
+      await tester.tap(find.text('I’m here'));
+      s.nowMs++;
+      await tester.tap(find.text('I’m here'));
+      await tester.tap(find.textContaining('Start 3-2-1'));
+      expect(s.sent, ['at 172800.0']);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets(
+      'visible clock changes at the next second and skips idle frames',
+      (tester) async {
+        final s = await pumpPanel(tester, state: _state(), now: 10250);
+        final start = s.clockReads;
+        for (final step in [200, 200, 200, 149]) {
+          s.nowMs += step;
+          await tester.pump(Duration(milliseconds: step));
+        }
+        expect(s.clockReads, start);
+        expect(find.text('12:34'), findsWidgets);
+        s.nowMs += 1;
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(find.text('12:35'), findsWidgets);
+        expect(s.clockReads, start + 1);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'a hidden panel stops moving clock and report timers, then catches up',
+      (tester) async {
+        final s = await pumpPanel(tester, state: _state(), now: 10000);
+        s.positionReports['u2'] = const PositionReport(
+          from: 'u2',
+          pos: 754,
+          at: 10000,
+        );
+        final visible = ValueNotifier(true);
+        addTearDown(visible.dispose);
+        await tester.pumpWidget(
+          app(
+            await testPrefs(),
+            Scaffold(
+              body: SingleChildScrollView(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: visible,
+                  builder: (_, show, _) => Offstage(
+                    offstage: !show,
+                    child: CompanionPanel(session: s, visible: show),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(find.text('Reported just now'), findsOneWidget);
+        visible.value = false;
+        await tester.pump();
+        final start = s.clockReads;
+        s.nowMs += 30000;
+        await tester.pump(const Duration(seconds: 30));
+        expect(s.clockReads, start);
+        visible.value = true;
+        await tester.pump();
+        expect(find.text('Older report · 30s ago'), findsOneWidget);
+        expect(find.text('13:04'), findsWidgets);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
 
     testWidgets('the stepper reports a position and advises', (tester) async {
       final s = await pumpPanel(
@@ -510,7 +777,8 @@ void main() {
       await tester.pump();
       expect(find.text('12:24'), findsOneWidget);
       s.state = _state(position: 744, refTime: countdownMs, version: 5);
-      await tester.pump(const Duration(milliseconds: 250));
+      s.changed();
+      await tester.pump();
       expect(
         tester.widget<Text>(find.byKey(const ValueKey('my-clock'))).data,
         '12:24',
@@ -539,7 +807,8 @@ void main() {
       s.status = ConnectionStatus.reconnecting;
       pause();
       report();
-      await tester.pump(const Duration(milliseconds: 250));
+      s.changed();
+      await tester.pump();
       expect(s.sent, isEmpty);
       expect(
         tester
@@ -815,12 +1084,14 @@ void main() {
         now: -86400000,
       );
       s.client.clock.reset();
-      await tester.pump(const Duration(milliseconds: 250));
+      s.changed();
+      await tester.pump();
       expect(find.byKey(const ValueKey('countdown')), findsNothing);
       expect(find.text('Calibrating clock…'), findsOneWidget);
       s.nowMs = 12000;
       s.client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
-      await tester.pump(const Duration(milliseconds: 250));
+      s.changed();
+      await tester.pump();
       expect(find.text('2'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });

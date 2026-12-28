@@ -57,6 +57,35 @@ void main() {
   });
   tearDown(() => session.dispose());
 
+  test(
+    'only a fresh welcome and valid calibration restore playback readiness',
+    () {
+      var readyCount = 0;
+      session.addListener(() {
+        if (session.ready && session.clockReady) readyCount++;
+      });
+      const pong = Pong(clientSent: 100, serverTime: 100);
+      for (final clockFirst in [false, true]) {
+        socket.report(ConnectionStatus.connected);
+        if (!clockFirst) socket.welcome();
+        final before = readyCount;
+        socket.clock.addSample(sentMs: 100, serverMs: 100, receivedMs: 99);
+        socket.frames.add(pong);
+        expect(session.clockReady, isFalse);
+        socket.clock.addSample(sentMs: 100, serverMs: 100, receivedMs: 101);
+        socket.frames.add(pong);
+        if (clockFirst) {
+          expect(readyCount, before);
+          socket.welcome();
+        }
+        socket.frames.add(pong);
+        expect(readyCount, before + 1);
+        socket.clock.reset();
+        socket.report(ConnectionStatus.reconnecting);
+      }
+    },
+  );
+
   test('chat waits for a fresh welcome after every connection', () {
     socket.report(ConnectionStatus.connected);
     expect(session.ready, isFalse);

@@ -75,7 +75,7 @@ void main() {
       '47:59:59': 172799,
       '48:00:00': 172800,
     }.entries) {
-      expect(parseCompanionTime(entry.key), entry.value);
+      expect(parseCompanionStartTime(entry.key), entry.value);
     }
     for (final invalid in [
       '',
@@ -83,6 +83,9 @@ void main() {
       '12',
       '1:2',
       '1:02',
+      '4218',
+      '10203',
+      '480000',
       '60:00',
       '00:60',
       '0:60:00',
@@ -97,7 +100,7 @@ void main() {
       'NaN',
       '000:00:00',
     ]) {
-      expect(parseCompanionTime(invalid), isNull, reason: invalid);
+      expect(parseCompanionStartTime(invalid), isNull, reason: invalid);
     }
   });
 

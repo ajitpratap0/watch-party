@@ -41,6 +41,7 @@ class WatchControls extends StatefulWidget {
     required super.key,
     required this.session,
     required this.position,
+    required this.readPosition,
     required this.canAct,
     required this.beginControl,
     required this.manual,
@@ -48,6 +49,7 @@ class WatchControls extends StatefulWidget {
 
   final PartySession session;
   final double position;
+  final double Function() readPosition;
   final bool Function() canAct;
   final bool Function() beginControl;
   final bool manual;
@@ -226,12 +228,16 @@ class _WatchControlsState extends State<WatchControls> {
           (!state.playing && position != widget.position)) {
         return;
       }
+      // A playing clock can cross a second or the 48-hour limit between
+      // the last visible tick and this tap, including after confirmation.
+      final live = widget.readPosition();
+      if (!live.isFinite || live < 0 || live > maxReportPosition) return;
       final latest = waiting();
       if (latest.isNotEmpty && !setEquals(confirmation, latest)) {
         setState(() => _confirm = latest);
       } else if (widget.beginControl()) {
         setState(() => _confirm = null);
-        session.startWatchCountdown(position, delay);
+        session.startWatchCountdown(live, delay);
       }
     }
 

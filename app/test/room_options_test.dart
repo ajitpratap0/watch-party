@@ -120,7 +120,12 @@ void main() {
     await voice.dispose();
   });
 
-  Future<void> mount(WidgetTester tester, {bool joinMuted = false}) async {
+  Future<void> mount(
+    WidgetTester tester, {
+    bool joinMuted = false,
+    ValueChanged<ChatMessage>? onMessageAction,
+    ValueChanged<ScrollMetrics>? onChatViewportChanged,
+  }) async {
     tester.view.physicalSize = phone * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -141,6 +146,8 @@ void main() {
           health: health,
           voice: voice,
           events: const [],
+          onMessageAction: onMessageAction,
+          onChatViewportChanged: onChatViewportChanged,
           chatInput: chat,
           videoInput: video,
           onSend: () {},
@@ -153,6 +160,72 @@ void main() {
       ),
     );
   }
+
+  testWidgets('disabled chat clears the displayed history across welcomes', (
+    tester,
+  ) async {
+    client.welcome();
+    await mount(tester);
+    final message = ChatReceived(
+      ChatMessage(
+        id: 'first',
+        from: session.me!,
+        text: 'Previously visible',
+        at: 1,
+      ),
+    );
+    client.incoming.add(message);
+    await tester.pump();
+    expect(find.text('Previously visible'), findsOneWidget);
+    client.welcome(chatOn: false);
+    client.incoming.add(message);
+    await tester.pump();
+    expect(session.chat, isEmpty);
+    expect(find.byTooltip('Send'), findsNothing);
+    client.welcome(chatOn: true);
+    await tester.pump();
+    expect(find.text('Previously visible'), findsNothing);
+    expect(find.byTooltip('Send'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'message action follows the ID and scrolling reports viewport changes',
+    (tester) async {
+      client.welcome();
+      final selected = <ChatMessage>[];
+      final viewports = <ScrollMetrics>[];
+      await mount(
+        tester,
+        onMessageAction: selected.add,
+        onChatViewportChanged: viewports.add,
+      );
+      for (var i = 0; i < 40; i++) {
+        client.incoming.add(
+          ChatReceived(
+            ChatMessage(id: 'm$i', from: session.me!, text: 'Same text', at: 1),
+          ),
+        );
+      }
+      await tester.pump();
+      final message = find.byKey(const ValueKey('m39'));
+      final element = tester.element(message);
+      client.incoming.add(
+        ChatReceived(
+          ChatMessage(id: 'm40', from: session.me!, text: 'Same text', at: 1),
+        ),
+      );
+      await tester.pump();
+      expect(tester.element(message), same(element));
+      await tester.longPress(message);
+      expect(selected.single.id, 'm39');
+      await tester.drag(find.byType(ListView), const Offset(0, 120));
+      // The fake socket keeps the indeterminate connection bar animating.
+      await tester.pump();
+      expect(viewports.last.pixels, greaterThan(0));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   test('disabled chat blocks sends but preserves room reactions', () {
     client.welcome(chatOn: false);

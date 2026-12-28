@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/party/party_screen.dart';
+import 'package:watch_party/party/reaction_overlay.dart';
 import 'package:watch_party/sync/party_client.dart';
 import 'package:watch_party/sync/protocol.dart';
+import 'package:watch_party/ui/glass.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import 'support/harness.dart';
@@ -78,7 +80,7 @@ void main() {
           title: 'Movie night',
           clientFactory: () => client,
           playerFactory: _Player.new,
-          playerBuilder: (_) => const SizedBox.shrink(),
+          playerBuilder: (_) => const SizedBox.shrink(key: ValueKey('player')),
         ),
       ),
     );
@@ -98,6 +100,157 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   }
+
+  testWidgets('busy chat leaves the player and room controls alone', (
+    tester,
+  ) async {
+    await mount(tester);
+    final session = room(tester).session;
+    final viewers = [
+      _Client.me,
+      _Client.guest,
+      for (var i = 2; i < 8; i++) Member(id: 'u$i', name: 'Viewer $i'),
+    ];
+    client.incoming.add(MembersUpdate(viewers, host: 'me'));
+    await tester.pump();
+    expect(find.text('8 here'), findsOneWidget);
+    expect(find.text('Viewer 7 joined the room'), findsOneWidget);
+
+    final media = find.byKey(const ValueKey('room-media'));
+    final player = find.byWidget(room(tester).player);
+    final playerElement = tester.element(player);
+    final controls = find.byKey(const ValueKey('room-actions'));
+    final mediaElement = tester.element(media);
+    final controlsElement = tester.element(controls);
+    final now = DateTime.now().millisecondsSinceEpoch + 1000;
+    void deliver(int i) => client.incoming.add(
+      ChatReceived(
+        ChatMessage(
+          id: 'm$i',
+          from: viewers[i % viewers.length],
+          text: 'Message $i',
+          at: now + i,
+        ),
+      ),
+    );
+    var mediaBuilds = 0;
+    var playerBuilds = 0;
+    var controlsBuilds = 0;
+    final initialOrderings = session.roomChat.orderingCount;
+    final previous = debugOnRebuildDirtyWidget;
+    debugOnRebuildDirtyWidget = (element, builtOnce) {
+      previous?.call(element, builtOnce);
+      if (identical(element, mediaElement)) mediaBuilds++;
+      if (identical(element, playerElement)) playerBuilds++;
+      if (identical(element, controlsElement)) controlsBuilds++;
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = previous);
+
+    for (var i = 0; i < 200; i++) {
+      deliver(i);
+      if (i % 20 == 19) await tester.pump();
+    }
+    expect(session.chat.length, 200);
+    expect(find.text('Message 199'), findsOneWidget);
+    client.incoming.add(
+      const ReactionReceived(from: 'guest', emoji: '🔥', at: 0),
+    );
+    await tester.pump();
+    expect(
+      tester.state<ReactionOverlayState>(find.byType(ReactionOverlay)).visible,
+      hasLength(1),
+    );
+    deliver(200);
+    await tester.pump();
+    expect(session.chat.length, 200);
+    expect(session.chat.first.id, 'm1');
+    expect(find.text('Message 200'), findsOneWidget);
+    expect((mediaBuilds, playerBuilds, controlsBuilds), (0, 0, 0));
+    expect(tester.element(media), same(mediaElement));
+    expect(tester.element(controls), same(controlsElement));
+    final chatOrderings = session.roomChat.orderingCount;
+    expect(chatOrderings - initialOrderings, lessThanOrEqualTo(11));
+
+    InitialsAvatar avatar(String name) => tester
+        .widgetList<InitialsAvatar>(
+          find.descendant(
+            of: find.byType(ListView),
+            matching: find.byType(InitialsAvatar),
+          ),
+        )
+        .firstWhere((avatar) => avatar.name == name);
+    expect(avatar('Me').ring, isNotNull);
+    expect(avatar('Viewer 7').ring, isNull);
+    for (var i = 0; i < 10; i++) {
+      client.incoming.add(const VoiceUpdate([]));
+      await tester.pump();
+    }
+    client.incoming.add(MembersUpdate(viewers, host: 'u7'));
+    await tester.pump();
+    expect(avatar('Me').ring, isNull);
+    expect(avatar('Viewer 7').ring, isNotNull);
+    expect(session.roomChat.orderingCount, chatOrderings);
+    client.incoming.add(
+      MembersUpdate([...viewers]..remove(_Client.guest), host: 'u7'),
+    );
+    await tester.pump();
+    expect(find.text('7 here'), findsOneWidget);
+    expect(room(tester).events.last.text, 'Guest left');
+    expect(tester.element(player), same(playerElement));
+    debugOnRebuildDirtyWidget = previous;
+    expect(playerBuilds, 0);
+    expect(mediaBuilds, lessThanOrEqualTo(12));
+    expect(controlsBuilds, lessThanOrEqualTo(10));
+    expect(
+      session.roomChat.orderingCount - initialOrderings,
+      lessThanOrEqualTo(12),
+    );
+    await dispose(tester);
+  });
+
+  testWidgets(
+    'a reader keeps their scroll position, focus and draft on arrival',
+    (tester) async {
+      await mount(tester);
+      void deliver(int i) => client.incoming.add(
+        ChatReceived(
+          ChatMessage(
+            id: 'm$i',
+            from: _Client.guest,
+            text: 'Message $i',
+            at: i,
+          ),
+        ),
+      );
+      for (var i = 0; i < 50; i++) {
+        deliver(i);
+      }
+      await tester.pump();
+      final controller = room(tester).chatInput;
+      final field = find.byWidgetPredicate(
+        (w) => w is TextField && w.controller == controller,
+      );
+      await tester.enterText(field, 'Unsent draft');
+      await tester.pump();
+      final focus = FocusManager.instance.primaryFocus!;
+      final list = find.byType(ListView);
+      final scroll = tester
+          .state<ScrollableState>(
+            find.descendant(of: list, matching: find.byType(Scrollable)),
+          )
+          .position;
+      scroll.jumpTo(450);
+      await tester.pump();
+      final before = scroll.pixels;
+      expect(before, greaterThan(0));
+      deliver(50);
+      await tester.pump();
+      expect(scroll.pixels, before);
+      expect(FocusManager.instance.primaryFocus, same(focus));
+      expect(room(tester).chatInput.text, 'Unsent draft');
+      await dispose(tester);
+    },
+  );
 
   testWidgets(
     'a rejected chat can be reviewed without replacing a newer draft',

@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_party/api/api_client.dart';
+import 'package:watch_party/party/companion_time.dart';
 import 'package:watch_party/party/party_session.dart';
 import 'package:watch_party/sync/party_client.dart';
 import 'package:watch_party/sync/protocol.dart';
@@ -294,6 +295,9 @@ void main() {
     host.seek(60);
     await until(() => guest.state.position == 60);
     await _report(host, guest, 60);
+    // Keep the three reports after reconnect within the Worker burst limit.
+    await _report(guest, host, parseCompanionTime('4218')!.toDouble());
+    expect(host.positionReports[guestId]?.pos, 2538);
     await _report(guest, host, 64);
     final oldGuestReport = guest.positionReports[guestId]!;
     final oldHostReport = guest.positionReports[host.me!.id]!;
@@ -353,5 +357,9 @@ void main() {
     expect(host.positionReports.keys, [guestId]);
     expect(guest.positionReports.keys, [guestId]);
     expect(host.positionReports[guestId]?.pos, 5);
+    await _report(guest, host, parseCompanionTime('48:00:00')!.toDouble());
+    expect(host.positionReports.keys, [guestId]);
+    expect(guest.positionReports.keys, [guestId]);
+    expect(host.positionReports[guestId]?.pos, 172800);
   }, skip: base == null ? 'set WP_API to run against a server' : false);
 }

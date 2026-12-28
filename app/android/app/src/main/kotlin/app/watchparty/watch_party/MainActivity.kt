@@ -3,16 +3,23 @@ package app.watchparty.watch_party
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val shares = NetflixShareInbox()
     private var shareChannel: MethodChannel? = null
+    private var networkChannel: EventChannel? = null
+    private var networkChanges: NetworkChanges? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Flutter plugins can inspect the launch intent during super.onCreate.
@@ -94,12 +101,24 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        getSystemService(ConnectivityManager::class.java)?.let { connectivity ->
+            networkChanges = NetworkChanges(connectivity)
+            networkChannel = EventChannel(
+                flutterEngine.dartExecutor.binaryMessenger,
+                "app.watchparty/network_changes",
+            ).also { it.setStreamHandler(networkChanges) }
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         shareChannel?.setMethodCallHandler(null)
         shareChannel = null
         shares.setScope(null)
+        networkChannel?.setStreamHandler(null)
+        networkChanges?.onCancel(null)
+        networkChannel = null
+        networkChanges = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -121,5 +140,39 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         const val INVITE_CHANNEL_ID = "party_invites"
+    }
+}
+
+/** Only signal a new default path. The room socket checks reachability itself. */
+private class NetworkChanges(private val connectivity: ConnectivityManager) : EventChannel.StreamHandler {
+    private val main = Handler(Looper.getMainLooper())
+    private var callback: ConnectivityManager.NetworkCallback? = null
+
+    override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+        onCancel(null)
+        val listener = object : ConnectivityManager.NetworkCallback() {
+            private var initial = true
+
+            override fun onAvailable(network: Network) {
+                main.post {
+                    if (callback !== this) return@post
+                    if (!initial) events.success(null)
+                    initial = false
+                }
+            }
+        }
+        try {
+            connectivity.registerDefaultNetworkCallback(listener)
+            callback = listener
+        } catch (_: RuntimeException) {
+            // Registration can fail at the system callback limit. Keep the normal watchdog.
+            events.error("unavailable", "Path monitoring unavailable", null)
+        }
+    }
+
+    override fun onCancel(arguments: Any?) {
+        val listener = callback ?: return
+        callback = null
+        connectivity.unregisterNetworkCallback(listener)
     }
 }

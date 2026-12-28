@@ -201,6 +201,19 @@ void main() {
       for (var i = 0; i < 2; i++) {
         player.fullscreen(true);
         await tester.pump();
+        session.roomChat.add(
+          ChatMessage(
+            id: 'm$i',
+            from: session.me!,
+            text: 'Covered message $i',
+            at: i,
+          ),
+        );
+        await tester.pump();
+        expect(
+          semanticsText(tester).join(),
+          isNot(contains('Covered message $i')),
+        );
         expectRoomControls(tester, false);
         expect(surface.currentState, same(originalSurface));
         expect(
@@ -209,6 +222,7 @@ void main() {
         );
         player.fullscreen(false);
         await tester.pump();
+        expect(semanticsText(tester).join(), contains('Covered message $i'));
         expectRoomControls(tester, true);
         expect(surface.currentState, same(originalSurface));
         expect(

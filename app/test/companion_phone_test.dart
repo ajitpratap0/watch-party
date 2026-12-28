@@ -141,6 +141,61 @@ void main() {
     }
   }
 
+  testWidgets(
+    'invalid manual time stays visible and cannot be accepted or shared',
+    (tester) async {
+      final session = _Session();
+      addTearDown(session.dispose);
+      const me = Member(id: 'me', name: 'Tester');
+      session.show(
+        members: const [me],
+        me: me,
+        host: 'other',
+        state: const PlaybackState(
+          mediaId: 'nf:first',
+          playing: false,
+          position: 1,
+          refTime: 0,
+          rate: 1,
+          version: 1,
+        ),
+      );
+      await tester.pumpWidget(
+        app(
+          await testPrefs(),
+          Scaffold(body: CompanionPanel(session: session)),
+        ),
+      );
+      await tester.tap(find.text('Manual time'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Edit manual time'));
+      await tester.pumpAndSettle();
+      for (final entry in ['12:60', '-1', '48:00:01', '42:18x']) {
+        await tester.enterText(find.byType(TextField), entry);
+        await tester.pump();
+        expect(find.text(entry), findsOneWidget);
+        expect(
+          tester
+              .widget<TextButton>(find.widgetWithText(TextButton, 'Use time'))
+              .onPressed,
+          isNull,
+        );
+        expect(find.textContaining('Preview '), findsNothing);
+      }
+      await tester.enterText(find.byType(TextField), '42:18');
+      await tester.pump();
+      expect(find.text('Preview 42:18'), findsOneWidget);
+      await tester.tap(find.text('Use time'));
+      await tester.pumpAndSettle();
+      expect(session.sent, isEmpty);
+      await tester.tap(find.text('−1'));
+      await tester.pump();
+      await tester.tap(find.text('I’m here'));
+      expect(session.sent, ['at 2537.0']);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   for (final host in [true, false]) {
     testWidgets(
       'companion reactions stay visible for ${host ? 'host' : 'guest'} across media changes',

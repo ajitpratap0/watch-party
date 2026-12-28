@@ -21,6 +21,10 @@ class _Client extends PartyClient {
   final sent = <Map<String, Object?>>[];
   int starts = 0;
   int closes = 0;
+  int probes = 0;
+
+  @override
+  void probeConnection() => probes++;
 
   @override
   Stream<ServerMessage> get messages => incoming.stream;
@@ -182,7 +186,11 @@ class _RoomHarness {
   int created = 0;
   static const members = [Member(id: 'me', name: 'Me')];
 
-  Future<void> mount(WidgetTester tester, {bool playing = false}) async {
+  Future<void> mount(
+    WidgetTester tester, {
+    bool playing = false,
+    Stream<void>? networkChanges = const Stream.empty(),
+  }) async {
     tester.view.physicalSize = const Size(1000, 1800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -202,6 +210,7 @@ class _RoomHarness {
           code: 'ABCDEFGH',
           title: 'Movie night',
           clientFactory: () => client,
+          networkChanges: networkChanges,
           playerFactory: () => players[created++],
           playerBuilder: _Renderer.new,
         ),
@@ -254,6 +263,59 @@ class _RoomHarness {
 }
 
 void main() {
+  testWidgets('path changes probe only a foreground room and detach on exit', (
+    tester,
+  ) async {
+    late MockStreamHandlerEventSink paths;
+    var cancelled = false;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+      const EventChannel('app.watchparty/network_changes'),
+      MockStreamHandler.inline(
+        onListen: (_, events) {
+          paths = events;
+        },
+        onCancel: (_) {
+          cancelled = true;
+        },
+      ),
+    );
+    final room = _RoomHarness([_Player()]);
+    await room.mount(tester, networkChanges: null);
+    expect(room.client.probes, 0);
+    paths.success(null);
+    await tester.pump();
+    expect(room.client.probes, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    paths.success(null);
+    await tester.pump();
+    expect(room.client.probes, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    expect(room.client.probes, 2);
+    await room.dispose(tester);
+    expect(cancelled, isTrue);
+  });
+
+  testWidgets('a foreground return probes only the mounted room', (
+    tester,
+  ) async {
+    final room = _RoomHarness([_Player()]);
+    await room.mount(tester);
+    expect(room.client.probes, 0);
+    void resume() {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+
+    resume();
+    await tester.pump();
+    expect(room.client.probes, 1);
+    await room.dispose(tester);
+    resume();
+    await tester.pump();
+    expect(room.client.probes, 1);
+  });
+
   for (final host in ['me', 'other']) {
     for (final operation in ['cue', 'load', 'seek', 'play', 'pause']) {
       for (final timeout in [false, true]) {

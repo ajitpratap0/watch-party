@@ -78,9 +78,10 @@ class FakeSession extends PartySession {
     this.members = members;
     this.me = me;
     hostId = host;
-    this.chat
-      ..clear()
-      ..addAll(chat);
+    roomChat.clear();
+    for (final message in chat) {
+      roomChat.add(message);
+    }
     voicePeers = voice;
     this.status = status;
     if (state != null) this.state = state;

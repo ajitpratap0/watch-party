@@ -70,10 +70,52 @@ Keep the host and title unchanged during each ten-minute drift capture. Copy rep
 |---|---|---|
 | Start, pause, seek, resume | Each follows within 1 s: `—` | `—` |
 | Wi-Fi → mobile | Native playback returns in sync within 5 s: `—` | `—` |
+| Mobile → Wi-Fi and foreground return | Repeat for host and guest. Time from the switch to the first synchronized picture. Record reconnects on a healthy slow path and unexpected host changes. | `—` |
 | Guest offline → host changes title and seeks while paused → guest returns → first Play | New title, position and host match. Picture advances from restored position: `—` | `—` |
 | Deliberate host departure / handover | New host controls both phones. Check a second device on the same account. `—` | `—` |
 | Background / fullscreen return / restart and manual rejoin | Native picture and room clock agree. Unsent input survives in-room return: `—` | `—` |
 | Genuine startup stall → Retry player | Trigger / wait / recovered picture and position / retained room, draft and voice state `—` | Without a startup stall record NOT RUN. Record command stalls separately. For crashes include OS, WebView, exit reason and mic state in redacted logs. |
+
+### Comparing room performance
+
+Use the same Worker and device for each pair. Alternate the baseline and
+candidate order across three pairs per phone. Match brightness, network,
+starting battery and thermal state. Keep signed playback results separate
+from profile builds. Record UI and raster frame times, missed frames, CPU,
+peak memory, energy and corrections during each scenario.
+
+| Scenario / device / run order | Median and p95 frame times / missed frames | CPU / memory / energy / thermal changes | Corrections / gaps / result |
+|---|---|---|---|
+| Network switch and foreground return | `—` | `—` | `—` |
+| Companion clock while paused, moving and hidden | `—` | `—` | `—` |
+| Eight viewers with a busy chat and a playing video | `—` | `—` | `—` |
+
+### Companion time entry
+
+Use a fictional title and begin each attempt 25 seconds behind the target.
+Alternate typing and stepping. Try a paused target of `42:18` and a moving
+target starting at `1:02:03`. Record the visible reference at the moment of
+reporting. Confirm that editing alone sends nothing, only the host can start
+the countdown and both phones agree on the Play cue. Repeat with large text,
+the keyboard open and TalkBack or VoiceOver.
+
+| Phone / role / mode / method | Time to confirm / actions / errors | Target / reported time / difference | Preview and countdown announcements / result |
+|---|---|---|---|
+| `—` | `—` | `—` | `—` |
+
+### Busy chat
+
+Repeat the [widget replay](../app/test/room_delivery_test.dart) with
+fictional messages on the profile builds. After warm-up, send ten batches
+of 20 messages, a reaction and message 201. Exercise voice updates, a
+handover and a departure. Check draft, focus and scroll position, row order
+and host badges, then enter and exit fullscreen. Keep chat-only frames
+separate from membership changes. Count player and controls rebuilds and
+timeline sorts alongside the frame data above.
+
+| Phone / build / replay | Chat-only rebuilds / total rebuilds | Sorts / evictions | Draft / focus / scroll / playback / result |
+|---|---|---|---|
+| `—` | `—` | `—` | `—` |
 
 ## Invitations, ownership and beta journeys
 

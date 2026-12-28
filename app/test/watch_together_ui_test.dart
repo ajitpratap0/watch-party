@@ -213,6 +213,58 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('manual countdown reads a moving clock at the tap', (
+    tester,
+  ) async {
+    await mount(tester, host: true, playing: true);
+    await tap(tester, 'Manual time');
+    await tap(tester, '+10');
+    room.now += 800;
+    await tap(tester, 'Start from 12:10');
+    expect(room.sent, ['start 730.8 3500']);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a moving start beyond the manual limit is rejected at the tap', (
+    tester,
+  ) async {
+    await mount(tester, host: true);
+    room.playback(playing: true, position: 172800);
+    await tester.pump();
+    await tap(tester, 'Manual time');
+    room.now += 800;
+    await tap(tester, 'Start from 48:00:00');
+    expect(room.sent, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'a long countdown shows each beat and rejects late cancellation',
+    (tester) async {
+      await mount(tester, host: true);
+      room.playback(playing: true, ref: room.now + 15000);
+      await tester.pump();
+      for (var beat = 15; beat > 0; beat--) {
+        expect(find.text('$beat'), findsOneWidget);
+        room.now += 1000;
+        if (beat == 1) {
+          tester
+              .widget<OutlinedButton>(
+                find.widgetWithText(OutlinedButton, 'Cancel countdown'),
+              )
+              .onPressed!();
+          expect(room.sent, isEmpty);
+        }
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.text('Play!'), findsOneWidget);
+      room.now += 1000;
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Play!'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('a hidden manual offset cannot change the shared start', (
     tester,
   ) async {
@@ -236,7 +288,10 @@ void main() {
         .onPressed!;
     room.client.clock.reset();
     start();
-    await tester.pump(const Duration(milliseconds: 200));
+    expect(room.sent, isEmpty);
+    // The real session notifies listeners when it refreshes calibration.
+    room.update();
+    await tester.pump();
     expect(room.sent, isEmpty);
     expect(find.text('Checking readiness…'), findsOneWidget);
     room.watchReadiness['a'] = 'wait';

@@ -109,12 +109,12 @@ void main() {
     expect(find.text('Reported just now'), findsOneWidget);
 
     session.now += 29000;
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(seconds: 29));
     expect(find.text('Reported 29s ago'), findsOneWidget);
     expect(find.textContaining('Older report'), findsNothing);
 
     session.now += 1000;
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(seconds: 1));
     expect(find.text('Older report · 30s ago'), findsOneWidget);
     expect(
       find.bySemanticsLabel('Priya +4s, Older report · 30s ago'),
@@ -122,7 +122,7 @@ void main() {
     );
 
     session.now += 60000;
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(seconds: 60));
     expect(find.text('Older report · 1m 30s ago'), findsOneWidget);
     expect(find.text('Priya +4s'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -160,6 +160,29 @@ void main() {
     await tester.pump();
     expect(find.text('Report time unavailable'), findsOneWidget);
     expect(find.text('Reported just now'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a reconnect between frames invalidates the open manual editor', (
+    tester,
+  ) async {
+    final (socket, _) = await mount(tester);
+    await tester.tap(find.byTooltip('Edit manual time'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '42:18');
+    await tester.pump();
+    final confirm = tester
+        .widget<TextButton>(find.widgetWithText(TextButton, 'Use time'))
+        .onPressed!;
+    socket.connection(ConnectionStatus.reconnecting);
+    socket.connection(ConnectionStatus.connected);
+    socket.welcome();
+    confirm();
+    await tester.pumpAndSettle();
+    expect(find.text('42:18'), findsNothing);
+    expect(socket.sent, isEmpty);
+    await tester.tap(find.text('I’m here'));
+    expect(socket.sent, [Outgoing.at(60)]);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
