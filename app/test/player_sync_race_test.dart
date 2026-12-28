@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_party/party/party_session.dart';
 import 'package:watch_party/party/player_sync.dart';
+import 'package:watch_party/sync/correction_trace.dart';
 import 'package:watch_party/sync/party_client.dart';
 import 'package:watch_party/sync/protocol.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
@@ -153,6 +154,104 @@ void main() {
   });
   void update(PlaybackState next) =>
       client.incoming.add(StateUpdate(next, by: 'host'));
+
+  test('trace is off by default', () {
+    expect(sync.trace, isNull);
+  });
+
+  for (final exclusion in <TraceExclusion?>[
+    null,
+    TraceExclusion.buffering,
+    TraceExclusion.seekRace,
+    TraceExclusion.staleClock,
+    TraceExclusion.mediaChanged,
+    TraceExclusion.handover,
+    TraceExclusion.interrupted,
+  ]) {
+    testWidgets('shadow guest correction with $exclusion', (tester) async {
+      sync.dispose();
+      final now = tester.binding.clock.now;
+      final start = now().millisecondsSinceEpoch;
+      client.clock.reset();
+      client.clock.addSample(sentMs: start, serverMs: start, receivedMs: start);
+      sync = PlayerSync(session, player, now: now, traceEnabled: true);
+      try {
+        player.value = YoutubePlayerValue(playerState: PlayerState.playing);
+        update(state('dQw4w9WgXcQ', 1, playing: true));
+        await tester.runAsync(() => pumpEventQueue());
+        await tester.pump();
+        for (var i = 0; i < 3; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        if (exclusion == TraceExclusion.interrupted) {
+          player.seeking = Completer<void>();
+        }
+        client.serverTimeMs = 5000;
+        await tester.pump(const Duration(seconds: 1));
+        expect(player.targets.last, ('seek', 5.1));
+        if (exclusion == TraceExclusion.interrupted) {
+          try {
+            await tester.pump(const Duration(seconds: 6));
+            expect(
+              sync.trace!.rows.single.exclusion,
+              TraceExclusion.interrupted,
+            );
+            expect(sync.commandPending.value, isTrue);
+            expect(player.calls, ['load:dQw4w9WgXcQ', 'seek']);
+          } finally {
+            player.seeking!.complete();
+            await tester.pump();
+          }
+          return;
+        }
+        final prior = sync.stats.samples.length;
+        player.position = 5.05;
+        switch (exclusion) {
+          case TraceExclusion.buffering:
+            player.changes.add(
+              YoutubePlayerValue(playerState: PlayerState.buffering),
+            );
+            player.changes.add(player.value);
+          case TraceExclusion.seekRace:
+            await sync.tryManualResync(() async {});
+          case TraceExclusion.staleClock:
+            client.clock.reset();
+            client.clock.addSample(
+              sentMs: start,
+              serverMs: start,
+              receivedMs: start,
+            );
+          case TraceExclusion.mediaChanged:
+            update(state('aqz-KE-bpKQ', 2, playing: true));
+          case TraceExclusion.handover:
+            client.incoming.add(const MembersUpdate([], host: 'guest'));
+            client.incoming.add(const MembersUpdate([], host: 'host'));
+          default:
+            break;
+        }
+        await tester.pump(const Duration(seconds: 1));
+        if (exclusion == null) {
+          expect(sync.trace!.rows, isEmpty);
+          expect(sync.stats.samples, hasLength(prior));
+        }
+        await tester.pump(const Duration(seconds: 1));
+        final row = sync.trace!.rows.single;
+        expect(row.exclusion, exclusion);
+        expect(row.appliedLeadMs, 100);
+        if (exclusion == null) {
+          expect(row.readMs! - row.commandMs, 2000);
+          expect(row.errorMs, 50);
+          expect(player.calls, ['load:dQw4w9WgXcQ', 'seek']);
+          expect(sync.stats.samples, hasLength(prior + 1));
+        } else {
+          expect(row.targetMs, isNull);
+        }
+        expect(client.sent, isEmpty);
+      } finally {
+        sync.dispose();
+      }
+    });
+  }
 
   const rejoinWelcome = Welcome(
     you: Member(id: 'me', name: 'Me'),

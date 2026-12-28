@@ -35,9 +35,54 @@ class RoomChat extends ChangeNotifier {
   int get orderingCount => _orderingCount;
   int _orderingCount = 0;
 
+  // A cursor alone would count unseen rows skipped by a fling. Keep the
+  // outstanding IDs too, bounded by the same in-memory window as the chat.
+  final _unseen = <String>{};
+  Iterable<ChatMessage> get unread =>
+      _messages.where((message) => _unseen.contains(message.id));
+  int get unreadCount => _unseen.length;
+  String? _lastVisibleId;
+  String? get lastVisibleId => _lastVisibleId;
+  bool _hasGap = false;
+  bool get hasGap => _hasGap;
+  int _revision = 0;
+  int get revision => _revision;
+
+  void markVisible(Set<String> ids) {
+    final before = unreadCount;
+    for (final message in _messages) {
+      if (ids.contains(message.id)) {
+        _unseen.remove(message.id);
+        _lastVisibleId = message.id;
+      }
+    }
+    if (unreadCount == before) return;
+    _revision++;
+    notifyListeners();
+  }
+
+  void markDisconnected() {
+    _revision++;
+    _hasGap = true;
+    notifyListeners();
+  }
+
+  void _reset() {
+    _revision++;
+    _unseen.clear();
+    _lastVisibleId = null;
+    _hasGap = false;
+  }
+
   void add(ChatMessage message) {
+    if (_messages.any((item) => item.id == message.id)) return;
+    _revision++;
+    _unseen.add(message.id);
     _messages.add(message);
-    if (_messages.length > 200) _messages.removeAt(0);
+    if (_messages.length > 200) {
+      _unseen.remove(_messages.removeAt(0).id);
+      _hasGap = true;
+    }
     // The 201st arrival changes the content without changing its length.
     _ordered = null;
     notifyListeners();
@@ -46,7 +91,7 @@ class RoomChat extends ChangeNotifier {
   void clear() {
     _events = const [];
     _ordered = null;
-    if (_messages.isEmpty) return;
+    _reset();
     _messages.clear();
     notifyListeners();
   }
@@ -72,6 +117,7 @@ class RoomChat extends ChangeNotifier {
 
   @override
   void dispose() {
+    _reset();
     _messages.clear();
     _events = const [];
     _ordered = null;

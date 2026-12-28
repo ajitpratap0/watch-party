@@ -9,6 +9,11 @@ class ClockSync {
   final int window;
   final List<_Sample> _samples = [];
 
+  int? _lastReceivedMs;
+  int _generation = 0;
+  int get generation => _generation;
+  int? get lastReceivedMs => _lastReceivedMs;
+
   bool get hasEstimate => _samples.isNotEmpty;
 
   /// Best estimate of (server clock - local clock), in ms.
@@ -30,6 +35,7 @@ class ClockSync {
   }) {
     final rtt = receivedMs - sentMs;
     if (rtt < 0) return;
+    _lastReceivedMs = receivedMs;
     final offset = serverMs - (sentMs + rtt ~/ 2);
     _samples.add(_Sample(offset, rtt));
     if (_samples.length > window) _samples.removeAt(0);
@@ -37,7 +43,11 @@ class ClockSync {
 
   int serverNow(int localNowMs) => localNowMs + offsetMs;
 
-  void reset() => _samples.clear();
+  void reset() {
+    _generation++;
+    _lastReceivedMs = null;
+    _samples.clear();
+  }
 }
 
 class _Sample {

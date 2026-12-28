@@ -1,9 +1,64 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:watch_party/sync/correction_trace.dart';
 import 'package:watch_party/sync/clock.dart';
 import 'package:watch_party/sync/drift.dart';
 import 'package:watch_party/sync/protocol.dart';
 
 void main() {
+  for (final error in [-80, 80]) {
+    test('signed landing error $error ms changes ideal lead in reverse', () {
+      final trace = CorrectionTrace();
+      trace.begin(commandMs: 100, appliedLeadMs: 100, rttMs: 20);
+      trace.land(readMs: 2100, roomMs: 5000, localMs: 5000 + error);
+      final row = trace.rows.single;
+      expect(row.errorMs, error);
+      expect(row.targetMs, 100 - error);
+      expect(row.commandMs, 100);
+      expect(row.readMs, 2100);
+      expect(row.prediction, (fixedMs: 100, medianMs: 100, regressionMs: 100));
+    });
+  }
+
+  test(
+    'pre-seek RTT fit uses completed observations and clips predictions',
+    () {
+      final trace = CorrectionTrace();
+      for (var i = 1; i <= 6; i++) {
+        trace.begin(commandMs: i * 3000, appliedLeadMs: 100, rttMs: i * 10);
+        trace.land(
+          readMs: i * 3000 + 2000,
+          roomMs: 5000,
+          localMs: 5100 - i * 20,
+        );
+      }
+      trace.begin(commandMs: 21000, appliedLeadMs: 100, rttMs: 70);
+      trace.land(readMs: 23000, roomMs: 5000, localMs: 4100);
+      expect(trace.rows.last.prediction, (
+        fixedMs: 100,
+        medianMs: 70,
+        regressionMs: 140,
+      ));
+      trace.begin(commandMs: 24000, appliedLeadMs: 100, rttMs: 1000);
+      trace.exclude(TraceExclusion.buffering);
+      expect(trace.rows.last.prediction.regressionMs, 250);
+      expect(trace.rows.last.targetMs, isNull);
+    },
+  );
+
+  test('flat RTT falls back and late reads never receive labels', () {
+    final trace = CorrectionTrace();
+    for (var i = 1; i <= 6; i++) {
+      trace.begin(commandMs: i * 3000, appliedLeadMs: 100, rttMs: 10);
+      trace.land(readMs: i * 3000 + 2000, roomMs: 5000, localMs: 5200);
+    }
+    trace.begin(commandMs: 21000, appliedLeadMs: 100, rttMs: 20);
+    trace.land(readMs: 26001, roomMs: 5000, localMs: 5000);
+    final last = trace.rows.last;
+    expect(last.prediction, (fixedMs: 100, medianMs: 0, regressionMs: 100));
+    expect(last.exclusion, TraceExclusion.interrupted);
+    expect(trace.summary.valid, 6);
+  });
+
   group('PlaybackState', () {
     test('expectedPosition advances only while playing', () {
       final s = PlaybackState.fromJson({

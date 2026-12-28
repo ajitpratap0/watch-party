@@ -30,6 +30,7 @@ import 'account_room_guard.dart';
 import 'companion_room.dart';
 import 'netflix_episode_sheet.dart';
 import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
+import 'message_translation.dart';
 import 'party_session.dart';
 import 'reaction_overlay.dart';
 import 'room_chat.dart';
@@ -39,6 +40,8 @@ import 'sync_health.dart';
 import 'voice_availability.dart';
 
 export 'room_chat.dart' show RoomEvent;
+
+part 'room_chat_list.dart';
 
 /// Apply a manual catch-up to the current YouTube playback.
 Future<void> manualResyncPlayback(
@@ -789,6 +792,36 @@ class RoomView extends StatelessWidget {
     builder: _buildRoom,
   );
 
+  Widget _translationScope(bool covered, Widget child) {
+    if (!translationEnabled) return child;
+    return ValueListenableBuilder<SyncHealth>(
+      valueListenable: health,
+      child: child,
+      builder: (context, sync, child) {
+        final prefs = PrefsScope.of(context);
+        return TranslationScope(
+          revision: (
+            prefs.accountGeneration,
+            session,
+            session.me?.id,
+            session.state.mediaId,
+            session.state.mediaTitle,
+            Localizations.localeOf(context),
+          ),
+          blocked:
+              covered ||
+              !session.ready ||
+              !session.chatOn ||
+              !prefs.roomsAllowed ||
+              sync.phase == SyncPhase.syncing ||
+              sync.phase == SyncPhase.stuck ||
+              ModalRoute.isCurrentOf(context) == false,
+          child: child!,
+        );
+      },
+    );
+  }
+
   Widget _buildRoom(BuildContext context, bool fullscreen) {
     return ListenableBuilder(
       listenable: session,
@@ -903,15 +936,19 @@ class RoomView extends StatelessWidget {
                                 ),
                               ),
                             Expanded(
-                              child: _ChatList(
-                                session: session,
-                                events: events,
-                                onMessageAction: covered
-                                    ? null
-                                    : onMessageAction,
-                                onViewportChanged: covered
-                                    ? null
-                                    : onChatViewportChanged,
+                              child: _translationScope(
+                                covered,
+                                _ChatList(
+                                  covered: covered,
+                                  session: session,
+                                  events: events,
+                                  onMessageAction: covered
+                                      ? null
+                                      : onMessageAction,
+                                  onViewportChanged: covered
+                                      ? null
+                                      : onChatViewportChanged,
+                                ),
                               ),
                             ),
                           ],
@@ -1983,101 +2020,6 @@ class _Reactions extends StatelessWidget {
   }
 }
 
-class _ChatList extends StatelessWidget {
-  const _ChatList({
-    required this.session,
-    required this.events,
-    this.onMessageAction,
-    this.onViewportChanged,
-  });
-  final PartySession session;
-  final List<RoomEvent> events;
-  final ValueChanged<ChatMessage>? onMessageAction;
-  final ValueChanged<ScrollMetrics>? onViewportChanged;
-
-  Widget _messages(BuildContext context, Widget? child) {
-    final timeline = session.roomChat.timeline(events);
-    final items = timeline.rows;
-    final list = ListView.builder(
-      reverse: true,
-      padding: const EdgeInsets.fromLTRB(
-        SyncRoom.pageMargin,
-        SyncRoom.gutterSm,
-        SyncRoom.pageMargin,
-        SyncRoom.gutterSm,
-      ),
-      itemCount: items.length,
-      findChildIndexCallback: (key) =>
-          key is ValueKey<String> ? timeline.indexOfMessage(key.value) : null,
-      itemBuilder: (context, i) => switch (items[i]) {
-        final ChatMessage m => _Bubble(
-          key: ValueKey(m.id),
-          message: m,
-          session: session,
-          onAction: onMessageAction,
-        ),
-        final RoomEvent e => _EventLine(e.text),
-        _ => const SizedBox.shrink(),
-      },
-    );
-    return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (event) {
-        onViewportChanged?.call(event.metrics);
-        return false;
-      },
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (event) {
-          onViewportChanged?.call(event.metrics);
-          return false;
-        },
-        child: list,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return LayoutBuilder(
-      builder: (context, box) => Column(
-        children: [
-          if (box.maxHeight > MediaQuery.textScalerOf(context).scale(136)) ...[
-            const Divider(indent: 16, endIndent: 16, height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: SyncRoom.pageMargin,
-                vertical: 6,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Room chat',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                  ),
-                  Text(
-                    '${session.members.length} here',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          Expanded(
-            child: ListenableBuilder(
-              listenable: session.roomChat,
-              builder: _messages,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _Bubble extends StatelessWidget {
   const _Bubble({
     super.key,
@@ -2144,6 +2086,8 @@ class _Bubble extends StatelessWidget {
                   m.text,
                   style: theme.textTheme.bodyLarge?.copyWith(height: 1.28),
                 ),
+                if (translationEnabled)
+                  MessageTranslation(id: m.id, text: m.text),
               ],
             ),
           ),

@@ -56,7 +56,16 @@ if (beta) {
     }
 }
 
+// Only opt-in debug builds package the translator and its manifest.
+val translationTest = define("WP_TRANSLATION") == "true"
+
 android {
+    sourceSets.getByName("debug") {
+        if (translationTest) {
+            kotlin.srcDir("src/translation/kotlin")
+            manifest.srcFile("src/translation/AndroidManifest.xml")
+        }
+    }
     namespace = "app.watchparty.watch_party"
     sourceSets.getByName("main").res.srcDir(if (beta) "src/beta/res" else "src/production/res")
     if (beta) {
@@ -131,5 +140,9 @@ flutter {
 }
 
 dependencies {
+    if (translationTest) {
+        check(flutter.minSdkVersion >= 23)
+        add("debugImplementation", "com.google.mlkit:translate:17.0.3")
+    }
     testImplementation("junit:junit:4.13.2")
 }
