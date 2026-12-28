@@ -264,6 +264,68 @@ void main() {
     return frame['c'] as int;
   }
 
+  for (final delayMs in [0, 20]) {
+    check(
+      'a probe sent $delayMs ms before refresh proves liveness but cannot calibrate',
+      (tester) async {
+        var now = 100;
+        client = PartyClient(
+          uri: () async => Uri.parse('ws://test'),
+          connect: open,
+          now: () => now,
+        );
+        final pongs = <Pong>[];
+        final sub = client.messages.listen((message) {
+          if (message is Pong) pongs.add(message);
+        });
+        client.start();
+        await tester.pump();
+        final channel = channels.single;
+        channel.welcome();
+        await tester.pump(const Duration(seconds: 1));
+        final initial = lastPing(channel);
+        channel.send({'t': 'pong', 'c': initial, 's': 200});
+        await tester.pump();
+        expect(client.clock.hasEstimate, isTrue);
+
+        now++;
+        client.probeConnection();
+        final probe = lastPing(channel);
+        now += delayMs;
+        client.refreshClock();
+        final refresh = lastPing(channel);
+        expect(refresh, now);
+        expect(client.clock.hasEstimate, isFalse);
+        channel.send({'t': 'pong', 'c': initial, 's': 8000});
+        channel.send({'t': 'pong', 'c': probe, 's': 9000});
+        await tester.pump();
+        expect(client.clock.hasEstimate, isFalse);
+        expect(pongs, hasLength(1));
+
+        channel.send({'t': 'pong', 'c': refresh, 's': now + 25});
+        await tester.pump();
+        expect(client.clock.offsetMs, 25);
+        expect(pongs, hasLength(2));
+        expect(pongs.last.clientSent, refresh);
+        await tester.pump(const Duration(seconds: 4));
+        expect(client.currentStatus, ConnectionStatus.connected);
+        expect(channel.sink.closes, 0);
+        expect(channels, hasLength(1));
+
+        // A new probe in the same millisecond as a reset is a fresh sample.
+        client.refreshClock();
+        client.probeConnection();
+        final fresh = lastPing(channel);
+        expect(fresh, isNot(probe));
+        channel.send({'t': 'pong', 'c': fresh, 's': now + 50});
+        await tester.pump();
+        expect(client.clock.offsetMs, 50);
+        expect(pongs.last.clientSent, now);
+        unawaited(sub.cancel());
+      },
+    );
+  }
+
   check('a pre-epoch clock pong calibrates without answering the probe', (
     tester,
   ) async {

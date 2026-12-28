@@ -206,8 +206,8 @@ reference such as `nf:80100172`. Known title references can open a title URL.
 Other references use title search or the service home page.
 
 Each person opens the service with their own account and presses play when
-the shared countdown ends. The protocol schedules that start 3.5 seconds
-after acceptance. Viewers can report their position against the room clock.
+the shared countdown ends. The default start is 3.5 seconds after server
+acceptance. Viewers can report their position against the room clock.
 [CompanionRoom](../app/lib/party/companion_room.dart) owns the companion UI,
 and PartySession associates reports with their playback snapshot. Changes
 of title or playback position clear observations that no longer apply.
@@ -221,6 +221,74 @@ and paused panels without reports need no periodic refresh.
 
 Saving a service records a phone preference and joining requires no saved
 service or subscription check.
+
+For Netflix, the [title editor](../app/lib/party/netflix_title_editor.dart)
+combines the show and optional episode into the existing display label.
+Editing and title search treat the last ` · ` as the episode separator.
+A host can include a starting position in `load` or send `pause` with a new
+position. Both take effect on the server's state update. A guest's
+[Catch up](../app/lib/party/companion_time.dart) target is local. It uses the
+paused position or the room timeline 15 seconds ahead, including any
+pending countdown. Returning from Netflix discards the old cue and refreshes
+the server clock before offering another moving target. Neither operation
+reads the Netflix player.
+
+#### Receiving a Netflix title
+
+Android routes plain-text shares to the existing Flutter task through
+`ACTION_SEND`. The activity strips share extras before forwarding to
+plugins. Verified `ACTION_VIEW` invites retain their own route. On iOS the
+[optional Share Extension](../app/ios/NetflixShare/README.md) accepts a
+URL or plain text and asks before saving to an App Group cache. Both
+receivers recognize one HTTPS Netflix title or watch URL, accept at most
+4,096 UTF-16 units, and retain only the numeric title reference with a
+delivery ID and time. They discard captions, query strings and fragments.
+
+[NetflixShares](../app/lib/links/netflix_shares.dart) binds a random
+account-lifetime token over `app.watchparty/netflix_share`. Only the main
+app stores the account-to-token mapping. Android holds a pending share in
+activity memory. The extension rechecks the token at save time. The app
+consumes a native draft once at launch, on resume or on a warm Android
+delivery. A pending link expires after ten minutes. Account transitions
+rotate the token and invalidate stale reads and open review screens.
+
+The user chooses **Review Netflix link**. A host can confirm a replacement
+in the existing room after the normal host and playback version checks.
+Setup from a share leaves any saved creation retry untouched. It reuses
+its own request key for retries only while that editor stays open. After
+an uncertain response check recent rooms before creating another one.
+
+#### Netflix group controls
+
+The [Worker](../server/src/party.ts) advertises `watchTogether` on every
+welcome. [PartySession](../app/lib/party/party_session.dart) enables group
+controls only for a joined account with a loaded `nf:` title and an explicit
+`true` capability. An earlier Worker or a disabled feature keeps the
+original countdown and manual controls. Earlier clients ignore the new
+socket messages and follow the ordinary playback state.
+
+The [watch actions](../server/src/watch.ts) use a separate `watch` message
+with the current playback version. The Worker derives the sender from the
+connection, checks membership, role and timeline, then applies these rules.
+
+| Action | Lifetime and effect |
+| --- | --- |
+| Ready or need time | Voluntary while paused. A check-in lasts up to 120 seconds and can be replaced or cleared. The host can start with any number ready. |
+| Ask or withdraw | A guest can ask a connected host for a pause while the clock runs. One live request per account lasts up to 30 seconds. Only the requester and the host see its contents. |
+| Accept or decline | The host resolves a live request by its server-issued ID. Declining clears the request. Accepting pauses at the current server position and broadcasts a normal playback update. |
+| Start or cancel | Only the host can schedule a 3.5- or 15-second start. The server sets `refTime`. The host cancels with a versioned pause. Clients use their clock offset to show a local deadline. |
+
+The Worker mirrors each account's signal and rate limits across its live
+socket attachments. This survives hibernation, uses the room alarm for
+expiry and drops the account's data on its last departure. Requests also
+end on host departure or transfer. No chat entry or push notification is
+created. A playback change replaces the version, invalidating old signals.
+New Netflix clients send that version with position reports. The server
+drops stale reports and still accepts advisory reports from older clients.
+See the [socket tests](../server/test/party.test.ts) and
+[client integration tests](../app/integration_server_test/companion_reports_e2e_test.dart).
+
+#### Selecting the room service
 
 Before media loads, previews use the selected service. Once media loads,
 [room options](../server/src/room-options.ts) derive the displayed service

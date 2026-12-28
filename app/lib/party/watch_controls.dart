@@ -1,0 +1,318 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show setEquals;
+import 'package:material_ui/material_ui.dart';
+
+import '../prefs/app_prefs.dart';
+import '../sync/protocol.dart';
+import '../theme/syncroom.dart';
+import 'party_session.dart';
+
+String watchStatus(PartySession session) {
+  if (!session.clockReady) return 'Checking readiness…';
+  final signals = session.watchReadiness;
+  final people = session.members;
+  final count = people.where((m) => signals[m.id] == 'ready').length;
+  final waiting = people.where((m) => signals[m.id] == 'wait').length;
+  if (count == 2 && people.length == 2) return 'Both ready';
+  final summary = '$count of ${people.length} ready';
+  return waiting == 0
+      ? summary
+      : '$summary · $waiting need${waiting == 1 ? 's' : ''} time';
+}
+
+/// Translate the server deadline to this device's local wall clock.
+String watchDeadline(PartySession session) {
+  final local = DateTime.fromMillisecondsSinceEpoch(
+    ((session.state.refTime - session.client.clock.offsetMs) / 1000).round() *
+        1000,
+  );
+  return [
+    local.hour,
+    local.minute,
+    local.second,
+  ].map((part) => part.toString().padLeft(2, '0')).join(':');
+}
+
+/// Keyed to one viewer, host and timeline. Recheck captured context in case
+/// the room changed between a gesture and the next frame.
+class WatchControls extends StatefulWidget {
+  const WatchControls({
+    required super.key,
+    required this.session,
+    required this.position,
+    required this.readPosition,
+    required this.canAct,
+    required this.beginControl,
+    required this.manual,
+  });
+
+  final PartySession session;
+  final double position;
+  final double Function() readPosition;
+  final bool Function() canAct;
+  final bool Function() beginControl;
+  final bool manual;
+
+  @override
+  State<WatchControls> createState() => _WatchControlsState();
+}
+
+class _WatchControlsState extends State<WatchControls> {
+  int _delay = countdownMs;
+  Set<String>? _confirm;
+  Timer? _retry;
+  (String?, String?)? _pending;
+
+  @override
+  void dispose() {
+    _retry?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final state = session.state;
+    final host = session.hostId;
+    final me = session.me?.id;
+    final isHost = session.isHost;
+    final prefs = PrefsScope.of(context);
+    final generation = prefs.accountGeneration;
+    final scheme = Theme.of(context).colorScheme;
+
+    bool current() =>
+        mounted &&
+        prefs.roomsAllowed &&
+        prefs.accountGeneration == generation &&
+        session.watchTogether &&
+        session.isCurrent?.call() != false &&
+        session.hostId == host &&
+        session.me?.id == me &&
+        identical(session.state, state) &&
+        widget.canAct() &&
+        ModalRoute.of(context)?.isCurrent == true;
+
+    Set<String> waiting() {
+      final signals = session.watchReadiness;
+      return {
+        for (final m in session.members)
+          if (signals[m.id] == 'wait') m.id,
+      };
+    }
+
+    PauseRequest? request() =>
+        session.pauseRequests.where((r) => isHost || r.from == me).firstOrNull;
+
+    (String?, String?) snapshot() =>
+        (session.watchReadiness[me], request()?.id);
+
+    final observed = snapshot();
+    if (_pending != observed) _pending = null;
+    final enabled = widget.canAct() && _pending == null;
+
+    // Keep the last confirmed signal visible, including on failed writes.
+    void signal(VoidCallback send) {
+      if (!current() || _pending != null || observed != snapshot()) return;
+      setState(() => _pending = observed);
+      _retry?.cancel();
+      _retry = Timer(const Duration(seconds: 5), () {
+        if (mounted) setState(() => _pending = null);
+      });
+      send();
+    }
+
+    Widget primary(String label, VoidCallback? action) => FilledButton(
+      style: FilledButton.styleFrom(
+        backgroundColor: scheme.onSurface,
+        foregroundColor: scheme.surface,
+        minimumSize: const Size(0, 48),
+        shape: const StadiumBorder(),
+      ),
+      onPressed: enabled ? action : null,
+      child: Text(label, textAlign: TextAlign.center),
+    );
+
+    Widget secondary(String label, VoidCallback action) => TextButton(
+      onPressed: enabled ? action : null,
+      child: Text(label, textAlign: TextAlign.center),
+    );
+
+    Widget actions(List<Widget> children) => Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 4,
+      children: children,
+    );
+
+    Widget message(String label) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Semantics(
+        liveRegion: true,
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.titleSmall
+              ?.copyWith(color: scheme.secondary),
+        ),
+      ),
+    );
+
+    final mine = observed.$1;
+    final active = request();
+    if (state.playing && !isHost) {
+      if (!session.members.any((m) => m.id == host)) {
+        return message('Waiting for a host');
+      }
+      return active == null
+          ? secondary('Ask to pause', () => signal(session.askToPause))
+          : Column(
+              children: [
+                message('Pause requested · Keep watching for now'),
+                secondary(
+                  'Withdraw request',
+                  () => signal(session.withdrawPause),
+                ),
+              ],
+            );
+    }
+
+    if (state.playing && active != null) {
+      final name = session.members
+          .where((m) => m.id == active.from)
+          .firstOrNull
+          ?.name;
+      void resolve(bool accept) {
+        signal(() {
+          if (!accept || widget.beginControl()) {
+            session.resolvePause(active.id, accept: accept);
+          }
+        });
+      }
+
+      return Column(
+        children: [
+          message('${name ?? 'A guest'} asked to pause'),
+          actions([
+            primary('Pause room clock', () => resolve(true)),
+            secondary('Keep going', () => resolve(false)),
+          ]),
+        ],
+      );
+    }
+
+    void pause() {
+      if (current() && widget.beginControl()) {
+        session.pauseWatch();
+      }
+    }
+
+    if (state.playing && !widget.manual) {
+      return primary('Pause room clock', pause);
+    }
+
+    final waiters = waiting();
+    if (!setEquals(_confirm, waiters)) _confirm = null;
+    final confirmation = _confirm;
+    final delay = _delay;
+    final position = widget.position;
+    // An already running clock can advance beyond the manual input limit.
+    // It can still be paused at any time using the server's current position.
+    final canStart = position >= 0 && position <= maxReportPosition;
+    void start() {
+      if (!canStart ||
+          !current() ||
+          _pending != null ||
+          delay != _delay ||
+          !identical(confirmation, _confirm) ||
+          (!state.playing && position != widget.position)) {
+        return;
+      }
+      // A playing clock can cross a second or the 48-hour limit between
+      // the last visible tick and this tap, including after confirmation.
+      final live = widget.readPosition();
+      if (!live.isFinite || live < 0 || live > maxReportPosition) return;
+      final latest = waiting();
+      if (latest.isNotEmpty && !setEquals(confirmation, latest)) {
+        setState(() => _confirm = latest);
+      } else if (widget.beginControl()) {
+        setState(() => _confirm = null);
+        session.startWatchCountdown(live, delay);
+      }
+    }
+
+    if (confirmation != null && canStart) {
+      final who = session.members.firstWhere(
+        (m) => confirmation.contains(m.id),
+      );
+      final warning = confirmation.length == 1
+          ? who.id == me
+                ? 'You asked for more time'
+                : '${who.name} needs time'
+          : '${confirmation.length} people need time';
+      return Column(
+        children: [
+          message('$warning. Start anyway?'),
+          actions([
+            secondary('Wait', () => setState(() => _confirm = null)),
+            primary('Start anyway', start),
+          ]),
+        ],
+      );
+    }
+
+    Widget option(int ms, String label) => ChoiceChip(
+      label: Text(label),
+      selected: delay == ms,
+      onSelected: !enabled
+          ? null
+          : (_) {
+              if (current()) setState(() => _delay = ms);
+            },
+    );
+
+    final readyLabel = 'I’m ready at ${formatClock(state.position)}';
+    final signals = session.watchReadiness;
+    void ready() => signal(() => session.setReadiness('ready'));
+    void wait() => signal(() => session.setReadiness('wait'));
+    void clear() => signal(() => session.setReadiness('clear'));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (isHost) ...[
+          actions([
+            option(countdownMs, '3.5s'),
+            option(longCountdownMs, '15s to switch'),
+          ]),
+          const SizedBox(height: 4),
+          primary(
+            widget.manual
+                ? 'Start from ${formatClock(position)}'
+                : 'Start countdown',
+            canStart ? start : null,
+          ),
+          if (!canStart)
+            message(
+              widget.manual
+                  ? 'Adjust your manual time to 48:00:00 or earlier to start.'
+                  : 'Tap the room clock and set a time of 48:00:00 or earlier to start.',
+            ),
+          if (state.playing) secondary('Pause room clock', pause),
+        ],
+        if (!state.playing) ...[
+          if (mine == 'ready' &&
+              session.members.any((m) => signals[m.id] != 'ready'))
+            message('You’re ready at ${formatClock(state.position)}')
+          else if (mine == 'wait')
+            message('You asked for more time'),
+          if (!isHost && mine != 'ready') primary(readyLabel, ready),
+          actions([
+            if (isHost && mine != 'ready') secondary(readyLabel, ready),
+            if (mine != 'wait') secondary('I need a minute', wait),
+            if (mine != null) secondary('Clear check-in', clear),
+          ]),
+        ],
+      ],
+    );
+  }
+}

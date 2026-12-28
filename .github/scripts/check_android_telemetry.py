@@ -8,6 +8,7 @@ from xml.etree import ElementTree
 
 
 APK = Path("build/app/outputs/flutter-apk/app-debug.apk")
+PRODUCTION_APP_ID = "1:487069065014:android:b0a61ad39cc3911d86dd97"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 NAME = ANDROID + "name"
 DEFAULTS = (
@@ -107,7 +108,7 @@ def check_backup_contents(policies, read_xml):
                 raise SystemExit("Unexpected packaged backup exclusions.")
 
 
-def check_manifest(xml, table):
+def check_manifest(xml, table, *, isolated_beta=False):
     try:
         root = ElementTree.fromstring(xml)
     except ElementTree.ParseError:
@@ -117,7 +118,8 @@ def check_manifest(xml, table):
         raise SystemExit("Expected one application in the packaged manifest.")
     app = apps[0]
     check_backup_references(app, table)
-    for key in DEFAULTS:
+    defaults = DEFAULTS + ("firebase_messaging_auto_init_enabled",) if isolated_beta else DEFAULTS
+    for key in defaults:
         flags = [node for node in app.findall("meta-data") if node.get(NAME) == key]
         if (
             len(flags) != 1
@@ -139,6 +141,23 @@ def check_manifest(xml, table):
         if len(nodes) != 1 or nodes[0].get(ANDROID + "enabled", "true") != "true":
             raise SystemExit(f"Expected an enabled Flutter messaging {tag}.")
     return root
+
+
+def check_firebase_app_id(resources, expected=PRODUCTION_APP_ID):
+    # Require one literal default and no configuration-specific overrides.
+    # Never include resource values or the raw SDK output in diagnostics.
+    count = 0
+    values = []
+    current = False
+    for line in resources.splitlines():
+        if match := RESOURCE.match(line):
+            current = match[2] == "string/google_app_id"
+            if current:
+                count += 1
+        elif current and line.lstrip().startswith("("):
+            values.append(line.strip())
+    if count != 1 or values != [f'() "{expected}"']:
+        raise SystemExit("Unexpected or ambiguous packaged Firebase app ID.")
 
 
 def check_resources(table):
@@ -180,7 +199,9 @@ def main():
     if not tools:
         raise SystemExit("Android SDK Build Tools missing aapt2.")
     xml = inspect_apk(analyzer, "manifest", "print")
-    table, policies = resource_index(inspect_apk(tools[max(tools)], "dump", "resources"))
+    resources = inspect_apk(tools[max(tools)], "dump", "resources")
+    check_firebase_app_id(resources)
+    table, policies = resource_index(resources)
     check_manifest(xml, table)
     check_resources(table)
     check_backup_contents(

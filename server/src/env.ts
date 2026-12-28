@@ -6,6 +6,8 @@ export type Env = Cloudflare.Env & {
   FIREBASE_AUTH_EMULATOR_HOST?: string;
   /** Optional override (ms) of how long a disconnected host keeps the role. Tests set "0". */
   HOST_GRACE_MS?: string;
+  /** Set "false" to disable Netflix shared signals and extended countdowns. */
+  WATCH_TOGETHER?: string;
   /** Cloudflare Realtime SFU app; voice is off (503) until both are set. The token is a secret. */
   REALTIME_APP_ID?: string;
   REALTIME_APP_TOKEN?: string;
@@ -14,7 +16,11 @@ export type Env = Cloudflare.Env & {
   /** Optional Cloudflare TURN key for clients behind strict NATs. The token is a secret. */
   REALTIME_TURN_KEY_ID?: string;
   REALTIME_TURN_TOKEN?: string;
-  /** Android signing cert SHA-256 fingerprints (comma-separated) for assetlinks.json. */
+  /** Set to "true" on the Android beta Worker only. Omit in production. */
+  WP_ANDROID_BETA?: string;
+  /** Android beta signing cert SHA-256 fingerprints. Never fall back to production. */
+  ANDROID_BETA_CERT_SHA256?: string;
+  /** Production Android signing cert SHA-256 fingerprints (comma-separated) for assetlinks.json. */
   ANDROID_CERT_SHA256?: string;
   /** Apple developer team id for apple-app-site-association. */
   APPLE_TEAM_ID?: string;

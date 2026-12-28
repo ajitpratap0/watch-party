@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../build_config.dart';
 import '../friends/friend_models.dart';
 import '../telemetry/telemetry.dart';
 
@@ -10,7 +11,7 @@ import '../telemetry/telemetry.dart';
 /// Default points the Android emulator at `wrangler dev` on the host.
 const apiBase = String.fromEnvironment(
   'API_BASE',
-  defaultValue: 'http://10.0.2.2:8787',
+  defaultValue: androidBeta ? betaOrigin : 'http://10.0.2.2:8787',
 );
 
 /// Supplies a current Firebase ID token (null when signed out).

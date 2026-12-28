@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb, mapEquals;
+import 'package:flutter/foundation.dart' show kIsWeb, listEquals, mapEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -13,7 +13,12 @@ import '../ui/glass.dart';
 import 'account_room_guard.dart';
 import 'companion_time.dart';
 import 'companion_time_dialog.dart';
+import 'netflix_banner.dart';
+import 'netflix_episode_sheet.dart';
+import 'netflix_options.dart';
+import 'netflix_title_editor.dart' show netflixShowName;
 import 'party_session.dart';
+import 'watch_controls.dart';
 
 /// Companion mode: the title plays in each viewer's own streaming app.
 /// SyncRoom gives the link, a shared 3-2-1, the host's clock and an
@@ -94,6 +99,8 @@ typedef _PanelInputs = (
   String?,
   Member?,
   List<Member>,
+  bool,
+  String?,
 );
 
 /// Shown in the room instead of the YouTube player while the room's media
@@ -125,6 +132,11 @@ class _CompanionPanelState extends State<CompanionPanel>
   late _PanelInputs _inputs;
   Map<String, PositionReport> _reports = const {};
   bool _foreground = true;
+  bool _manual = false;
+  PlaybackState? _pendingControl;
+  Timer? _controlTimeout;
+  Map<String, String> _readiness = const {};
+  List<PauseRequest> _requests = const [];
 
   /// The stepper reads as the room clock plus this many seconds: the
   /// viewer nudges it until it matches their app, and that is the offset.
@@ -161,6 +173,11 @@ class _CompanionPanelState extends State<CompanionPanel>
     if (_foreground == foreground) return;
     _tick?.cancel();
     setState(() => _foreground = foreground);
+    _countdownVersion = null;
+    if (foreground &&
+        CompanionApp.forMediaId(session.state.mediaId)?.appId == 'netflix') {
+      session.refreshCompanionClock();
+    }
   }
 
   @override
@@ -172,6 +189,10 @@ class _CompanionPanelState extends State<CompanionPanel>
       _invalidateEditor();
       _previousState = null;
       _generation = _prefs.accountGeneration;
+      _countdownVersion = null;
+      _manual = false;
+      _controlTimeout?.cancel();
+      _pendingControl = null;
       _reportsBeforeReconnect.clear();
       _listen();
     }
@@ -184,6 +205,7 @@ class _CompanionPanelState extends State<CompanionPanel>
     unawaited(_clockUpdates.cancel());
     _invalidateEditor();
     _tick?.cancel();
+    _controlTimeout?.cancel();
     super.dispose();
   }
 
@@ -194,11 +216,15 @@ class _CompanionPanelState extends State<CompanionPanel>
     session.hostId,
     session.me,
     session.members,
+    session.watchTogether,
+    session.lastChangeBy,
   );
 
   void _listen() {
     _inputs = _currentInputs;
     _reports = Map.of(session.positionReports);
+    _readiness = Map.of(session.watchReadiness);
+    _requests = List.of(session.pauseRequests);
     _rememberReportsBeforeReconnect();
     session.addListener(_sessionChanged);
     // The room only rebuilds for its first clock estimate. A later, better
@@ -214,11 +240,16 @@ class _CompanionPanelState extends State<CompanionPanel>
 
   void _sessionChanged() {
     final inputs = _currentInputs;
-    if (inputs == _inputs && mapEquals(_reports, session.positionReports)) {
+    if (inputs == _inputs &&
+        mapEquals(_reports, session.positionReports) &&
+        mapEquals(_readiness, session.watchReadiness) &&
+        listEquals(_requests, session.pauseRequests)) {
       return;
     }
     _inputs = inputs;
     _reports = Map.of(session.positionReports);
+    _readiness = Map.of(session.watchReadiness);
+    _requests = List.of(session.pauseRequests);
     _rememberReportsBeforeReconnect();
     if (_editorCurrent?.call() == false) _invalidateEditor();
     setState(() {});
@@ -243,6 +274,9 @@ class _CompanionPanelState extends State<CompanionPanel>
     if (!session.ready) {
       _reportsBeforeReconnect.addAll(session.positionReports.values);
     }
+    if (!session.ready || !session.clockReady) {
+      _countdownVersion = null;
+    }
   }
 
   Future<void> _open(CompanionApp app) async {
@@ -252,11 +286,18 @@ class _CompanionPanelState extends State<CompanionPanel>
     if (mediaId == null || CompanionApp.forMediaId(mediaId) != app) return;
     bool sameTitle() =>
         room == session &&
+        room.ready &&
+        room.isCurrent?.call() != false &&
         room.state.mediaId == mediaId &&
         room.state.mediaTitle == initial.mediaTitle;
 
+    if (!sameTitle()) return;
     final store = _storeFor(app, Theme.of(context).platform);
-    if (await widget.openUrl(app.launchUri(mediaId, initial.mediaTitle))) {
+    final title = initial.mediaTitle;
+    final query = app.appId == 'netflix' && title != null
+        ? netflixShowName(title)
+        : title;
+    if (await widget.openUrl(app.launchUri(mediaId, query))) {
       return;
     }
     if (!mounted || !sameTitle()) return;
@@ -279,9 +320,11 @@ class _CompanionPanelState extends State<CompanionPanel>
   bool _positionReady(PartySession source, PlaybackState snapshot) =>
       mounted &&
       source == session &&
+      source.isCurrent?.call() != false &&
       _prefs.roomsAllowed &&
       _generation == _prefs.accountGeneration &&
       source.ready &&
+      (_foreground || snapshot.mediaId?.startsWith('nf:') != true) &&
       identical(source.state, snapshot) &&
       (!snapshot.playing || source.clockReady);
 
@@ -348,12 +391,31 @@ class _CompanionPanelState extends State<CompanionPanel>
     if (position <= maxCompanionSeconds) source.reportPosition(position);
   }
 
-  void _pause(PartySession source, PlaybackState snapshot) {
+  void _pause(
+    PartySession source,
+    PlaybackState snapshot, {
+    bool cancelCountdown = false,
+  }) {
     if (!_positionReady(source, snapshot) || !source.isHost) return;
     final now = source.serverNow();
-    if (snapshot.countdownRemaining(now) == 0) {
+    if ((snapshot.countdownRemaining(now) > 0) == cancelCountdown &&
+        _beginControl(source, snapshot)) {
       source.pause(snapshot.expectedPosition(now));
     }
+  }
+
+  // A second tap can arrive before the next frame disables the button.
+  // Wait for an authoritative update, a disconnect or a retry timeout.
+  bool _beginControl(PartySession source, PlaybackState snapshot) {
+    if (!_positionReady(source, snapshot) || !source.isHost) return false;
+    if (snapshot.mediaId?.startsWith('nf:') != true) return true;
+    if (identical(_pendingControl, snapshot)) return false;
+    _controlTimeout?.cancel();
+    setState(() => _pendingControl = snapshot);
+    _controlTimeout = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => _pendingControl = null);
+    });
+    return true;
   }
 
   void _countdown(PartySession source, PlaybackState snapshot) {
@@ -361,13 +423,16 @@ class _CompanionPanelState extends State<CompanionPanel>
     final now = snapshot.playing ? source.serverNow() : snapshot.refTime;
     if (snapshot.countdownRemaining(now) > 0) return;
     final position = _mine(snapshot.expectedPosition(now));
-    if (position <= maxCompanionSeconds) source.countdown(position);
+    if (position <= maxCompanionSeconds && _beginControl(source, snapshot)) {
+      source.countdown(position);
+    }
     // Keep the adjustment until an authoritative playback update rebases it.
   }
 
   // One wake-up at the next visible change, with no polling while idle.
   void _scheduleRefresh({
     required bool visible,
+    required bool together,
     required PlaybackState state,
     required int now,
     required int? reportTime,
@@ -376,7 +441,7 @@ class _CompanionPanelState extends State<CompanionPanel>
   }) {
     _tick?.cancel();
     _tick = null;
-    if (!visible || !_foreground) return;
+    if (!visible) return;
     int? delay;
     void schedule(int ms) {
       if (ms > 0 && (delay == null || ms < delay!)) delay = ms;
@@ -386,10 +451,14 @@ class _CompanionPanelState extends State<CompanionPanel>
       final remaining = state.countdownRemaining(now);
       if (remaining > 0) {
         schedule(
-          remaining > 3000 ? remaining - 3000 : (remaining - 1) % 1000 + 1,
+          !together && remaining > 3000
+              ? remaining - 3000
+              : (remaining - 1) % 1000 + 1,
         );
       } else {
-        if (justStarted) schedule(1500 - (now - state.refTime));
+        if (justStarted) {
+          schedule((together ? 1000 : 1500) - (now - state.refTime));
+        }
         final room = state.expectedPosition(now);
         if (state.rate > 0) {
           void nextSecond(double value) {
@@ -424,7 +493,13 @@ class _CompanionPanelState extends State<CompanionPanel>
     final s = theme.colorScheme;
     final source = session;
     final state = source.state;
-    final calibrated = source.ready && source.clockReady;
+    final netflix = state.mediaId?.startsWith('nf:') == true;
+    final together = netflix && source.watchTogether;
+    final calibrated =
+        source.ready && source.clockReady && (!netflix || _foreground);
+    if (!source.ready || !source.isHost || !identical(_pendingControl, state)) {
+      _pendingControl = null;
+    }
     // A paused position is fixed. A playing one needs a measured server clock;
     // until then retain only the authoritative snapshot, never local wall time.
     final reportTime = source.clockReady ? source.serverNow() : null;
@@ -443,29 +518,76 @@ class _CompanionPanelState extends State<CompanionPanel>
     final badge = StreamingApp.byId(app.appId) ?? StreamingApp.youtube;
     final room = state.expectedPosition(now);
     final remaining = calibrated ? state.countdownRemaining(now) : 0;
-    if (!calibrated) _countdownVersion = null;
-    if (remaining > 0) _countdownVersion = state.version;
+    // A sheet or a trip out of the app can hide the cue. A returning viewer
+    // must have actually seen this version counting down to get a Play beat.
+    final visible =
+        _foreground &&
+        widget.visible &&
+        (ModalRoute.isCurrentOf(context) ?? true);
+    if (!calibrated || !visible) _countdownVersion = null;
+    if (remaining > 0 && visible) _countdownVersion = state.version;
     final justStarted =
         calibrated &&
         _countdownVersion == state.version &&
         remaining == 0 &&
         state.playing &&
-        now - state.refTime < 1500;
-    final big = countdownLabel(remaining) ?? (justStarted ? 'Play!' : null);
+        now - state.refTime < (together ? 1000 : 1500);
+    final big = together && remaining > 0
+        ? '${(remaining / 1000).ceil()}'
+        : countdownLabel(remaining) ?? (justStarted ? 'Play!' : null);
     final title = state.mediaTitle ?? app.name;
+    final adjust = !netflix || _manual;
+    final adjustment = _delta;
+    final canAct = _positionReady(source, state);
+    final canControl = canAct && source.isHost && _pendingControl == null;
+    final canEdit = canControl && remaining == 0;
+    final actor = source.members
+        .where((m) => m.id == source.lastChangeBy)
+        .firstOrNull;
+    final status = state.playing && !calibrated
+        ? 'Calibrating clock…'
+        : !netflix
+        ? (state.playing ? 'HOST • PLAYING' : 'HOST • PAUSED')
+        : state.playing
+        ? 'Room clock running'
+        : together
+        ? watchStatus(source)
+        : actor != null && actor.id != source.me?.id
+        ? '${actor.name} set the room time'
+        : 'Room clock paused';
 
     String advice() {
       if (state.playing && !calibrated) {
         return 'Waiting for the room clock before matching playback.';
       }
       if (remaining > 0) {
+        if (together) {
+          return 'Press play at ${watchDeadline(source)} local time.\n'
+              'Keep Netflix paused at ${formatClock(room)} until then.';
+        }
         return 'Press play in ${app.name} when the countdown ends.';
       }
       if (justStarted) return 'Press play in ${app.name} now.';
-      if (_mine(room) > maxCompanionSeconds) {
+      if (adjust && _mine(room) > maxCompanionSeconds) {
         return 'Choose a manual time up to 48:00:00.';
       }
-      if (_delta.round() != 0) return offsetAdvice(_delta);
+      if (adjust && _delta.round() != 0) return offsetAdvice(_delta);
+      if (together && !state.playing && !adjust) {
+        final mine = source.watchReadiness[source.me?.id];
+        if (mine == 'ready') {
+          return 'Press play in Netflix when the countdown ends.';
+        }
+        if (mine == 'wait') return 'Pause Netflix here when you’re ready.';
+        final changed = actor != null && actor.id != source.me?.id
+            ? '${actor.name} set the room time. '
+            : '';
+        return '${changed}Pause Netflix here, then check in.';
+      }
+      if (netflix && !adjust && session.isHost) {
+        return state.playing
+            ? 'Everyone controls their own Netflix player.'
+            : 'Pause Netflix at ${formatClock(room)}, then count everyone in.';
+      }
       if (session.isHost) {
         return 'Match your manual time to ${app.name} before starting the countdown.';
       }
@@ -479,7 +601,8 @@ class _CompanionPanelState extends State<CompanionPanel>
         if (session.positionReports[m.id] case final r?) (m, r),
     ];
     _scheduleRefresh(
-      visible: (ModalRoute.isCurrentOf(context) ?? true) && widget.visible,
+      visible: visible,
+      together: together,
       state: state,
       now: now,
       reportTime: reportTime,
@@ -546,12 +669,20 @@ class _CompanionPanelState extends State<CompanionPanel>
       );
     }
 
-    return GlassCard(
-      padding: const EdgeInsets.all(SyncRoom.gutterMd),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    final clock = Text(
+      formatClock(room),
+      key: const ValueKey('host-clock'),
+      style: SyncRoom.monoSmall(s.onSurface).copyWith(
+        fontSize: netflix ? 36 : 30,
+        height: 1.1,
+        letterSpacing: netflix ? -1 : null,
+      ),
+    );
+    final watch = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!netflix) ...[
           Row(
             children: [
               AppBadge(badge, size: 36),
@@ -586,61 +717,135 @@ class _CompanionPanelState extends State<CompanionPanel>
               child: Text('Open in ${app.name}', textAlign: TextAlign.center),
             ),
           ),
-          Semantics(
-            liveRegion: big != null,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 64),
-              child: Center(
-                child: big != null
-                    ? Text(
-                        big,
-                        semanticsLabel: justStarted
-                            ? 'Play in ${app.name} now'
-                            : null,
-                        key: const ValueKey('countdown'),
-                        style: theme.textTheme.displaySmall?.copyWith(
-                          color: s.primary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      )
-                    : Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
+        ],
+        Semantics(
+          liveRegion: big != null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
+            child: Center(
+              child: big != null
+                  ? Text(
+                      big,
+                      semanticsLabel: justStarted
+                          ? 'Play in ${app.name} now'
+                          : together
+                          ? 'Countdown started. Play at ${watchDeadline(source)} local time.'
+                          : null,
+                      key: const ValueKey('countdown'),
+                      style: theme.textTheme.displaySmall?.copyWith(
+                        color: s.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (!netflix)
                           Text(
                             'Room clock',
                             style: theme.textTheme.labelMedium,
                           ),
-                          Text(
-                            formatClock(room),
-                            key: const ValueKey('host-clock'),
-                            style: SyncRoom.monoSmall(s.onSurface)
-                                .copyWith(fontSize: 30, height: 1.1),
+                        if (netflix)
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              status,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: s.secondary,
+                              ),
+                            ),
                           ),
+                        if (netflix && source.isHost)
+                          Tooltip(
+                            message: 'Set starting time',
+                            child: TextButton(
+                              onPressed: !canEdit
+                                  ? null
+                                  : () {
+                                      if (_positionReady(source, state) &&
+                                          source.isHost) {
+                                        showCompanionStartTime(context, source);
+                                      }
+                                    },
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: clock,
+                                    ),
+                                  ),
+                                  const Icon(Icons.chevron_right_rounded),
+                                ],
+                              ),
+                            ),
+                          )
+                        else
+                          FittedBox(fit: BoxFit.scaleDown, child: clock),
+                        if (!netflix)
                           Text(
-                            state.playing && !calibrated
-                                ? 'Calibrating clock…'
-                                : state.playing
-                                ? 'HOST • PLAYING'
-                                : 'HOST • PAUSED',
+                            status,
                             style: SyncRoom.monoSmall(
                               state.playing ? s.secondary : s.onSurfaceVariant,
                             ).copyWith(fontSize: 10),
                           ),
-                        ],
-                      ),
-              ),
+                      ],
+                    ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Text(
-              advice(),
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: big != null ? s.primary : s.onSurface,
-              ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text(
+            advice(),
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: big != null ? s.primary : s.onSurface,
             ),
           ),
+        ),
+        if (netflix)
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            children: [
+              TextButton.icon(
+                onPressed: !source.ready
+                    ? null
+                    : () {
+                        if (mounted &&
+                            session == source &&
+                            identical(source.state, state)) {
+                          _open(app);
+                        }
+                      },
+                icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                label: const Text('Open in Netflix'),
+              ),
+              if (!source.isHost &&
+                  (!together || remaining == 0 && !justStarted))
+                FilledButton.tonal(
+                  style: together && !state.playing
+                      ? FilledButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          foregroundColor: s.primary,
+                        )
+                      : null,
+                  onPressed: !canAct
+                      ? null
+                      : () {
+                          if (_positionReady(source, state) && !source.isHost) {
+                            showCompanionCatchUp(context, source);
+                          }
+                        },
+                  child: const Text('Catch up'),
+                ),
+            ],
+          ),
+        if (adjust) ...[
           const Divider(),
           _Stepper(
             value: _mine(room),
@@ -662,15 +867,71 @@ class _CompanionPanelState extends State<CompanionPanel>
             reportLabel: reportLabel,
             onSend: canShare ? () => _report(source, state) : null,
           ),
-          if (session.isHost) ...[
-            const SizedBox(height: SyncRoom.gutterSm),
+          if (_mine(room) > maxReportPosition)
+            const Text(
+              'Reports are limited to 48:00:00. Adjust your manual time.',
+              textAlign: TextAlign.center,
+            ),
+        ],
+        if (together &&
+            remaining == 0 &&
+            !justStarted &&
+            (!state.playing || calibrated))
+          WatchControls(
+            key: ValueKey((
+              source,
+              state,
+              source.hostId,
+              source.me?.id,
+              adjust,
+              _delta,
+            )),
+            session: source,
+            position: adjust ? _mine(room) : room,
+            readPosition: () {
+              final live = _readPosition(source, state);
+              return adjust ? _mine(live) : live;
+            },
+            manual: adjust,
+            canAct: () =>
+                _positionReady(source, state) &&
+                _manual == adjust &&
+                _delta == adjustment &&
+                source.clockReady &&
+                _pendingControl == null,
+            beginControl: () => _beginControl(source, state),
+          )
+        else if (session.isHost && (!together || remaining > 0)) ...[
+          const SizedBox(height: SyncRoom.gutterSm),
+          if (netflix && remaining > 0)
+            OutlinedButton(
+              onPressed: canControl
+                  ? () => _pause(source, state, cancelCountdown: true)
+                  : null,
+              child: const Text('Cancel countdown'),
+            )
+          else if (netflix && state.playing && !adjust)
+            Tooltip(
+              message: 'Pause room clock',
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: s.onSurface,
+                  foregroundColor: s.surface,
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: canControl ? () => _pause(source, state) : null,
+                icon: const Icon(Icons.pause_rounded),
+                label: const Text('Pause room clock'),
+              ),
+            )
+          else
             Row(
               children: [
                 Expanded(
                   child: PrimaryPill(
                     label: 'Start 3-2-1 from ${formatClock(_mine(room))}',
                     icon: Icons.timer,
-                    onPressed: !canShare || remaining > 0
+                    onPressed: !canEdit || !canShare
                         ? null
                         : () => _countdown(source, state),
                   ),
@@ -681,28 +942,84 @@ class _CompanionPanelState extends State<CompanionPanel>
                     icon: Icons.pause,
                     tooltip: 'Pause room clock',
                     size: 48,
-                    onPressed: _positionReady(source, state)
-                        ? () => _pause(source, state)
-                        : null,
+                    onPressed: canControl ? () => _pause(source, state) : null,
                   ),
                 ],
               ],
             ),
-          ],
-          if (reports.isNotEmpty) ...[
-            const SizedBox(height: SyncRoom.gutterSm),
-            Text(
-              'Manual snapshots. Match your streaming app, then use '
-              '$reportLabel to share your position.',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [for (final (m, r) in reports) reportChip(m, r)],
-            ),
-          ],
+        ],
+        if (netflix)
+          Wrap(
+            alignment: WrapAlignment.center,
+            children: [
+              TextButton(
+                onPressed: () => setState(() => _manual = !_manual),
+                child: Text(_manual ? 'Hide manual time' : 'Manual time'),
+              ),
+              if (source.isHost)
+                TextButton(
+                  onPressed: source.ready && _pendingControl == null
+                      ? () {
+                          if (mounted &&
+                              session == source &&
+                              source.isHost &&
+                              identical(source.state, state)) {
+                            showNetflixEpisodeSheet(context, source);
+                          }
+                        }
+                      : null,
+                  child: const Text('Change episode'),
+                ),
+            ],
+          ),
+        if (reports.isNotEmpty) ...[
+          const SizedBox(height: SyncRoom.gutterSm),
+          Text(
+            netflix && !adjust
+                ? 'Manual reports · Open Manual time to compare.'
+                : 'Manual snapshots. Match your streaming app, then use '
+                      '$reportLabel to share your position.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [for (final (m, r) in reports) reportChip(m, r)],
+          ),
+        ],
+      ],
+    );
+    if (!netflix) return GlassCard(child: watch);
+    return GlassCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          NetflixBanner(
+            session: source,
+            title: title,
+            onOptions: !source.ready
+                ? null
+                : () {
+                    if (!mounted ||
+                        session != source ||
+                        !identical(source.state, state)) {
+                      return;
+                    }
+                    showNetflixOptions(
+                      context,
+                      source,
+                      openUrl: widget.openUrl,
+                      store: _storeFor(app, Theme.of(context).platform),
+                    );
+                  },
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+            child: watch,
+          ),
         ],
       ),
     );

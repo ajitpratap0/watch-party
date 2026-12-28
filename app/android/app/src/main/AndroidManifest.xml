@@ -15,7 +15,7 @@
          asks after you've been in a room, never on launch. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
-        android:label="Watch Party"
+        android:label="${appLabel}"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:name="${applicationName}"
@@ -34,10 +34,12 @@
         <meta-data android:name="google_analytics_default_allow_ad_storage" android:value="false"/>
         <meta-data android:name="google_analytics_default_allow_ad_user_data" android:value="false"/>
         <meta-data android:name="google_analytics_default_allow_ad_personalization_signals" android:value="false"/>
+        <!-- Route external shares and invites to the running Flutter room, even
+             when the sender belongs to a different task. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:taskAffinity=""
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
@@ -55,6 +57,11 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
             <!-- Party invites (Android App Links): https://<worker>/j/<code>.
                  Verified via /.well-known/assetlinks.json served by the Worker. -->
             <intent-filter android:autoVerify="true">
@@ -62,7 +69,7 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="https"/>
-                <data android:host="watch-party.watchparty-f3678.workers.dev"/>
+                <data android:host="${inviteHost}"/>
                 <data android:pathPrefix="/j/"/>
             </intent-filter>
             <!-- Links are handled by the app_links package, not Flutter's router. -->

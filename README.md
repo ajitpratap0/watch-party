@@ -12,7 +12,7 @@ on the countdown.
   &nbsp;
   <img src="app/screenshots/out/create_room.png" width="30%" alt="Choose a streaming service, name the room and set voice and chat options">
   &nbsp;
-  <img src="app/screenshots/out/room_companion.png" width="30%" alt="Companion mode with the shared clock at 42 minutes 18 seconds, a countdown and position reports">
+  <img src="app/screenshots/out/room_companion.png" width="30%" alt="Watch Together on Netflix with three people, a shared clock at 42 minutes 18 seconds and manual reports">
 </p>
 
 *Home, room setup and a companion watch party, rendered with sample data.*
@@ -38,7 +38,8 @@ Anyone with the code can join while there’s space. Share it privately.
 | What you’re watching | Where it plays | What SyncRoom does |
 | --- | --- | --- |
 | YouTube | Inside the room | Follows the host’s play, pause and seek actions. Corrects drift on guest phones. |
-| Netflix, Prime Video, JioHotstar, Apple TV, Zee5 or SonyLIV | Each person’s own streaming app | Shares a title, countdown and clock. Each viewer controls their own video and can report where they are. |
+| [Netflix](docs/watch-together.md#watch-together-on-netflix) | Each person’s own Netflix app | Review a shared title link on Android or [configured iPhones](docs/deployment.md#netflix-sharing-on-iphone), or enter a title manually. Check in, count down, request a pause or catch up privately. Each viewer operates their own player. |
+| Prime Video, JioHotstar, Apple TV, Zee5 or SonyLIV | Each person’s own streaming app | Shares a title, countdown and clock. Each viewer controls their own video and can report where they are. |
 
 For example, if one person is four seconds ahead, they can pause their
 stream for four seconds. The [companion walkthrough](docs/watch-together.md#watch-in-another-app)

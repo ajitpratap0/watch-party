@@ -2,12 +2,65 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import worker from "../src/index";
+import type { Env } from "../src/env";
 import { androidIntentUrl, appleAppSiteAssociation, assetLinks, certFingerprints, escapeHtml } from "../src/links";
 
 const BASE = "https://watch-party.example";
 const get = (path: string, headers: Record<string, string> = {}) => exports.default.fetch(`${BASE}${path}`, { headers });
 const ANDROID_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36";
 const CERT = Array(32).fill("AB").join(":");
+const BETA_BASE = "https://beta.watch-party.example";
+const BETA_CERT = Array(32).fill("CD").join(":");
+
+async function getBeta(path: string, overrides: Partial<Env> = {}, userAgent = ANDROID_UA) {
+  const ctx = createExecutionContext();
+  const res = await worker.fetch(
+    new Request(`${BETA_BASE}${path}`, { headers: { "user-agent": userAgent } }),
+    // Deliberately leave the production cert and iOS team configured too.
+    { ...env, WP_ANDROID_BETA: "true", ...overrides },
+    ctx,
+  );
+  await waitOnExecutionContext(ctx);
+  return res;
+}
+
+describe("Android beta link isolation", () => {
+  it("associates only the beta package and its own configured signers", async () => {
+    const next = "ef".repeat(32);
+    const res = await getBeta("/.well-known/assetlinks.json", {
+      ANDROID_BETA_CERT_SHA256: `${BETA_CERT}, malformed, ${next}`,
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([{
+      relation: ["delegate_permission/common.handle_all_urls"],
+      target: {
+        namespace: "android_app",
+        package_name: "app.watchparty.watch_party.beta",
+        sha256_cert_fingerprints: [BETA_CERT, Array(32).fill("EF").join(":")],
+      },
+    }]);
+  });
+
+  it("never falls back to production certs or iOS when beta certs are absent or invalid", async () => {
+    for (const cert of [undefined, "", "invalid"]) {
+      const res = await getBeta("/.well-known/assetlinks.json", { ANDROID_BETA_CERT_SHA256: cert });
+      expect(await res.json()).toEqual([]);
+    }
+    const apple = await getBeta("/.well-known/apple-app-site-association");
+    expect(await apple.json()).toEqual({ applinks: { apps: [], details: [] } });
+  });
+
+  it("does not treat an invalid channel as production or as a package name", async () => {
+    const invalid = { WP_ANDROID_BETA: "com.example.other", ANDROID_BETA_CERT_SHA256: BETA_CERT };
+    expect(await (await getBeta("/.well-known/assetlinks.json", invalid)).json()).toEqual([]);
+    expect(await (await getBeta("/.well-known/apple-app-site-association", invalid)).json()).toEqual({
+      applinks: { apps: [], details: [] },
+    });
+    const invite = await getBeta("/j/ABCDEFGH", invalid);
+    expect(invite.status).toBe(503);
+    expect(await invite.text()).not.toContain("intent://");
+  });
+});
 
 describe("assetlinks.json", () => {
   it("serves the Digital Asset Links statement for the Android app", async () => {
@@ -101,6 +154,38 @@ describe("/j/:code landing page", () => {
       env.DB.prepare("INSERT OR REPLACE INTO party (id, host_user_id, title, created_at, ended_at) VALUES ('K7Q2MXAB', 'host2', 'Cricket', ?, NULL)").bind(now),
       env.DB.prepare("INSERT OR REPLACE INTO party (id, host_user_id, title, created_at, ended_at) VALUES ('ZZZZ2222', 'host2', 'Old', ?, ?)").bind(now, now),
     ]);
+  });
+
+  it("opens only the beta package and falls back to the canonical beta origin", async () => {
+    const res = await getBeta("/j/abcdefgh/?package=com.example.other");
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    const head = html.slice(0, html.indexOf("</head>"));
+    expect(head).toContain('<meta property="og:site_name" content="SyncRoom Beta">');
+    expect(head).toContain("<title>SyncRoom Beta watch party invite</title>");
+    expect(head).toContain('content="Open SyncRoom Beta to join a watch party."');
+    expect(head).not.toContain("ABCDEFGH");
+    expect(html).not.toMatch(/Asha|Movie|com\.example\.other|package=app\.watchparty\.watch_party;/);
+    expect(html).toContain(
+      'href="intent://beta.watch-party.example/j/ABCDEFGH#Intent;scheme=https;package=app.watchparty.watch_party.beta;' +
+      `S.browser_fallback_url=${encodeURIComponent(`${BETA_BASE}/j/ABCDEFGH?noapp=1`)};end">Open in SyncRoom Beta</a>`,
+    );
+  });
+
+  it("keeps manual, non-Android and unavailable invite pages in the beta channel", async () => {
+    const fallback = await (await getBeta("/j/ABCDEFGH?noapp=1")).text();
+    expect(fallback).toContain("Don’t have SyncRoom Beta yet?");
+    expect(fallback).toContain("Get the SyncRoom Beta app");
+    expect(fallback).toContain("Join with code");
+    expect(fallback).not.toContain("intent://");
+    const other = await (await getBeta("/j/ABCDEFGH", {}, "iPhone")).text();
+    expect(other).toContain("Get the SyncRoom Beta app");
+    expect(other).not.toContain("intent://");
+    const ended = await getBeta("/j/ZZZZ2222");
+    expect(ended.status).toBe(404);
+    const html = await ended.text();
+    expect(html).toContain("<title>SyncRoom Beta: This watch party has ended</title>");
+    expect(html).not.toContain("intent://");
   });
 
   it("renders a generic private invite with an operational manual code", async () => {

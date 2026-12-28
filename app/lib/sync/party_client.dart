@@ -35,6 +35,8 @@ class PartyClient {
   static const _setupTimeout = Duration(seconds: 10);
 
   final clock = ClockSync();
+  int? _clockResetAt;
+  int? _probeIdAtClockReset;
   final _messages = StreamController<ServerMessage>.broadcast();
   final _status = StreamController<ConnectionStatus>.broadcast();
 
@@ -85,6 +87,17 @@ class PartyClient {
       sentMs: _now(),
     );
     send(Outgoing.ping(++_probeId));
+  }
+
+  /// Recalibrate after foregrounding. An in-flight ping from before the
+  /// switch may include the entire time spent away from the app.
+  void refreshClock() {
+    if (currentStatus != ConnectionStatus.connected) return;
+    clock.reset();
+    final now = _now();
+    _clockResetAt = now;
+    _probeIdAtClockReset = _probeId;
+    send(Outgoing.ping(now));
   }
 
   void start() {
@@ -195,6 +208,8 @@ class PartyClient {
       final url = await _setup(uri());
       if (!_isCurrent(generation)) return;
       clock.reset();
+      _clockResetAt = null;
+      _probeIdAtClockReset = null;
       final channel = _connect(url);
       _channel = channel;
       // Failed handshakes can also fail the stream before ready completes.
@@ -269,7 +284,12 @@ class PartyClient {
         probe.timer.cancel();
         _probe = null;
         msg = Pong(clientSent: probe.sentMs, serverTime: msg.serverTime);
+        // A pre-reset probe still proves liveness, even if it was sent
+        // in the same millisecond as the refresh. Never sample it.
+        if (_probeId == _probeIdAtClockReset) return;
       }
+      final resetAt = _clockResetAt;
+      if (resetAt != null && msg.clientSent < resetAt) return;
       _awaitPong(generation);
       clock.addSample(
         sentMs: msg.clientSent,

@@ -262,7 +262,7 @@ void main() {
       expect(
         tester
             .widget<GlassField>(
-              find.byType(GlassField).at(name == 'Netflix' ? 1 : 0),
+              find.byKey(ValueKey('link-${name.toLowerCase()}')),
             )
             .controller
             .text,
@@ -362,8 +362,14 @@ void main() {
         expect(option.onChanged, isNull);
       }
       final fields = tester.widgetList<GlassField>(find.byType(GlassField));
-      expect(fields.map((field) => field.enabled), [true, true, false]);
-      expect(fields.elementAt(1).textInputAction, TextInputAction.done);
+      expect(fields.map((field) => field.enabled), [
+        true,
+        true,
+        true,
+        true,
+        false,
+      ]);
+      expect(fields.elementAt(3).textInputAction, TextInputAction.done);
       expect(
         find.textContaining('Room settings are saved.').hitTestable(),
         findsOneWidget,

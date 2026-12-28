@@ -128,17 +128,23 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                             style: muted,
                           ),
                           const SizedBox(height: 20),
-                          PrimaryPill(
-                            icon: Icons.account_circle_outlined,
-                            label: 'Continue with Google',
-                            busy: _busy == _SignIn.google,
-                            onPressed: _busy != null
-                                ? null
-                                : () => _run(
-                                    _SignIn.google,
-                                    widget.auth.signInWithGoogle,
-                                  ),
-                          ),
+                          if (AuthService.googleAvailable)
+                            PrimaryPill(
+                              icon: Icons.account_circle_outlined,
+                              label: 'Continue with Google',
+                              busy: _busy == _SignIn.google,
+                              onPressed: _busy != null
+                                  ? null
+                                  : () => _run(
+                                      _SignIn.google,
+                                      widget.auth.signInWithGoogle,
+                                    ),
+                            )
+                          else
+                            Text(
+                              'Continue as a guest in this beta. Google sign-in is unavailable.',
+                              style: muted,
+                            ),
                           if (_failed == _SignIn.google) _feedbackText(s.error),
                           const SizedBox(height: 16),
                           TextField(

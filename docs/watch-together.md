@@ -38,7 +38,7 @@ Check with your friend if you need to know whether it arrived.
 
 ## Join a friend
 
-Open the link and check the title and service on the preview. Tap **Join
+Open the link and check the room name and service on the preview. Tap **Join
 watch room**.
 
 If the link opens in your browser, go to **Home → Join with code** in SyncRoom.
@@ -90,18 +90,97 @@ server settings.
 Netflix, Prime Video, JioHotstar, Apple TV, Zee5 and SonyLIV use companion
 mode. Each viewer needs access to the title through their own service.
 Saving a service under **Apps** makes it easy to find on that phone. The
-service handles sign-in, subscription and playback.
+service handles sign-in, subscription and playback. SyncRoom provides a
+shared clock. Each viewer presses play, pauses and seeks in their own app.
+
+### Watch together on Netflix
+
+You can start with a link from [Netflix’s Share menu](https://help.netflix.com/en/node/464).
+Sign in to SyncRoom first. A guest account works too.
+
+- **Android** — Share one Netflix title link as text and choose **Watch Party**.
+- **iPhone** — On a build with the [sharing extension](deployment.md#netflix-sharing-on-iphone),
+  choose **SyncRoom**, then **Save draft** and **Done**. Open Watch Party.
+  If you don’t see the extension, copy the link and paste it during setup.
+
+Tap **Review Netflix link** within ten minutes. Add the title and check
+the episode. The link opens setup, or a title editor if you hold the
+remote in a Netflix room. Only **Share title** replaces the current
+selection. If you’re a guest in a room, return to Home to review the link
+for a new room. Dismiss a link with **×**. A newer share replaces the
+pending link and leaves an open editor alone.
+
+You can always start from Home without a link.
+
+1. **Create now or invite first.** Pick Netflix. You can tap **Invite**
+   before choosing a title. Guests can join and wait. If you leave setup,
+   reopen the saved room from **Home** and tap **Choose Netflix title**.
+2. **Choose what to watch.** Enter the show or movie name separately from
+   the room name. Add an episode, a Netflix link and a starting time if you
+   like. The preview shows a title link or a search by name. Tap **Launch
+   watch room** during setup or **Share title** in the waiting room. Tap the
+   people count above the title to see who’s here and who holds the remote.
+3. **Find the same scene.** Tap **Open in Netflix**, choose your profile and
+   check the episode. Even a link to a specific episode can open the show
+   page. If you land in a browser or on the wrong title, return to SyncRoom
+   and tap **Netflix options** (•••) for **Search by title**, **Copy title**
+   or the app store. Check with each other before starting.
+4. **Get ready.** The host can tap the room clock, enter `mm:ss` or
+   `h:mm:ss` up to `48:00:00` and tap **Set time**. This pauses the room
+   clock. If it shows **12:00**, pause your own player there and tap
+   **I’m ready at 12:00** or **I need a minute**. Tap the people count to
+   see who has checked in. A check-in is optional and lasts up to two
+   minutes. Use **Clear check-in** to take it back.
+5. **Start together.** Choose **3.5s** when you can see both screens or
+   **15s to switch** when you need to return to Netflix. The host taps
+   **Start countdown**. If someone needs time, choose **Wait** or **Start
+   anyway**. For the longer countdown, read the local start time before
+   leaving the room. Press play in Netflix at that time or when you see
+   **Play!**. The host can use **Cancel countdown** before the start.
+6. **Take a break.** Once the clock is running, guests can tap **Ask to
+   pause**. Only the host and the person asking see the request. It expires
+   after 30 seconds. The guest can tap **Withdraw request** and the host
+   can choose **Keep going** or **Pause room clock**. Wait for the room
+   clock to pause, then pause Netflix separately and match the shown time.
+7. **Continue in the same room.** The host taps **Change episode**, updates
+   the episode and checks the link, then taps **Share episode**. Leave the
+   starting time blank for **00:00**. Check the new episode and paused time
+   before counting down again. To change services, use **Change episode →
+   Switch to YouTube**.
+
+Older rooms may only offer **Start 3-2-1**. Ask each other when you’re
+ready and use the short countdown. Check-ins and requests work even with
+chat and voice off when the room supports them.
+
+Keep the countdown visible on a second screen or use Picture in Picture
+if available. Full-screen playback can hide the cue. On return, let SyncRoom
+refresh the clock and check the current episode and host before acting.
+
+**Joining late or behind?** Guests can tap **Catch up**. With the room
+paused, seek to the displayed time and wait. With the clock running, seek
+to the fixed target and press play when the private countdown ends. For
+example, at normal speed a room at **12:34** gives you 15 seconds to reach
+**12:49**. Only you see the target. If you miss the cue or leave SyncRoom,
+tap **New target** when offered. If the host or title changed, close the
+sheet and check the room again. If chat or voice is available, use it to
+ask the host for a pause.
+
+### Other companion services
 
 1. Open the title in your streaming app. Check that everyone has the same
    episode and cut. Pause at an agreed time, for example **12:00**.
 2. The host uses **−10**, **−1**, **+1** and **+10** to match the starting
    time, then taps **Start 3-2-1 from 12:00**. Everyone presses play in
    their own app when the countdown ends.
-3. If the scene looks wrong, use the **−10**, **−1**, **+1** and **+10**
-   buttons in SyncRoom to match the time shown in your player. Tap **I’m
-   here** to share your position.
-4. Make the correction in the streaming app. If the group takes a break,
+3. Make corrections in the streaming app. If the group takes a break,
    pause the room clock and your individual players, then count down again.
+
+### Compare positions with the room
+
+On Netflix, tap **Manual time** to show the controls. On other services
+they’re already visible. Use **−10**, **−1**, **+1** and **+10** to match
+the time on your player, then tap **I’m here** to share it. On Netflix,
+**Catch up** keeps your position private.
 
 Each offset shows where someone was when they tapped **I’m here**.
 After 30 seconds it reads **Older report**. **Before reconnect** means

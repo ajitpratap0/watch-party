@@ -72,6 +72,8 @@ jobs:
       - run: npm test
       - name: Bundle the Worker (no deploy)
         run: npx wrangler deploy --dry-run --outdir dist
+      - name: Bundle the isolated Android beta Worker (no deploy)
+        run: ./node_modules/.bin/wrangler deploy --config wrangler.beta.json --dry-run --outdir dist-beta
 
   app:
     name: App (format, analyze, test)
@@ -95,6 +97,11 @@ jobs:
           fi
       - run: flutter analyze --fatal-infos
       - run: flutter test test --coverage
+      - name: Exercise the isolated Android channel with synthetic Firebase configuration
+        run: >-
+          flutter test --no-pub --dart-define=WP_ANDROID_BETA=true
+          --dart-define=WP_BETA_FIREBASE_API_KEY=synthetic-beta-sdk-key
+          test/android_beta_test.dart
       - uses: actions/upload-artifact@v7
         with:
           name: app-coverage
@@ -192,6 +199,12 @@ jobs:
             --dart-define="API_BASE=$PHONE_WORKER" \
             --dart-define="INVITE_BASE=$PHONE_WORKER"
 
+      - name: Test Android share intake and invite routing
+        working-directory: app/android
+        run: |
+          unset WP_TEST_KEYSTORE WP_TEST_KEYSTORE_PASSWORD
+          ./gradlew :app:testDebugUnitTest --max-workers=3
+
       - name: Check packaged telemetry defaults and Firebase resources
         run: |
           python3 -B ../.github/scripts/test_check_android_telemetry.py
@@ -224,6 +237,18 @@ jobs:
           path: app/ios/Pods
           key: pods-${{ runner.os }}-${{ hashFiles('app/pubspec.lock') }}
       - run: flutter pub get
+      - name: Test iOS share intake and check the optional extension
+        working-directory: app/ios
+        run: |
+          python3 -B NetflixShare/Tests/test_project.py
+          swiftc -swift-version 6 -warnings-as-errors \
+            NetflixShare/NetflixShareStore.swift NetflixShare/NetflixShareInput.swift \
+            NetflixShare/Tests/main.swift -o "$RUNNER_TEMP/share-tests"
+          "$RUNNER_TEMP/share-tests"
+          xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -application-extension \
+            -target arm64-apple-ios15.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" \
+            NetflixShare/NetflixShareStore.swift NetflixShare/NetflixShareInput.swift \
+            NetflixShare/ShareViewController.swift
       - name: Build unsigned iOS app
         run: |
           flutter build ios --debug --no-codesign \

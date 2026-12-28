@@ -2,41 +2,124 @@ package app.watchparty.watch_party
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.widget.Toast
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private val shares = NetflixShareInbox()
+    private var shareChannel: MethodChannel? = null
     private var networkChannel: EventChannel? = null
     private var networkChanges: NetworkChanges? = null
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // Flutter plugins can inspect the launch intent during super.onCreate.
+        val result = receive(intent, cold = true, restored = savedInstanceState != null)
+        if (result != ShareResult.PASS_THROUGH) setIntent(Intent(Intent.ACTION_MAIN))
+        super.onCreate(savedInstanceState)
+        createInviteChannel()
+        showShareFeedback(result)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        val result = receive(intent, cold = false, restored = false)
+        if (result == ShareResult.PASS_THROUGH) {
+            super.onNewIntent(intent)
+            return
+        }
+        // Never forward share extras, even if a sender also supplied an invite URI.
+        val clean = Intent(Intent.ACTION_MAIN)
+        setIntent(clean)
+        super.onNewIntent(clean)
+        showShareFeedback(result)
+        if (result == ShareResult.ACCEPTED) shareChannel?.invokeMethod("changed", null)
+    }
+
+    private fun receive(intent: Intent, cold: Boolean, restored: Boolean): ShareResult {
+        val result = shares.receive(
+            action = intent.action,
+            type = intent.type,
+            flags = intent.flags,
+            restored = restored,
+            hasData = intent.data != null,
+            cold = cold,
+        ) {
+            val clip = intent.clipData
+            val item = clip?.takeIf { it.itemCount == 1 }?.getItemAt(0)
+            plainShareText(
+                text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT),
+                hasAttachment = intent.hasExtra(Intent.EXTRA_STREAM) ||
+                    intent.hasExtra(Intent.EXTRA_HTML_TEXT) || item?.uri != null ||
+                    item?.intent != null || item?.htmlText != null,
+                clipCount = clip?.itemCount,
+                clipText = item?.text,
+            )
+        }
+        // The activity framework can retain the original instance across recreation.
+        if (result != ShareResult.PASS_THROUGH) {
+            intent.replaceExtras(null as Bundle?)
+            intent.clipData = null
+            intent.setDataAndType(null, null)
+        }
+        return result
+    }
+
+    private fun showShareFeedback(result: ShareResult) {
+        val message = when (result) {
+            ShareResult.REJECTED -> "Share one Netflix title link."
+            ShareResult.SIGNED_OUT -> "Sign in to SyncRoom and share the title again."
+            else -> return
+        }
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
-        networkChanges = NetworkChanges(connectivity)
-        networkChannel = EventChannel(
+        val channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            "app.watchparty/network_changes",
-        ).also { it.setStreamHandler(networkChanges) }
+            "app.watchparty/netflix_share",
+        )
+        shareChannel = channel
+        channel.setMethodCallHandler { call, result ->
+            val token = call.arguments as? String
+            when (call.method) {
+                "setScope" -> {
+                    val signedOut = shares.setScope(token)
+                    result.success(null)
+                    if (signedOut) showShareFeedback(ShareResult.SIGNED_OUT)
+                }
+                "take" -> result.success(shares.take(token))
+                else -> result.notImplemented()
+            }
+        }
+
+        getSystemService(ConnectivityManager::class.java)?.let { connectivity ->
+            networkChanges = NetworkChanges(connectivity)
+            networkChannel = EventChannel(
+                flutterEngine.dartExecutor.binaryMessenger,
+                "app.watchparty/network_changes",
+            ).also { it.setStreamHandler(networkChanges) }
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        shareChannel?.setMethodCallHandler(null)
+        shareChannel = null
+        shares.setScope(null)
         networkChannel?.setStreamHandler(null)
         networkChanges?.onCancel(null)
         networkChannel = null
         networkChanges = null
         super.cleanUpFlutterEngine(flutterEngine)
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        createInviteChannel()
     }
 
     /**

@@ -271,6 +271,7 @@ void main() {
     client.welcome(appId: 'netflix', chatOn: false, voiceOn: false);
     await mount(tester);
     expect(find.text('Netflix'), findsOneWidget);
+    expect(find.byTooltip('Host, host'), findsOneWidget);
     expect(find.text('YouTube player'), findsNothing);
     expect(find.byTooltip('Send'), findsNothing);
     expect(find.text('Join voice'), findsNothing);
@@ -289,33 +290,159 @@ void main() {
       client.welcome(appId: 'netflix', host: 'guest', chatOn: false);
       await tester.pump();
       expect(find.text('Paste a link to start'), findsNothing);
-      expect(find.text('Enter a Netflix title'), findsOneWidget);
       expect(find.byTooltip('Pass remote').hitTestable(), findsOneWidget);
       expect(find.text('Join voice').hitTestable(), findsOneWidget);
-      await tester.enterText(find.byType(TextField), '   ');
-      await tester.tap(find.byTooltip('Share title'));
+      await tester.tap(find.text('Choose Netflix title'));
+      await tester.pumpAndSettle();
+      Finder field(String key) => find.descendant(
+        of: find.byKey(ValueKey('$key-netflix')),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(field('title'), '   ');
+      await tester.tap(find.text('Share title'));
+      await tester.pump();
       expect(client.sent, isEmpty);
-      await tester.enterText(find.byType(TextField), '  Our movie  ');
+      await tester.enterText(field('title'), '  Our movie  ');
+      await tester.enterText(field('episode'), 'S1 E3');
+      await tester.enterText(
+        field('link'),
+        'https://www.netflix.com/title/80100172?trackId=42',
+      );
+      await tester.enterText(field('position'), '12:34');
       // The socket can fail before the session receives the status update.
       client.currentStatus = ConnectionStatus.reconnecting;
-      await tester.tap(find.byTooltip('Share title'));
+      await tester.ensureVisible(find.text('Share title'));
+      await tester.tap(find.text('Share title'));
+      await tester.pump();
       expect(client.sent, isEmpty);
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        '  Our movie  ',
-      );
+      expect(find.text('  Our movie  '), findsOneWidget);
       client.welcome(appId: 'netflix', host: 'guest', chatOn: false);
       await tester.pump();
-      await tester.tap(find.byTooltip('Share title'));
-      final load = client.sent.single;
-      expect(load['mediaId'], startsWith('nf:'));
-      expect(
-        load,
-        Outgoing.load(load['mediaId']! as String, title: 'Our movie'),
+      await tester.tap(find.text('Share title'));
+      await tester.pump();
+      expect(client.sent.single, {
+        't': 'ctl',
+        'op': 'load',
+        'mediaId': 'nf:80100172',
+        'title': 'Our movie · S1 E3',
+        'pos': 754.0,
+      });
+      void episode(String title, int version) => client.incoming.add(
+        StateUpdate(
+          PlaybackState(
+            mediaId: 'nf:80100172',
+            mediaTitle: title,
+            playing: false,
+            position: version == 1 ? 754 : 0,
+            refTime: 0,
+            rate: 1,
+            version: version,
+          ),
+          by: 'guest',
+        ),
       );
+      episode('Our movie · S1 E3', 1);
+      await tester.pumpAndSettle();
+      expect(find.text('Watch Together'), findsOneWidget);
+      expect(find.text('Our movie · S1 E3'), findsOneWidget);
+      expect(find.text('Paste a YouTube link'), findsNothing);
+      await tester.ensureVisible(find.text('Change episode'));
+      await tester.tap(find.text('Change episode'));
+      await tester.pumpAndSettle();
+      expect(find.text('S1 E3'), findsOneWidget);
+      await tester.ensureVisible(field('episode'));
+      // The synchronous fake socket was created outside the widget test's
+      // clock. Flush focus from the previous sheet before entering text.
+      FocusManager.instance.applyFocusChangesIfNeeded();
+      await tester.enterText(field('episode'), 'S1 E4');
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(field('episode')).controller!.text,
+        'S1 E4',
+      );
+      expect(find.text('Our movie · S1 E4'), findsOneWidget);
+      await tester.ensureVisible(find.text('Share episode'));
+      await tester.tap(find.text('Share episode'));
+      await tester.tap(find.text('Share episode'));
+      expect(client.sent, hasLength(2));
+      expect(client.sent.last['mediaId'], 'nf:80100172');
+      expect(client.sent.last['title'], 'Our movie · S1 E4');
+      expect(client.sent.last['pos'] ?? 0, 0);
+      episode('Our movie · S1 E4', 2);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Change episode'));
+      await tester.tap(find.text('Change episode'));
+      await tester.pumpAndSettle();
+      expect(find.text('Switch to YouTube'), findsOneWidget);
+      // A transfer cannot confirm a time-only edit of the same episode.
+      FocusManager.instance.applyFocusChangesIfNeeded();
+      await tester.enterText(field('position'), '03:21');
+      await tester.ensureVisible(find.text('Share episode'));
+      await tester.tap(find.text('Share episode'));
+      await tester.pump();
+      expect(client.sent.last['pos'], 201.0);
+      client.incoming.add(MembersUpdate(session.members, host: 'host'));
+      await tester.pump();
+      expect(find.textContaining('The room changed.'), findsOneWidget);
+      expect(find.text('Share episode'), findsNothing);
+      expect(client.sent, hasLength(3));
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('switching a Netflix room to YouTube requires a confirmed load', (
+    tester,
+  ) async {
+    session.status = ConnectionStatus.connected;
+    client.welcome(appId: 'netflix', host: 'guest', chatOn: false);
+    client.incoming.add(
+      StateUpdate(
+        const PlaybackState(
+          mediaId: 'nf:80100172',
+          mediaTitle: 'Night Shift · S1 E3',
+          playing: false,
+          position: 754,
+          refTime: 0,
+          rate: 1,
+          version: 1,
+        ),
+        by: 'guest',
+      ),
+    );
+    await mount(tester);
+    await tester.ensureVisible(find.text('Change episode'));
+    await tester.tap(find.text('Change episode'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Switch to YouTube'));
+    await tester.tap(find.text('Switch to YouTube'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField),
+      'https://youtu.be/dQw4w9WgXcQ',
+    );
+    await tester.tap(find.text('Play for everyone'));
+    await tester.pump();
+    expect(client.sent.single, Outgoing.load('dQw4w9WgXcQ'));
+    expect(find.text('Watch on YouTube'), findsOneWidget);
+    expect(find.text('YouTube player'), findsNothing);
+    client.incoming.add(
+      StateUpdate(
+        const PlaybackState(
+          mediaId: 'dQw4w9WgXcQ',
+          playing: false,
+          position: 0,
+          refTime: 0,
+          rate: 1,
+          version: 2,
+        ),
+        by: 'guest',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Watch on YouTube'), findsNothing);
+    expect(find.text('YouTube player'), findsOneWidget);
+    expect(find.text('Change episode'), findsNothing);
+  });
 
   testWidgets(
     'legacy rooms allow both modes and each new welcome is authoritative',

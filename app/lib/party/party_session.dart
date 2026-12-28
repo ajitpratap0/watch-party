@@ -41,6 +41,7 @@ class PartySession extends ChangeNotifier {
         status = s;
         if (s != ConnectionStatus.connected) {
           _welcomed = false;
+          _clearWatch();
           _clockReadyNotified = false;
         }
         if (client.roomFull) roomFull = true;
@@ -82,6 +83,70 @@ class PartySession extends ChangeNotifier {
   String? get appId => _appId;
   bool get chatOn => _chatOn;
   bool get voiceOn => _voiceOn;
+
+  // The capability belongs to this socket, even if a Netflix title is
+  // loaded after welcome. Don't fall back to unversioned actions offline.
+  bool _watchEnabled = false;
+  bool get _netflix => state.mediaId?.startsWith('nf:') == true;
+  bool get watchTogether => ready && _watchEnabled && _netflix;
+
+  List<WatchReadiness> _readiness = [];
+  List<PauseRequest> _requests = [];
+  Timer? _watchExpiry;
+
+  // A socket may have its first snapshot before the first pong. Hold on
+  // to it, but never show expired signals based on an uncalibrated clock.
+  Map<String, String> get watchReadiness {
+    if (!watchTogether || !clockReady) return const {};
+    final now = serverNow();
+    return {
+      for (final item in _readiness)
+        if (item.expiresAt > now) item.from: item.status,
+    };
+  }
+
+  List<PauseRequest> get pauseRequests {
+    if (!watchTogether || !clockReady) return const [];
+    final now = serverNow();
+    return [
+      for (final r in _requests)
+        if (r.expiresAt > now) r,
+    ];
+  }
+
+  void _clearWatch() {
+    _watchExpiry?.cancel();
+    _readiness.clear();
+    _requests.clear();
+  }
+
+  bool get _hostPresent => members.any((member) => member.id == hostId);
+
+  void _pruneWatch() {
+    _watchExpiry?.cancel();
+    if (_readiness.isEmpty && _requests.isEmpty) return;
+    final present = members.map((m) => m.id).toSet();
+    final now = clockReady ? serverNow() : null;
+    bool remove(String from, int expiresAt) =>
+        !present.contains(from) || (now != null && expiresAt <= now);
+    _readiness.removeWhere((r) => remove(r.from, r.expiresAt));
+    _requests.removeWhere(
+      (r) => !present.contains(hostId) || remove(r.from, r.expiresAt),
+    );
+    if (now == null) return;
+    // Also rebuild an open roster with no clock tick of its own.
+    final deadlines = [
+      for (final r in _readiness) r.expiresAt,
+      for (final r in _requests) r.expiresAt,
+    ];
+    if (deadlines.isEmpty) return;
+    final next = deadlines.reduce((a, b) => a < b ? a : b);
+    _watchExpiry = Timer(Duration(milliseconds: next - now), () {
+      if (!watchTogether) return;
+      _pruneWatch();
+      notifyListeners();
+    });
+  }
 
   /// Phones publishing their mic right now.
   List<VoicePeer> voicePeers = const [];
@@ -125,6 +190,15 @@ class PartySession extends ChangeNotifier {
   /// then [serverNow] is just the local clock and positions can't be trusted.
   bool get clockReady => client.clock.hasEstimate;
 
+  /// Returning from a streaming app starts a fresh measurement on the
+  /// existing socket. Fixed paused positions are still available.
+  void refreshCompanionClock() {
+    if (!_active || client.currentStatus != ConnectionStatus.connected) return;
+    _clockReadyNotified = false;
+    client.refreshClock();
+    notifyListeners();
+  }
+
   /// Server time to stamp on a host report, when the clock is known.
   int? get _at => clockReady ? serverNow() : null;
 
@@ -133,6 +207,12 @@ class PartySession extends ChangeNotifier {
     switch (m) {
       case Welcome():
         _welcomed = true;
+        _watchEnabled = m.watchTogether;
+        _clearWatch();
+        if (me != null && me!.id != m.you.id) {
+          positionReports.clear();
+          _reportClocks.clear();
+        }
         me = m.you;
         hostId = m.host;
         members = m.members;
@@ -154,9 +234,11 @@ class PartySession extends ChangeNotifier {
       case StateUpdate():
         _setState(m.state, by: m.by);
       case MembersUpdate():
-        members = m.members;
-        _prunePositionReports();
+        if (hostId != m.host) _clearWatch();
         hostId = m.host;
+        members = m.members;
+        _pruneWatch();
+        _prunePositionReports();
       case ChatReceived():
         if (!chatOn) return;
         roomChat.add(m.message);
@@ -170,7 +252,20 @@ class PartySession extends ChangeNotifier {
       case ServerError():
         lastError = m.message;
         if (m.code == ErrorCodes.roomFull) roomFull = true;
+      case WatchSnapshot():
+        if (!watchTogether || m.version != state.version || m.host != hostId) {
+          return;
+        }
+        _readiness = state.playing ? [] : [...m.ready];
+        _requests = [
+          if (state.playing)
+            for (final request in m.requests)
+              if (request.from != hostId && (isHost || request.from == me?.id))
+                request,
+        ];
+        _pruneWatch();
       case PositionReport():
+        if (m.version != null && m.version != state.version) return;
         positionReports[m.from] = m;
         _reportClocks[m.from] = state;
       case Pong():
@@ -178,6 +273,7 @@ class PartySession extends ChangeNotifier {
         // and sync status once per connection, without rebuilding on every ping.
         if (!clockReady || _clockReadyNotified) return;
         _clockReadyNotified = true;
+        _pruneWatch();
     }
     notifyListeners();
   }
@@ -185,6 +281,11 @@ class PartySession extends ChangeNotifier {
   void _setState(PlaybackState s, {required String? by}) {
     // Ignore anything older than what we have (can happen around reconnects).
     if (s.version < state.version && by != null) return;
+    if (s.version != state.version) {
+      _clearWatch();
+      positionReports.removeWhere((_, report) => report.version != null);
+      _reportClocks.removeWhere((id, _) => !positionReports.containsKey(id));
+    }
     // Other people's reports describe the clock before a pause or seek.
     if (state.playing != s.playing ||
         !sameCompanionPosition(state, s, serverNow())) {
@@ -202,15 +303,103 @@ class PartySession extends ChangeNotifier {
     _reportClocks.removeWhere((id, _) => !present.contains(id));
   }
 
+  // --- voluntary Netflix signals and versioned host controls ---------------
+  void setReadiness(String status) {
+    if (!watchTogether ||
+        state.playing ||
+        !const {'ready', 'wait', 'clear'}.contains(status)) {
+      return;
+    }
+    sendRaw(Outgoing.watch('ready', state.version, status: status));
+  }
+
+  bool get _canAsk =>
+      watchTogether &&
+      !isHost &&
+      _hostPresent &&
+      state.playing &&
+      clockReady &&
+      state.countdownRemaining(serverNow()) == 0;
+
+  void askToPause() {
+    if (!_canAsk || pauseRequests.isNotEmpty) return;
+    sendRaw(Outgoing.watch('ask', state.version, host: hostId));
+  }
+
+  void withdrawPause() {
+    if (!_canAsk) return;
+    final requests = pauseRequests;
+    if (requests.length != 1) return;
+    sendRaw(Outgoing.watch('withdraw', state.version, id: requests.single.id));
+  }
+
+  void resolvePause(String id, {required bool accept}) {
+    if (!isHost || !pauseRequests.any((r) => r.id == id)) return;
+    sendRaw(
+      Outgoing.watch(accept ? 'accept' : 'decline', state.version, id: id),
+    );
+  }
+
+  bool _validPosition(double pos) => pos >= 0 && pos <= maxReportPosition;
+
+  void startWatchCountdown(double position, int delayMs) {
+    if (!watchTogether ||
+        !isHost ||
+        !_validPosition(position) ||
+        (delayMs != countdownMs && delayMs != longCountdownMs) ||
+        (state.playing &&
+            (!clockReady || state.countdownRemaining(serverNow()) > 0))) {
+      return;
+    }
+    sendRaw(
+      Outgoing.watch(
+        'countdown',
+        state.version,
+        delayMs: delayMs,
+        pos: position,
+      ),
+    );
+  }
+
+  /// Omit the position to freeze the server clock, even if the running
+  /// timeline has advanced beyond the limit for manual time edits.
+  void pauseWatch([double? position]) {
+    if (!watchTogether || !isHost) return;
+    if (position != null && !_validPosition(position)) return;
+    sendRaw(Outgoing.watch('pause', state.version, pos: position));
+  }
+
   // --- host controls -------------------------------------------------------
-  void load(String mediaId, {String? title}) =>
-      sendRaw(Outgoing.load(mediaId, title: title));
-  void countdown([double? pos]) => sendRaw(Outgoing.countdown(pos));
+  void load(String mediaId, {String? title, double? position}) =>
+      sendRaw(Outgoing.load(mediaId, title: title, position: position));
+  void countdown([double? pos]) {
+    if (_netflix && !ready) return;
+    if (watchTogether) {
+      startWatchCountdown(
+        pos ?? state.expectedPosition(serverNow()),
+        countdownMs,
+      );
+    } else {
+      sendRaw(Outgoing.countdown(pos));
+    }
+  }
 
   /// Companion mode, anyone: "I'm at [pos]".
-  void reportPosition(double pos) => sendRaw(Outgoing.at(pos));
+  void reportPosition(double pos) {
+    if ((_netflix && !ready) || !_validPosition(pos)) return;
+    sendRaw(Outgoing.at(pos, version: watchTogether ? state.version : null));
+  }
+
   void play(double pos) => sendRaw(Outgoing.play(pos, _at));
-  void pause(double pos) => sendRaw(Outgoing.pause(pos, _at));
+  void pause(double pos) {
+    if (_netflix && !ready) return;
+    if (watchTogether) {
+      pauseWatch(pos);
+    } else {
+      sendRaw(Outgoing.pause(pos, _at));
+    }
+  }
+
   void seek(double pos) => sendRaw(Outgoing.seek(pos, _at));
   void heartbeat(double pos, bool playing) =>
       sendRaw(Outgoing.heartbeat(pos, playing, _at));
@@ -235,6 +424,7 @@ class PartySession extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _clearWatch();
     status = ConnectionStatus.closed;
     for (final s in _subs) {
       s.cancel();

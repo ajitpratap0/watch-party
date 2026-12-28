@@ -65,10 +65,22 @@ void main() {
           ),
         ),
       );
-      final appId = RegExp(
-        r'<string\s+name="google_app_id"[^>]*>([^<]+)</string>',
-      ).firstMatch(read('$main/res/values/firebase.xml'));
-      expect(appId?.group(1), DefaultFirebaseOptions.android.appId);
+      // No shared default that could leak a production ID into the beta.
+      expect(File('$main/res/values/firebase.xml').existsSync(), isFalse);
+      for (final (source, options) in [
+        ('production', DefaultFirebaseOptions.android),
+        ('beta', DefaultFirebaseOptions.betaAndroid),
+      ]) {
+        final xml = read('android/app/src/$source/res/values/firebase.xml');
+        final appIds = RegExp(
+          r'<string\s+name="google_app_id"[^>]*>([^<]+)</string>',
+        ).allMatches(xml).map((match) => match.group(1));
+        expect(appIds, [options.appId], reason: source);
+      }
+      expect(
+        DefaultFirebaseOptions.betaAndroid.appId,
+        isNot(DefaultFirebaseOptions.android.appId),
+      );
     },
   );
 

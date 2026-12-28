@@ -28,6 +28,14 @@ class _Session extends FakeSession {
   void reportPosition(double pos) => sent.add('at $pos');
 }
 
+class _WatchSession extends _Session {
+  int now = 10000;
+  @override
+  int serverNow() => now;
+  @override
+  bool get watchTogether => true;
+}
+
 class _ReactionSession extends _Session {
   final incoming = StreamController<ReactionReceived>.broadcast();
   @override
@@ -35,6 +43,77 @@ class _ReactionSession extends _Session {
 }
 
 void main() {
+  testWidgets(
+    'a countdown hidden behind chat never cues play on keyboard dismissal',
+    (tester) async {
+      tester.view.physicalSize = phone * 3;
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final chat = TextEditingController();
+      final video = TextEditingController();
+      final health = ValueNotifier(SyncHealth.ok);
+      final room = _WatchSession();
+      addTearDown(room.dispose);
+      addTearDown(chat.dispose);
+      addTearDown(video.dispose);
+      addTearDown(health.dispose);
+      const host = Member(id: 'host', name: 'Maya');
+      const guest = Member(id: 'guest', name: 'Ari');
+      void update({required bool playing}) => room.show(
+        members: const [host, guest],
+        me: guest,
+        host: host.id,
+        state: PlaybackState(
+          mediaId: 'nf:80100172',
+          mediaTitle: 'Night Shift · S1 E3',
+          playing: playing,
+          position: 720,
+          refTime: 25000,
+          rate: 1,
+          version: playing ? 2 : 1,
+        ),
+      );
+      update(playing: false);
+      await tester.pumpWidget(
+        app(
+          await testPrefs(),
+          RoomView(
+            title: 'Movie',
+            app: StreamingApp.netflix,
+            session: room,
+            player: const SizedBox.shrink(),
+            health: health,
+            voice: null,
+            events: const [],
+            chatInput: chat,
+            videoInput: video,
+            onSend: () {},
+            onLoadVideo: () {},
+            onResync: () {},
+            onStats: () {},
+            onInvite: () {},
+            onPassRemote: () {},
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'draft');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+      await tester.pumpAndSettle();
+      expect(find.byType(CompanionPanel), findsNothing);
+      update(playing: true);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byType(CompanionPanel, skipOffstage: false), findsOneWidget);
+      room.now = 25020;
+      tester.view.viewInsets = const FakeViewPadding();
+      await tester.pump();
+      expect(find.byType(CompanionPanel), findsOneWidget);
+      expect(find.text('Play!'), findsNothing);
+      expect(find.text('Room clock running'), findsOneWidget);
+      expect(chat.text, 'draft');
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   for (final width in [320.0, 393.0]) {
     for (final scale in [1.0, 1.5, 2.0]) {
       testWidgets('companion controls fit width $width and text $scale', (
@@ -49,6 +128,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
         expect(find.text('Open in Netflix'), findsOneWidget);
+        await tester.ensureVisible(find.text('Manual time'));
+        await tester.pump();
+        await tester.tap(find.text('Manual time'));
+        await tester.pump();
         expect(find.text('I’m here'), findsOneWidget);
         for (final label in ['−10', '−1', '+1', '+10']) {
           expect(find.text(label), findsOneWidget);
@@ -83,6 +166,8 @@ void main() {
           Scaffold(body: CompanionPanel(session: session)),
         ),
       );
+      await tester.tap(find.text('Manual time'));
+      await tester.pump();
       await tester.tap(find.byTooltip('Edit manual time'));
       await tester.pumpAndSettle();
       for (final entry in ['12:60', '-1', '48:00:01', '42:18x']) {
@@ -231,18 +316,39 @@ void main() {
       ),
     );
     await tester.pumpWidget(
-      app(prefs, Scaffold(body: CompanionPanel(session: session))),
+      app(
+        prefs,
+        Scaffold(
+          body: SingleChildScrollView(child: CompanionPanel(session: session)),
+        ),
+      ),
     );
     expect(tester.takeException(), isNull);
-    expect(find.text('HOST • PLAYING'), findsOneWidget);
+    expect(find.text('Room clock running'), findsOneWidget);
     expect(find.byKey(const ValueKey('host-clock')), findsOneWidget);
+    await tester.tap(find.text('Manual time'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('+10'));
     await tester.tap(find.text('+10'));
     await tester.pump();
+    await tester.ensureVisible(find.text('I’m here'));
     await tester.tap(find.text('I’m here'));
+    await tester.ensureVisible(find.textContaining('Start 3-2-1'));
     await tester.tap(find.textContaining('Start 3-2-1'));
-    await tester.pump();
+    // Advance to the server-confirmed playing state before pausing.
+    session.state = const PlaybackState(
+      mediaId: 'nf:80100172',
+      mediaTitle: 'A title',
+      playing: true,
+      position: 764,
+      refTime: 0,
+      rate: 1,
+      version: 2,
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.ensureVisible(find.byTooltip('Pause room clock'));
     await tester.tap(find.byTooltip('Pause room clock'));
-    expect(session.sent, ['at 764.0', 'countdown 764.0', 'pause 754.0']);
+    expect(session.sent, ['at 764.0', 'countdown 764.0', 'pause 764.0']);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     session.dispose();
