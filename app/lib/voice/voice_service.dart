@@ -150,6 +150,44 @@ abstract class VoiceService {
   Future<void> dispose();
 }
 
+/// A reservation remains exclusive until native capture has been released.
+/// A stale reply must never clear a newer reservation.
+class DictationLease {
+  DictationLease._(this._stop);
+
+  final Future<bool> Function() _stop;
+  Future<bool>? _stopping;
+  bool _cancelled = false;
+  bool get cancelled => _cancelled;
+
+  Future<bool> cancel() {
+    _cancelled = true;
+    return _stopping ??= _cancel();
+  }
+
+  Future<bool> _cancel() async {
+    try {
+      if (await _stop()) {
+        _release();
+        return true;
+      }
+    } catch (_) {
+      // No release confirmation. Do not let voice acquire the microphone.
+    }
+    _stopping = null; // A later join can request a fresh confirmation.
+    return false;
+  }
+
+  // After cancellation a late result is not a release acknowledgement.
+  void finish() {
+    if (!cancelled) _release();
+  }
+
+  void _release() {
+    if (identical(CloudflareVoice._draft, this)) CloudflareVoice._draft = null;
+  }
+}
+
 /// Sends a voice presence message over the party socket.
 typedef Announce = void Function(Map<String, Object?> message);
 
@@ -235,6 +273,33 @@ class CloudflareVoice implements VoiceService {
   Future<void>? _micRelease;
   String? _sessionId;
   List<VoicePeer> _peers = const [];
+  // A previous room can still be releasing its microphone when a new
+  // route opens. Reserve synchronously, including before the queue runs and
+  // across the temporary "off" status during transport replacement.
+  static final _voiceOwners = <Object>{};
+  static bool _captureReleaseFailed = false;
+  static DictationLease? _draft;
+  final _owner = Object();
+
+  /// A previous route may have closed while the OS still reported capture.
+  static DictationLease? get pendingDictationRelease =>
+      _draft?.cancelled == true ? _draft : null;
+
+  DictationLease? reserveDictation(Future<bool> Function() stop) {
+    if (_disposed ||
+        _wantsVoice ||
+        status.value != VoiceStatus.off ||
+        recovering ||
+        _mic != null ||
+        _micRelease != null ||
+        _captureReleaseFailed ||
+        _voiceOwners.isNotEmpty ||
+        _draft != null) {
+      return null;
+    }
+    return _draft = DictationLease._(stop);
+  }
+
   bool _wantsVoice = false;
   bool _disposed = false;
   int _intent = 0;
@@ -259,10 +324,15 @@ class CloudflareVoice implements VoiceService {
   Future<void> join() {
     if (_disposed) return Future.value();
     _wantsVoice = true;
-    return _join(_intent, manual: true);
+    if (kDebugMode) _voiceOwners.add(_owner);
+    return _join(_intent, manual: true, release: _draft?.cancel());
   }
 
-  Future<void> _join(int intent, {bool manual = false}) => _serial(() async {
+  Future<void> _join(
+    int intent, {
+    bool manual = false,
+    Future<bool>? release,
+  }) => _serial(() async {
     if (!_active(intent)) return;
     if (status.value == VoiceStatus.live ||
         status.value == VoiceStatus.joining) {
@@ -279,6 +349,10 @@ class CloudflareVoice implements VoiceService {
     _hourlyRetryAt = null;
     status.value = VoiceStatus.joining;
     try {
+      if (release != null) {
+        if (!await release) throw StateError('Microphone is still in use');
+        if (!_active(intent)) return;
+      }
       // Routing and ICE configuration are independent. Await both before
       // acquiring the microphone, including when either operation fails.
       late Map<String, dynamic> ice;
@@ -632,15 +706,20 @@ class CloudflareVoice implements VoiceService {
     _hourlyLimitReached = false;
     _hourlyRetryAt = null;
     _recovery = null;
-    _intent++;
+    if (kDebugMode) _voiceOwners.add(_owner);
+    final leaving = ++_intent;
     // A pending publish or pull can hold the signalling queue for seconds.
     // Start stopping capture now. Teardown waits for this same release.
     _stopCapture();
     return _serial(() async {
-      if (status.value == VoiceStatus.off) return;
-      announce(Outgoing.voiceLeave());
-      await _teardown();
-      status.value = VoiceStatus.off;
+      if (status.value != VoiceStatus.off) {
+        announce(Outgoing.voiceLeave());
+        await _teardown();
+        status.value = VoiceStatus.off;
+      }
+      if (kDebugMode && !_wantsVoice && leaving == _intent) {
+        _voiceOwners.remove(_owner);
+      }
     });
   }
 
@@ -859,12 +938,14 @@ class CloudflareVoice implements VoiceService {
         await t.stop();
       } catch (e) {
         // One native failure must not prevent releasing the other tracks.
+        if (kDebugMode) _captureReleaseFailed = true;
         debugPrint('voice: track cleanup failed (${e.runtimeType})');
       }
     }
     try {
       await mic.dispose();
     } catch (e) {
+      if (kDebugMode) _captureReleaseFailed = true;
       debugPrint('voice: stream cleanup failed (${e.runtimeType})');
     }
   }

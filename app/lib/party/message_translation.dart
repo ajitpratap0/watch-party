@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'local_job.dart';
+
 const translationEnabled = kDebugMode && bool.fromEnvironment('WP_TRANSLATION');
 
 enum TranslationStatus {
@@ -234,9 +236,18 @@ class _Room extends ChangeNotifier {
     active = null;
     owner = null;
     if (job != null) {
-      unawaited(
-        engine.run(TranslationRequest(TranslationAction.cancel, job.direction)),
+      unawaited(_cancel(job));
+    }
+  }
+
+  Future<void> _cancel(TranslationRequest job) async {
+    try {
+      final reply = await engine.run(
+        TranslationRequest(TranslationAction.cancel, job.direction),
       );
+      if (reply.status == TranslationStatus.cancelled) LocalJob.release(job);
+    } catch (_) {
+      // Without confirmation, the original operation still owns the slot.
     }
   }
 
@@ -251,6 +262,9 @@ class _Room extends ChangeNotifier {
   }) async {
     if (active != null) return const TranslationReply(TranslationStatus.busy);
     final request = TranslationRequest(action, direction);
+    if (!LocalJob.tryAcquire(request)) {
+      return const TranslationReply(TranslationStatus.busy);
+    }
     active = request;
     owner = caller;
     try {
@@ -299,6 +313,7 @@ class _Room extends ChangeNotifier {
     } catch (_) {
       return const TranslationReply(TranslationStatus.failed);
     } finally {
+      LocalJob.release(request);
       if (active == request) {
         active = null;
         owner = null;

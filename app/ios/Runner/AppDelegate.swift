@@ -49,6 +49,12 @@ import UIKit
       }
     }
     #if DEBUG
+    if #available(iOS 26.0, *) {
+      let dictation = LocalDictation()
+      FlutterMethodChannel(
+        name: "syncroom/dictation", binaryMessenger: messenger
+      ).setMethodCallHandler { call, result in dictation.handle(call, result: result) }
+    }
     if #available(iOS 18.0, *) {
       let bridge = TranslationBridge()
       FlutterMethodChannel(

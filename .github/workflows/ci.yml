@@ -97,6 +97,14 @@ jobs:
           fi
       - run: flutter analyze --fatal-infos
       - run: flutter test test --coverage
+      - name: Test optional room tools together
+        run: >-
+          flutter test --no-pub --dart-define=WP_DICTATION=true --dart-define=WP_TRANSLATION=true
+          --dart-define=WP_MOMENTS=true --dart-define=WP_REACTION_MOMENTS=true
+          test/room_moments_test.dart test/party_player_retry_test.dart test/reactions_test.dart
+          test/message_translation_test.dart test/room_input_test.dart test/room_layout_test.dart
+          test/voice_test.dart test/voice_reconnect_test.dart test/account_room_lifecycle_test.dart
+          test/room_fullscreen_semantics_test.dart
       - name: Exercise the isolated Android channel with synthetic Firebase configuration
         run: >-
           flutter test --no-pub --dart-define=WP_ANDROID_BETA=true
@@ -209,6 +217,15 @@ jobs:
         run: |
           python3 -B ../.github/scripts/test_check_android_telemetry.py
           python3 ../.github/scripts/check_android_telemetry.py
+
+      - name: Compile and test the optional Android speech and translation adapters together
+        working-directory: app/android
+        run: |
+          unset WP_TEST_KEYSTORE WP_TEST_KEYSTORE_PASSWORD
+          # Flutter forwards each --dart-define as a separate base64 string.
+          speech=$(printf '%s' WP_DICTATION=true | base64)
+          translation=$(printf '%s' WP_TRANSLATION=true | base64)
+          ./gradlew :app:testDebugUnitTest --max-workers=3 -Pdart-defines="$speech,$translation"
 
   # macOS minutes cost 10x on private repos, so iOS builds only run when iOS
   # inputs change, on main, or on demand.

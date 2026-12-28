@@ -30,6 +30,7 @@ import 'account_room_guard.dart';
 import 'companion_room.dart';
 import 'netflix_episode_sheet.dart';
 import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
+import 'dictation.dart';
 import 'message_translation.dart';
 import 'moments_sheet.dart';
 import 'party_session.dart';
@@ -987,6 +988,14 @@ class RoomView extends StatelessWidget {
                       ),
                     ),
                     _ChatDock(
+                      dictation:
+                          dictationEnabled && !covered && session.voice != null
+                          ? DictationButton(
+                              session: session,
+                              health: health,
+                              input: chatInput,
+                            )
+                          : null,
                       controller: chatInput,
                       voice: roomVoice,
                       onSend: () => _submitChat(context),
@@ -2200,6 +2209,7 @@ class _LiveMic extends StatelessWidget {
 /// Floating chat input dock at the bottom of the room.
 class _ChatDock extends StatelessWidget {
   const _ChatDock({
+    required this.dictation,
     required this.controller,
     required this.onSend,
     required this.voice,
@@ -2208,6 +2218,7 @@ class _ChatDock extends StatelessWidget {
   final TextEditingController controller;
   final VoidCallback onSend;
   final VoidCallback? onReview;
+  final Widget? dictation;
   final CloudflareVoice? voice;
 
   @override
@@ -2251,6 +2262,7 @@ class _ChatDock extends StatelessWidget {
                         ),
                       ),
                     ),
+                    ?dictation,
                     if (onReview != null)
                       IconButton(
                         tooltip: 'Review messages',

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/party/local_job.dart';
 import 'package:watch_party/party/message_translation.dart';
 
 class Fake implements TranslationEngine {
@@ -47,6 +48,63 @@ Future<void> choose(WidgetTester tester, String label) async {
 }
 
 void main() {
+  testWidgets('speech keeps translation and pack checks out of the provider', (
+    tester,
+  ) async {
+    final speech = Object();
+    expect(LocalJob.tryAcquire(speech), isTrue);
+    addTearDown(() => LocalJob.release(speech));
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      NativeTranslation.channel,
+      (call) async {
+        calls.add(call);
+        return {'status': 'available'};
+      },
+    );
+    await tester.pumpWidget(message('Wait'));
+    await choose(tester, 'Translate');
+    await choose(tester, 'Manage language packs');
+    await choose(tester, 'Check English → Hindi');
+    expect(calls, isEmpty);
+    expect(find.textContaining('busy'), findsOneWidget);
+    LocalJob.release(speech);
+    await choose(tester, 'Check English → Hindi');
+    expect(calls.single.method, 'check');
+    expect(LocalJob.tryAcquire(speech), isTrue);
+  });
+
+  testWidgets('a cancelled translation cannot unlock a later dictation', (
+    tester,
+  ) async {
+    final fake = Fake();
+    final speech = Object();
+    addTearDown(() => LocalJob.release(speech));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TranslationScope(
+            engine: fake,
+            revision: 1,
+            blocked: false,
+            child: const MessageTranslation(id: 'a', text: 'Wait'),
+          ),
+        ),
+      ),
+    );
+    await choose(tester, 'Translate');
+    await choose(tester, 'English → Hindi');
+    expect(fake.calls.last.action, TranslationAction.translate);
+    expect(LocalJob.tryAcquire(speech), isFalse);
+    await choose(tester, 'Cancel translation');
+    expect(fake.cancelled, isTrue);
+    expect(LocalJob.tryAcquire(speech), isTrue);
+    fake.pending.complete(const TranslationReply(TranslationStatus.ok, 'रुको'));
+    await tester.pumpAndSettle();
+    expect(LocalJob.tryAcquire(Object()), isFalse);
+    expect(find.textContaining('रुको'), findsNothing);
+  });
+
   testWidgets('mixed, Romanized and short replies require a manual choice', (
     tester,
   ) async {
