@@ -14,6 +14,17 @@ export const ANDROID_PACKAGE = "app.watchparty.watch_party";
 export const IOS_BUNDLE_ID = "app.watchparty.watchParty";
 export const APP_NAME = "SyncRoom";
 
+const APPS = {
+  production: { name: APP_NAME, androidPackage: ANDROID_PACKAGE },
+  beta: { name: "SyncRoom Beta", androidPackage: `${ANDROID_PACKAGE}.beta` },
+} as const;
+
+/** Only an omitted flag selects production. A malformed flag must not open the wrong app. */
+function linkChannel(env: Pick<Env, "WP_ANDROID_BETA">): keyof typeof APPS | undefined {
+  if (env.WP_ANDROID_BETA === undefined) return "production";
+  return env.WP_ANDROID_BETA === "true" ? "beta" : undefined;
+}
+
 /** Party codes: 8 chars, the server's alphabet (no 0/O, 1/I/L). */
 const CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 
@@ -34,21 +45,23 @@ export function certFingerprints(raw: string | undefined): string[] {
 }
 
 /** Digital Asset Links statement list; empty until a cert is configured. */
-export function assetLinks(env: Pick<Env, "ANDROID_CERT_SHA256">) {
-  const fingerprints = certFingerprints(env.ANDROID_CERT_SHA256);
+export function assetLinks(env: Pick<Env, "WP_ANDROID_BETA" | "ANDROID_CERT_SHA256" | "ANDROID_BETA_CERT_SHA256">) {
+  const channel = linkChannel(env);
+  if (!channel) return [];
+  const fingerprints = certFingerprints(channel === "beta" ? env.ANDROID_BETA_CERT_SHA256 : env.ANDROID_CERT_SHA256);
   if (fingerprints.length === 0) return [];
   return [
     {
       relation: ["delegate_permission/common.handle_all_urls"],
-      target: { namespace: "android_app", package_name: ANDROID_PACKAGE, sha256_cert_fingerprints: fingerprints },
+      target: { namespace: "android_app", package_name: APPS[channel].androidPackage, sha256_cert_fingerprints: fingerprints },
     },
   ];
 }
 
 /** apple-app-site-association; no app details until a team id is configured. */
-export function appleAppSiteAssociation(env: Pick<Env, "APPLE_TEAM_ID">) {
+export function appleAppSiteAssociation(env: Pick<Env, "WP_ANDROID_BETA" | "APPLE_TEAM_ID">) {
   const team = (env.APPLE_TEAM_ID ?? "").trim().toUpperCase();
-  const details = TEAM_ID.test(team)
+  const details = linkChannel(env) === "production" && TEAM_ID.test(team)
     ? [
         {
           // iOS 13+ form, plus the older appID/paths keys for earlier versions.
@@ -66,14 +79,15 @@ const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;"
 export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => ESCAPES[ch]);
 
 /** Android Chrome: open the app for this https link, or fall back to [fallback]. */
-export function androidIntentUrl(link: URL, fallback: string): string {
+export function androidIntentUrl(link: URL, fallback: string, channel: keyof typeof APPS = "production"): string {
   return (
-    `intent://${link.host}${link.pathname}${link.search}#Intent;scheme=https;package=${ANDROID_PACKAGE};` +
+    `intent://${link.host}${link.pathname}${link.search}#Intent;scheme=https;package=${APPS[channel].androidPackage};` +
     `S.browser_fallback_url=${encodeURIComponent(fallback)};end`
   );
 }
 
 interface Landing {
+  appName: string;
   heading: string;
   subtitle: string;
   ogTitle: string;
@@ -105,9 +119,9 @@ function renderPage(p: Landing): string {
   const code = p.code
     ? `<div class="code" aria-label="Room code">${e(p.code)}</div>`
     : "";
-  const open = p.openHref ? `<a class="btn" href="${e(p.openHref)}">Open in ${APP_NAME}</a>` : "";
+  const open = p.openHref ? `<a class="btn" href="${e(p.openHref)}">Open in ${p.appName}</a>` : "";
   const note = p.code
-    ? `<p class="note">${p.noApp ? `<b>Don’t have ${APP_NAME} yet?</b> ` : ""}Get the ${APP_NAME} app from the host, then tap <b>Join with code</b> and enter the code above.</p>`
+    ? `<p class="note">${p.noApp ? `<b>Don’t have ${p.appName} yet?</b> ` : ""}Get the ${p.appName} app from the host, then tap <b>Join with code</b> and enter the code above.</p>`
     : `<p class="note">Ask the host for a fresh invite link.</p>`;
   return `<!doctype html>
 <html lang="en">
@@ -119,7 +133,7 @@ function renderPage(p: Landing): string {
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0f0d1b">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="${APP_NAME}">
+<meta property="og:site_name" content="${p.appName}">
 <meta property="og:title" content="${e(p.ogTitle)}">
 <meta property="og:description" content="${e(p.ogDescription)}">
 <meta name="twitter:card" content="summary">
@@ -129,7 +143,7 @@ function renderPage(p: Landing): string {
 </head>
 <body>
 <main>
-<div class="brand"><span class="logo" aria-hidden="true">▶</span>${APP_NAME}</div>
+<div class="brand"><span class="logo" aria-hidden="true">▶</span>${p.appName}</div>
 <h1>${e(p.heading)}</h1>
 <p>${p.subtitle}</p>
 ${code}
@@ -163,12 +177,15 @@ links.get(
 
 // Match the app parser’s accepted trailing slash without relaxing other routes.
 links.on("GET", ["/j/:code", "/j/:code/"], async (c) => {
+  const channel = linkChannel(c.env);
+  if (!channel) return new Response("Invite links are unavailable.", { status: 503, headers: HTML_HEADERS });
+  const appName = APPS[channel].name;
   const req = new URL(c.req.url);
   const code = c.req.param("code").trim().toUpperCase();
   const url = `${req.origin}/j/${encodeURIComponent(code)}`;
   const notFound = (heading: string, subtitle: string) =>
     new Response(
-      renderPage({ heading, subtitle: escapeHtml(subtitle), ogTitle: `${APP_NAME}: ${heading}`, ogDescription: subtitle }),
+      renderPage({ appName, heading, subtitle: escapeHtml(subtitle), ogTitle: `${appName}: ${heading}`, ogDescription: subtitle }),
       { status: 404, headers: HTML_HEADERS },
     );
 
@@ -184,13 +201,14 @@ links.on("GET", ["/j/:code", "/j/:code/"], async (c) => {
   const isAndroid = /android/i.test(c.req.header("user-agent") ?? "");
   const noApp = req.searchParams.has("noapp");
   const page = renderPage({
+    appName,
     heading: "Join a watch party",
-    subtitle: `Open ${APP_NAME} to join a watch party.`,
-    ogTitle: `${APP_NAME} watch party invite`,
-    ogDescription: `Open ${APP_NAME} to join a watch party.`,
+    subtitle: `Open ${appName} to join a watch party.`,
+    ogTitle: `${appName} watch party invite`,
+    ogDescription: `Open ${appName} to join a watch party.`,
     code,
     // Chrome on Android opens the app, or comes back here with ?noapp when it's missing.
-    openHref: isAndroid && !noApp ? androidIntentUrl(new URL(url), `${url}?noapp=1`) : undefined,
+    openHref: isAndroid && !noApp ? androidIntentUrl(new URL(url), `${url}?noapp=1`, channel) : undefined,
     noApp,
   });
   return new Response(page, { headers: HTML_HEADERS });
