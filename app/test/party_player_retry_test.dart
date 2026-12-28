@@ -263,6 +263,28 @@ class _RoomHarness {
 }
 
 void main() {
+  testWidgets('the room exposes private bookmarks only in opted-in builds', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final room = _RoomHarness([_Player()]);
+    await room.mount(tester);
+    final button = find.byTooltip('Private moments');
+    if (const bool.fromEnvironment('WP_MOMENTS')) {
+      await tester.tap(button);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text('Mark this moment'));
+      await tester.pump();
+      expect(find.text('Your bookmark'), findsOneWidget);
+      expect(find.text('04:05'), findsOneWidget);
+      expect(room.client.sent, isEmpty);
+    } else {
+      expect(button, findsNothing);
+    }
+    await room.dispose(tester);
+  });
+
   testWidgets('path changes probe only a foreground room and detach on exit', (
     tester,
   ) async {

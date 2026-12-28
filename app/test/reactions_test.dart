@@ -146,6 +146,64 @@ void main() {
       expect(roomUpdates, 0);
     });
 
+    test(
+      'a room reaction feeds private moments without extra room rebuilds',
+      () async {
+        var now = 1000;
+        final channel = _FakeChannel();
+        final session = PartySession(
+          'ABCDEFGH',
+          PartyClient(
+            uri: () async => Uri.parse('ws://test'),
+            connect: (_) => channel,
+            now: () => now,
+          ),
+          enableMoments: true,
+          enableReactionMoments: true,
+        );
+        addTearDown(session.dispose);
+        await pumpEventQueue();
+        void receive(Map<String, Object?> data) =>
+            channel.incoming.add(jsonEncode(data));
+        final me = {'id': 'u1', 'name': 'One'};
+        receive({
+          't': 'welcome',
+          'you': me,
+          'host': 'u1',
+          'members': [
+            me,
+            {'id': 'u2', 'name': 'Two'},
+          ],
+          'now': 1000,
+          'state': {
+            'mediaId': 'nf:12345',
+            'playing': true,
+            'position': 20,
+            'refTime': 1000,
+            'rate': 1,
+            'version': 1,
+          },
+        });
+        receive({'t': 'pong', 'c': now, 's': now});
+        await pumpEventQueue();
+        var updates = 0;
+        session.addListener(() => updates++);
+        now += 1000;
+        for (final user in ['u1', 'u1', 'u2']) {
+          receive({'t': 'react', 'from': user, 'e': '🔥', 'at': now});
+        }
+        await pumpEventQueue();
+        expect(session.moments!.markers.single, (seconds: 21, viewers: 2));
+        expect(updates, 0);
+        expect(
+          channel.sink.sent.every(
+            (message) => jsonDecode(message as String)['t'] == 'ping',
+          ),
+          isTrue,
+        );
+      },
+    );
+
     test('stops retrying when the room is full', () async {
       client.start();
       await pumpEventQueue();

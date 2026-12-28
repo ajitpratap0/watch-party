@@ -31,6 +31,7 @@ import 'companion_room.dart';
 import 'netflix_episode_sheet.dart';
 import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
 import 'message_translation.dart';
+import 'moments_sheet.dart';
 import 'party_session.dart';
 import 'reaction_overlay.dart';
 import 'room_chat.dart';
@@ -204,6 +205,25 @@ class _PartyScreenState extends State<_ActiveRoom> {
   late final StreamSubscription<void> _pathSubscription;
   late final AppLifecycleListener _lifecycle;
 
+  StreamSubscription<YoutubePlayerValue>? _momentPlayer;
+
+  void _observeMomentPlayer() {
+    final moments = session.moments;
+    if (moments == null || !moments.suggestions) return;
+    unawaited(_momentPlayer?.cancel());
+    moments.setRendererPlaying(false);
+    final current = player;
+    _momentPlayer = current.stream.listen((value) {
+      if (!_accountCurrent || !identical(player, current)) return;
+      final id = value.metaData.videoId;
+      moments.setRendererPlaying(
+        value.playerState == PlayerState.playing &&
+            id.isNotEmpty &&
+            id == session.state.mediaId,
+      );
+    });
+  }
+
   void _probe() {
     if (_accountCurrent &&
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
@@ -268,7 +288,16 @@ class _PartyScreenState extends State<_ActiveRoom> {
       announce: session.sendRaw,
     );
     session.voice = voice;
-    _lifecycle = AppLifecycleListener(onResume: _probe);
+    _observeMomentPlayer();
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    session.moments?.setForeground(
+      lifecycle == null || lifecycle == AppLifecycleState.resumed,
+    );
+    _lifecycle = AppLifecycleListener(
+      onResume: _probe,
+      onStateChange: (state) =>
+          session.moments?.setForeground(state == AppLifecycleState.resumed),
+    );
     _pathSubscription = (_screen.networkChanges ?? _pathChanges).listen(
       (_) => _probe(),
       // Network hints are optional. The normal ping timer is always active.
@@ -324,6 +353,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
     sync.dispose();
     setState(() {
       player = replacement;
+      _observeMomentPlayer();
       sync = PlayerSync(session, player);
       // A restarted renderer starts a fresh measurement window.
       _resetHealth();
@@ -334,6 +364,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    unawaited(_momentPlayer?.cancel());
     unawaited(_pathSubscription.cancel());
     _tick.cancel();
     _chatDeadline?.cancel();
@@ -1014,7 +1045,7 @@ class RoomView extends StatelessWidget {
                                 session.state.playing)
                               _SyncCard(health: health, onResync: onResync),
                             if (session.isHost && mediaId == null) hostField,
-                            if (!typing) _Reactions(onReact: session.react),
+                            if (!typing) _Reactions(session: session),
                             if (!chatOn && !compactMedia) actions,
                             if (session.isHost &&
                                 mediaId != null &&
@@ -1969,8 +2000,8 @@ Future<void> _join(
 
 /// Quick reactions; each floats up over everyone's player.
 class _Reactions extends StatelessWidget {
-  const _Reactions({required this.onReact});
-  final ValueChanged<String> onReact;
+  const _Reactions({required this.session});
+  final PartySession session;
 
   static const _items = [
     (Icons.favorite_rounded, Color(0xFFFF95AB), '❤️', 'Heart'),
@@ -1993,7 +2024,8 @@ class _Reactions extends StatelessWidget {
             // Let the named reaction buttons keep a single row when the
             // optional caption would push the last one below the stage.
             if (box.maxWidth >=
-                48 * _items.length + MediaQuery.textScalerOf(context).scale(40))
+                48 * (_items.length + (session.moments == null ? 0 : 1)) +
+                    MediaQuery.textScalerOf(context).scale(40))
               Text(
                 'React',
                 style: theme.textTheme.labelMedium?.copyWith(
@@ -2011,8 +2043,10 @@ class _Reactions extends StatelessWidget {
                     ? color
                     : Color.alphaBlend(Colors.black54, color),
                 tooltip: '$name reaction',
-                onPressed: () => onReact(emoji),
+                onPressed: () => session.react(emoji),
               ),
+            if (session.moments != null && session.state.mediaId != null)
+              MomentsButton(session: session),
           ],
         ),
       ),

@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
+import '../apps/companion.dart' show isCompanionId;
 import '../sync/party_client.dart';
 import '../sync/protocol.dart';
 import '../voice/voice_service.dart';
 import 'room_chat.dart';
+
+part 'room_moments.dart';
 
 /// A viewer's manual offset survives play/pause at the same position.
 /// Heartbeats can also rebase the clock without changing the position.
@@ -33,7 +37,14 @@ class PartySession extends ChangeNotifier {
     this._chatOn = true,
     this._voiceOn = true,
     this.isCurrent,
+    bool enableMoments = const bool.fromEnvironment('WP_MOMENTS'),
+    bool enableReactionMoments = const bool.fromEnvironment(
+      'WP_REACTION_MOMENTS',
+    ),
   }) {
+    moments = kDebugMode && enableMoments
+        ? RoomMoments._(this, enableReactionMoments)
+        : null;
     _subs.add(client.messages.listen(_onMessage));
     _subs.add(
       client.status.listen((s) {
@@ -41,6 +52,9 @@ class PartySession extends ChangeNotifier {
         status = s;
         if (s != ConnectionStatus.connected) {
           if (_welcomed && chatOn) roomChat.markDisconnected();
+          moments?._interrupt(
+            clear: s == ConnectionStatus.closed || client.roomFull,
+          );
           _welcomed = false;
           _clearWatch();
           _clockReadyNotified = false;
@@ -158,6 +172,9 @@ class PartySession extends ChangeNotifier {
 
   /// Who made the last playback change (user id).
   String? lastChangeBy;
+  late final RoomMoments? moments;
+  bool markMoment() => ready && moments?._mark() == true;
+
   final roomChat = RoomChat();
   List<ChatMessage> get chat => roomChat.messages;
 
@@ -196,6 +213,7 @@ class PartySession extends ChangeNotifier {
   void refreshCompanionClock() {
     if (!_active || client.currentStatus != ConnectionStatus.connected) return;
     _clockReadyNotified = false;
+    moments?._interrupt();
     client.refreshClock();
     notifyListeners();
   }
@@ -211,6 +229,7 @@ class PartySession extends ChangeNotifier {
         _watchEnabled = m.watchTogether;
         _clearWatch();
         if (me != null && me!.id != m.you.id) {
+          moments?._interrupt(clear: true);
           roomChat.clear();
           positionReports.clear();
           _reportClocks.clear();
@@ -233,12 +252,14 @@ class PartySession extends ChangeNotifier {
           unawaited(voice?.leave());
         }
         _setState(m.state, by: null);
+        moments?._interrupt(after: m.serverNow);
       case StateUpdate():
         _setState(m.state, by: m.by);
       case MembersUpdate():
         if (hostId != m.host) _clearWatch();
         hostId = m.host;
         members = m.members;
+        moments?._interrupt(clear: !members.any((m) => m.id == me?.id));
         _pruneWatch();
         _prunePositionReports();
       case ChatReceived():
@@ -246,6 +267,7 @@ class PartySession extends ChangeNotifier {
         roomChat.add(m.message);
         return;
       case ReactionReceived():
+        moments?._react(m);
         return; // shown by the room's overlay, straight off [reactions]
       case VoiceUpdate():
         if (!voiceOn) return;
@@ -253,7 +275,10 @@ class PartySession extends ChangeNotifier {
         voice?.updatePeers(voicePeers);
       case ServerError():
         lastError = m.message;
-        if (m.code == ErrorCodes.roomFull) roomFull = true;
+        if (m.code == ErrorCodes.roomFull) {
+          roomFull = true;
+          moments?._interrupt(clear: true);
+        }
       case WatchSnapshot():
         if (!watchTogether || m.version != state.version || m.host != hostId) {
           return;
@@ -271,6 +296,7 @@ class PartySession extends ChangeNotifier {
         positionReports[m.from] = m;
         _reportClocks[m.from] = state;
       case Pong():
+        moments?._onPong();
         // The client calibrates before publishing this message. Refresh input
         // and sync status once per connection, without rebuilding on every ping.
         if (!clockReady || _clockReadyNotified) return;
@@ -283,6 +309,9 @@ class PartySession extends ChangeNotifier {
   void _setState(PlaybackState s, {required String? by}) {
     // Ignore anything older than what we have (can happen around reconnects).
     if (s.version < state.version && by != null) return;
+    moments?._interrupt(
+      clear: state.mediaId != s.mediaId || state.mediaTitle != s.mediaTitle,
+    );
     if (s.version != state.version) {
       _clearWatch();
       positionReports.removeWhere((_, report) => report.version != null);
@@ -432,6 +461,7 @@ class PartySession extends ChangeNotifier {
       s.cancel();
     }
     _stateChanges.close();
+    moments?.dispose();
     roomChat.dispose();
     client.close();
     super.dispose();
