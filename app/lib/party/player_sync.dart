@@ -1,10 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, ValueNotifier, kDebugMode;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../apps/companion.dart';
+import '../sync/correction_trace.dart';
 import '../sync/drift.dart';
 import '../sync/drift_stats.dart';
 import '../sync/protocol.dart' show PlaybackState;
@@ -21,7 +23,8 @@ class PlayerSync {
     this.player, {
     this.policy = const DriftPolicy(),
     this.now = DateTime.now,
-  }) {
+    bool traceEnabled = const bool.fromEnvironment('WP_SEEK_TRACE'),
+  }) : trace = kDebugMode && traceEnabled ? CorrectionTrace() : null {
     if (session.ready && !session.clockReady && !_companion) {
       _waitingForClock = session.state;
     }
@@ -43,6 +46,48 @@ class PlayerSync {
 
   /// How far this player has been from the room, for the drift test.
   final stats = DriftStats();
+
+  final CorrectionTrace? trace;
+  int _traceGeneration = 0;
+  PlaybackState? _traceState;
+
+  bool _freshClock(int atMs) {
+    final received = session.client.clock.lastReceivedMs;
+    return received != null && atMs >= received && atMs - received < 15000;
+  }
+
+  void _checkTrace() {
+    if (trace?.pending != true) return;
+    final nativeId = player.value.metaData.videoId;
+    if (_traceState?.mediaId != session.state.mediaId ||
+        (nativeId.isNotEmpty && nativeId != session.state.mediaId)) {
+      trace!.exclude(TraceExclusion.mediaChanged);
+    } else if (!identical(_traceState, session.state)) {
+      trace!.exclude(TraceExclusion.seekRace);
+    } else if (_traceGeneration != session.client.clock.generation ||
+        !_freshClock(now().millisecondsSinceEpoch)) {
+      trace!.exclude(TraceExclusion.staleClock);
+    } else {
+      trace!.expire(now().millisecondsSinceEpoch);
+    }
+  }
+
+  void _observeLanding(double local, double room) {
+    _checkTrace();
+    if (trace?.pending != true) return;
+    if (!_localPlaying || !local.isFinite || !room.isFinite) {
+      trace!.exclude(
+        _localBuffering ? TraceExclusion.buffering : TraceExclusion.interrupted,
+      );
+    } else if (!_suppressed) {
+      trace!.land(
+        readMs: now().millisecondsSinceEpoch,
+        localMs: (local * 1000).round(),
+        roomMs: (room * 1000).round(),
+      );
+    }
+  }
+
   final _commandPending = ValueNotifier(false);
   final _correctionFailed = ValueNotifier(false);
 
@@ -66,11 +111,15 @@ class PlayerSync {
   void _trackRun() {
     final membership = (session.ready, session.hostId, session.isHost);
     if (_membership != membership) {
+      trace?.exclude(
+        session.ready ? TraceExclusion.handover : TraceExclusion.interrupted,
+      );
       _membership = membership;
       _correctionFailed.value = false;
       _epoch++;
       _needsCorrect = true;
     }
+    _checkTrace();
     final run = (session.state.mediaId, session.isHost);
     if (_run != run) {
       _run = run;
@@ -205,6 +254,7 @@ class PlayerSync {
   /// access as an automatic correction. Never queue a tap for a later title.
   Future<bool> tryManualResync(Future<void> Function() resync) async {
     if (_disposed || _busy) return false;
+    trace?.exclude(TraceExclusion.seekRace);
     final state = session.state;
     _busy = true;
     try {
@@ -241,6 +291,18 @@ class PlayerSync {
   /// Host pressed play/pause on the YouTube controls.
   void _onPlayerValue(YoutubePlayerValue v) async {
     final s = v.playerState;
+    if (trace?.pending == true &&
+        v.metaData.videoId.isNotEmpty &&
+        v.metaData.videoId != session.state.mediaId) {
+      trace!.exclude(TraceExclusion.mediaChanged);
+    }
+    if (s != PlayerState.playing) {
+      trace?.exclude(
+        s == PlayerState.buffering
+            ? TraceExclusion.buffering
+            : TraceExclusion.interrupted,
+      );
+    }
     // A reset or buffering interval can invalidate an in-flight position
     // read even when the player returns to the same play/pause state.
     if (s != _hostIntentState) {
@@ -278,6 +340,7 @@ class PlayerSync {
   }
 
   Future<void> _onTick() async {
+    _checkTrace();
     // Stopping the retained YouTube player needs no clock estimate.
     if (_companion) {
       if (!_busy && _localMediaId != null) await _correct();
@@ -406,6 +469,11 @@ class PlayerSync {
       }
       _needsCorrect = false;
       if (_handleExpiredResume(s)) return;
+      final settled = trace?.pending == true && !_suppressed;
+      final intent = _hostIntent;
+      final clockGeneration = trace == null
+          ? null
+          : session.client.clock.generation;
       final reading = sample ? _sampleContext : null;
       // Read the player first, then the room, so both describe one moment.
       // An abandoned WebView read must release the correction lock. Bound
@@ -446,6 +514,7 @@ class PlayerSync {
               localPosition: local,
               localBuffering: _localBuffering,
             );
+      if (settled && local != null) _observeLanding(local, room);
       // Right after our own seek or load the player is still settling.
       if (local != null &&
           reading != null &&
@@ -488,6 +557,29 @@ class PlayerSync {
           await _command(playing ? player.playVideo : player.pauseVideo);
           _suppress();
         case SeekTo(:final position):
+          if (trace != null &&
+              !session.isHost &&
+              s.playing &&
+              _localPlaying &&
+              s.mediaId == _localMediaId &&
+              position.isFinite &&
+              room.isFinite) {
+            final clock = session.client.clock;
+            final at = now().millisecondsSinceEpoch;
+            _traceState = s;
+            _traceGeneration = clock.generation;
+            trace!.begin(
+              commandMs: at,
+              appliedLeadMs: ((position - room) * 1000).round(),
+              rttMs: clock.bestRttMs ?? 0,
+            );
+            _checkTrace();
+            if (clockGeneration != clock.generation) {
+              trace!.exclude(TraceExclusion.staleClock);
+            } else if (_suppressed || intent != _hostIntent) {
+              trace!.exclude(TraceExclusion.seekRace);
+            }
+          }
           await _command(
             () => player.seekTo(seconds: position, allowSeekAhead: true),
           );
@@ -497,9 +589,11 @@ class PlayerSync {
     } on PlatformException {
       // A WebView can briefly reject calls while initializing. Keep the
       // existing tick able to load the media after the player becomes ready.
+      trace?.exclude(TraceExclusion.failed);
       if (_current(s, epoch)) _correctionFailed.value = true;
       _needsCorrect = true;
     } on TimeoutException {
+      trace?.exclude(TraceExclusion.failed);
       if (_current(s, epoch)) _correctionFailed.value = true;
       _needsCorrect = true;
     } finally {
@@ -538,6 +632,7 @@ class PlayerSync {
 
   void dispose() {
     if (_disposed) return;
+    trace?.exclude(TraceExclusion.interrupted);
     _disposed = true;
     _commandPending.dispose();
     _correctionFailed.dispose();

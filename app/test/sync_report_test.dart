@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:watch_party/sync/correction_trace.dart';
 import 'package:watch_party/sync/drift_stats.dart';
 import 'package:watch_party/sync/sync_report.dart';
 
@@ -15,6 +16,22 @@ SyncReport report(DriftStats stats, {int now = 10000, bool playing = true}) =>
     );
 
 void main() {
+  test('paired errors and coverage stay separate from release reports', () {
+    final stats = DriftStats()..add(sample(1000, 0.01));
+    final before = report(stats).toText();
+    final trace = CorrectionTrace();
+    for (var i = 0; i < 2; i++) {
+      trace.begin(commandMs: i * 3000, appliedLeadMs: 100, rttMs: 20);
+      trace.land(readMs: i * 3000 + 2000, roomMs: 5000, localMs: 5010 + i * 20);
+    }
+    trace.begin(commandMs: 6000, appliedLeadMs: 100, rttMs: 20);
+    trace.exclude(TraceExclusion.staleClock);
+    expect(trace.summary.valid, 2);
+    expect(trace.summary.total, 3);
+    expect(trace.summary.fixed, (medianMs: 20.0, p95Ms: 30));
+    expect(report(stats).toText(), before);
+  });
+
   test('voice-only reports explicitly show unavailable drift and clock', () {
     final snapshot = report(DriftStats());
     expect(snapshot.sampleCount, 0);

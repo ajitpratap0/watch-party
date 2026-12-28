@@ -1,10 +1,24 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:watch_party/sync/correction_trace.dart';
 import 'package:watch_party/sync/drift_stats.dart';
 
 DriftSample s(double drift, {bool corrected = false, int? rtt}) =>
     DriftSample(at: 1000, drift: drift, corrected: corrected, rttMs: rtt);
 
 void main() {
+  test('excluded corrections evict only trace rows and never train', () {
+    final trace = CorrectionTrace();
+    for (var i = 0; i <= CorrectionTrace.capacity; i++) {
+      trace.begin(commandMs: i, appliedLeadMs: 100, rttMs: i);
+      trace.exclude(TraceExclusion.seekRace);
+    }
+    expect(trace.rows, hasLength(CorrectionTrace.capacity));
+    expect(trace.rows.first.commandMs, 1);
+    expect(trace.rows.last.prediction.regressionMs, 100);
+    expect(trace.summary.valid, 0);
+    expect(trace.summary.fixed, isNull);
+  });
+
   test('summarises absolute drift and corrections', () {
     final stats = DriftStats();
     for (final d in [0.1, -0.2, 0.05, -0.4, 0.3]) {
