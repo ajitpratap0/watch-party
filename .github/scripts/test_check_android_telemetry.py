@@ -37,6 +37,8 @@ MANIFEST = f"""
 </manifest>
 """
 APP_ID = "    resource 0x7f010000 string/google_app_id"
+PRODUCTION_VALUE = '      () "1:487069065014:android:b0a61ad39cc3911d86dd97"'
+BETA_VALUE = '      () "1:330479406942:android:ffdd9eb90c5537cbd9c9cf"'
 MAPPING_ID = "    resource 0x7f010001 string/com.google.firebase.crashlytics.mapping_file_id"
 
 
@@ -44,7 +46,7 @@ RULES = "    resource 0x7f120000 xml/backup_rules"
 EXTRACTION = "    resource 0x7f120001 xml/data_extraction_rules"
 LEGACY_FILE = "      () (file) res/xml/backup_rules.xml type=XML"
 MODERN_FILE = "      () (file) res/Ab.xml type=XML"
-TABLE = "\n".join((APP_ID, MAPPING_ID, RULES, LEGACY_FILE, EXTRACTION, MODERN_FILE))
+TABLE = "\n".join((APP_ID, PRODUCTION_VALUE, MAPPING_ID, RULES, LEGACY_FILE, EXTRACTION, MODERN_FILE))
 COMPILED = MANIFEST.replace("@xml/backup_rules", "@ref/0x7f120000").replace(
     "@xml/data_extraction_rules", "@ref/0x7f120001"
 )
@@ -140,6 +142,23 @@ class PackagedDefaultsTest(unittest.TestCase):
         for call in run.call_args_list:
             self.assertTrue(call.kwargs["capture_output"])
             self.assertTrue(call.kwargs["check"])
+
+    @patch.dict("os.environ", {"ANDROID_HOME": "/sdk"})
+    @patch("pathlib.Path.is_file", return_value=True)
+    @patch("pathlib.Path.glob", return_value=[Path("/sdk/build-tools/36.0.1/aapt2")])
+    def test_debug_apk_requires_one_literal_production_firebase_id(self, _glob, _is_file):
+        for value in (
+            "", BETA_VALUE, '      () "private fixture"', PRODUCTION_VALUE.replace("()", "(fr)"),
+            PRODUCTION_VALUE + "\n" + BETA_VALUE.replace("()", "(v31)"),
+            PRODUCTION_VALUE + "\n    resource 0x7f010002 string/google_app_id\n" + BETA_VALUE,
+        ):
+            resources = TABLE.replace(PRODUCTION_VALUE, value)
+            with self.subTest(value=value):
+                with patch.object(
+                    guard, "inspect_apk", side_effect=[COMPILED, resources, LEGACY, MODERN]
+                ), self.assertRaises(SystemExit) as exc:
+                    guard.main()
+                self.assertNotIn("private", str(exc.exception))
 
     def test_only_policy_files_and_resource_headers_are_retained(self):
         table = TABLE.replace(APP_ID, APP_ID + '\n      () "private value"')

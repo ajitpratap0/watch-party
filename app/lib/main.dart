@@ -42,12 +42,18 @@ Future<void> runConfiguredApp({
   String authEmulator = _authEmulator,
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (!isBuildConfigurationValid(
-    releaseMode: releaseMode,
-    apiOrigin: apiOrigin,
-    invitationOrigin: invitationOrigin,
-    authEmulator: authEmulator,
-  )) {
+  if ((androidBeta &&
+          (kIsWeb ||
+              defaultTargetPlatform != TargetPlatform.android ||
+              !DefaultFirebaseOptions.matchesBeta(
+                DefaultFirebaseOptions.currentPlatform,
+              ))) ||
+      !isBuildConfigurationValid(
+        releaseMode: releaseMode,
+        apiOrigin: apiOrigin,
+        invitationOrigin: invitationOrigin,
+        authEmulator: authEmulator,
+      )) {
     runApp(const _BuildConfigurationErrorApp());
     return;
   }
@@ -72,9 +78,11 @@ class _BuildConfigurationErrorApp extends StatelessWidget {
                 Text('This build needs configuration'),
                 SizedBox(height: 16),
                 Text(
-                  'Ask the app provider for a corrected build. Release builds '
-                  'require HTTPS API_BASE and INVITE_BASE origins, with '
-                  'AUTH_EMULATOR unset.',
+                  androidBeta
+                      ? 'Ask the app provider for a corrected Android beta build.'
+                      : 'Ask the app provider for a corrected build. Release builds '
+                            'require HTTPS API_BASE and INVITE_BASE origins, with '
+                            'AUTH_EMULATOR unset.',
                 ),
               ],
             ),
@@ -87,7 +95,13 @@ class _BuildConfigurationErrorApp extends StatelessWidget {
 
 Future<void> _startServices() async {
   LicenseRegistry.addLicense(_fontLicenses);
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  final firebase = await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+  if (androidBeta && !DefaultFirebaseOptions.matchesBeta(firebase.options)) {
+    runApp(const _BuildConfigurationErrorApp());
+    return;
+  }
   if (_authEmulator.isNotEmpty) {
     final [host, port] = _authEmulator.split(':');
     await FirebaseAuth.instance.useAuthEmulator(host, int.parse(port));
@@ -113,7 +127,8 @@ Future<void> _startServices() async {
   }
   final api = ApiClient(token: auth.idToken, telemetry: telemetry);
   final links = InviteLinks.fromPlatform();
-  final push = _mobile
+  // The isolated Worker has no sender. Keep mobile sharing independent.
+  final push = _mobile && !androidBeta
       ? PushService(api: api, messaging: FirebasePushMessaging(), links: links)
       : null;
   auth.changes.listen((u) {

@@ -72,6 +72,8 @@ jobs:
       - run: npm test
       - name: Bundle the Worker (no deploy)
         run: npx wrangler deploy --dry-run --outdir dist
+      - name: Bundle the isolated Android beta Worker (no deploy)
+        run: ./node_modules/.bin/wrangler deploy --config wrangler.beta.json --dry-run --outdir dist-beta
 
   app:
     name: App (format, analyze, test)
@@ -95,6 +97,11 @@ jobs:
           fi
       - run: flutter analyze --fatal-infos
       - run: flutter test test --coverage
+      - name: Exercise the isolated Android channel with synthetic Firebase configuration
+        run: >-
+          flutter test --no-pub --dart-define=WP_ANDROID_BETA=true
+          --dart-define=WP_BETA_FIREBASE_API_KEY=synthetic-beta-sdk-key
+          test/android_beta_test.dart
       - uses: actions/upload-artifact@v7
         with:
           name: app-coverage

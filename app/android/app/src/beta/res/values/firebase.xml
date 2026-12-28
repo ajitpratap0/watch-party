@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Public Android registration for the isolated beta project. -->
+    <string name="google_app_id" translatable="false">1:330479406942:android:ffdd9eb90c5537cbd9c9cf</string>
+</resources>

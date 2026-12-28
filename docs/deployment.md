@@ -1,9 +1,12 @@
 # Deploy and configure SyncRoom
 
-Deploy the Worker and its database changes before distributing an updated app.
-Then verify the signed app against the same Firebase project and invite host.
-Voice, push and platform links each need their own configuration and a device
-check.
+**For SyncRoom Beta, start with the [isolated Android preflight](#private-android-beta-preflight).**
+The default Worker, database, Google sign-in, voice, push and phone build
+instructions below target production. Keep the two environments separate.
+
+For a production release, deploy the Worker and its database changes before
+distributing the updated app. Verify the signed app against the same Firebase
+project and invite host. Check voice, push and platform links on devices.
 
 [Project overview](../README.md) · [Local development](development.md) ·
 [Architecture](architecture.md) · [Flutter app](../app/README.md) ·
@@ -16,7 +19,7 @@ check.
 
 ## Prepare the target environment
 
-The deployment target is defined in
+The production deployment target is defined in
 [`server/wrangler.jsonc`](../server/wrangler.jsonc). Review its Worker name,
 `DB` binding, database name and ID, Durable Object binding and Firebase project
 before deploying. The checked-in database name is `watch-party`, and the
@@ -54,8 +57,9 @@ secret for this verification.
 
 ## Apply migrations and publish the Worker
 
-From the repository root, install the locked server dependencies and run the
-local quality checks before a deployment.
+**Production only.** The default deploy script migrates `watch-party` and
+publishes the production Worker. From the repository root, install the locked
+server dependencies and run the local quality checks before deployment.
 
 ```sh
 cd server
@@ -114,8 +118,8 @@ check authenticated requests, database access and the party socket together.
 
 ## Firebase and Google sign-in
 
-The app implements Google and anonymous guest sign-in. Enable the providers
-you intend to use in the Firebase project's Authentication settings.
+The production app supports Google and anonymous guest sign-in. Enable the
+providers you intend to use in the production project's Authentication settings.
 [`firebase_options.dart`](../app/lib/firebase_options.dart) and the default
 Google web OAuth client in
 [`auth_service.dart`](../app/lib/auth/auth_service.dart) refer to
@@ -297,15 +301,15 @@ messages. A deployment cannot retract existing messages or cached cards.
 
 ### Android App Links
 
-The Worker's `ANDROID_CERT_SHA256` setting in `server/wrangler.jsonc` lists
+The production Worker's `ANDROID_CERT_SHA256` setting in `server/wrangler.jsonc` lists
 the signing certificate fingerprints for Android App Links. Check that
 the installed app's package name and signing certificate match the deployed
 association file. A local debug build may use a different key.
 
 Before distributing through Play, add the Play app signing certificate’s
 SHA-256 fingerprint. Separate fingerprints with commas while multiple
-approved builds need access. Omit temporary CI certificates and retire the
-test fingerprint when the beta ends.
+approved builds need access. Omit temporary CI certificates. Keep the
+isolated beta certificate off this host.
 
 After deployment, inspect the association file.
 
@@ -355,18 +359,23 @@ app afterward.
 
 ### Use another domain
 
-Set `INVITE_BASE` when building the app and serve the landing pages and
-association files from that host. Update the host in
-[`AndroidManifest.xml`](../app/android/app/src/main/AndroidManifest.xml) and
-the iOS Associated Domains capability. If the API also moves, set `API_BASE`
-to its Worker endpoint. An app build define alone does not change the
-platform's associated hosts.
+For a production domain change, set `INVITE_BASE` when building the app and
+serve the landing pages and association files from that host. Update the
+production `linkHost` in [Gradle](../app/android/app/build.gradle.kts), which
+supplies `inviteHost` to the [manifest](../app/android/app/src/main/AndroidManifest.xml),
+and the iOS Associated Domains capability. If the API also moves, set
+`API_BASE` to its Worker endpoint. An app build define alone does not change
+the platform's associated hosts.
 
-For the Android beta, review the approved host in `INVITE_DATA` in
+Review the matching package's host in `INVITE_DATA` in
 [`check_beta_apk.py`](../.github/scripts/check_beta_apk.py) and update its
 [test fixtures](../.github/scripts/test_check_beta_apk.py) in the same change.
+The isolated Android build pins both origins to staging.
 
 ## If a smoke check fails
+
+These checks apply to production. Guest-only access, unavailable voice and
+push, and unverified App Links are expected in the current isolated beta.
 
 | Symptom | Next check |
 | --- | --- |
@@ -382,81 +391,122 @@ For the Android beta, review the approved host in `INVITE_DATA` in
 
 ## Private Android beta preflight
 
-Use [Firebase App Distribution](https://firebase.google.com/docs/app-distribution/android/distribute-console)
-for a private Android beta. An empty Releases page is only the start.
-Confirm the tester-facing contact address before inviting anyone. Before building
-for testers, record the intended application ID, approved test
-signer, previous build number, API origin, invite origin and Worker revision
-in the private [candidate record](candidate-run.md). Select the audience,
-withdrawal method and support contact. The public workflow does not create
-a distribution build.
+**Stop at the unsigned APK for now.** This setup needs no billing change,
+production deployment, signing key or tester distribution. The package
+installs separately from the production app and has its own guest accounts
+and local state. Do not rely on a production account or room code in staging.
 
-1. Choose a higher build number and verify the approved signer against the
-   intended upgrade path. Android release builds are unsigned. Keep the
-   phone-test and production keys out of this build. Never put signing
-   material in build defines.
-2. Set `API_BASE` to the HTTPS Worker origin. The development default points
-   at the Android emulator. Check `INVITE_BASE` against the Android manifest
-   and the deployed association file. These origins may differ. Use origins
-   without embedded credentials, path prefixes, queries or fragments.
-   Leave `AUTH_EMULATOR` unset. With invalid settings the Dart entry point
-   stops before initializing Firebase, authentication, links or push. Native
-   plugins can attach earlier. Check host ownership, reachability and signing separately.
+| Isolated beta setting | Required value |
+| --- | --- |
+| Android application ID and label | `app.watchparty.watch_party.beta` · **SyncRoom Beta** |
+| Firebase project and sign-in | `watch-party-beta-f3678` · anonymous guests only |
+| API and invite origin | `https://watch-party-beta.watchparty-f3678.workers.dev` |
+| Worker and D1 database | Both named `watch-party-beta`, using [`server/wrangler.beta.json`](../server/wrangler.beta.json) |
+| Worker variables | `WP_ANDROID_BETA="true"`, `FIREBASE_PROJECT_ID="watch-party-beta-f3678"`, `NOTIFY_FRIENDS_ON_START="false"` |
 
-   From `app/`, build a single APK using the values from the candidate record.
-   Use a JDK that runs release lint. With the current Android plugins,
-   JDK 17 failed in `lintVitalAnalyzeRelease` on `List.removeLast()`.
-   The same check passed on JDK 27. Keep lint enabled.
+For staging Worker operations, explicitly select `--config wrangler.beta.json`
+from `server/`. Check the D1 binding and migration target against the beta
+database. **Never use `npm run deploy` for staging.** With the locked server
+dependencies present, this CI check from `server/` bundles the beta Worker
+without applying migrations or publishing it.
+
+```sh
+./node_modules/.bin/wrangler deploy --config wrangler.beta.json --dry-run --outdir dist-beta
+```
+
+Confirm Anonymous is the only enabled provider in the beta Firebase project.
+The staging API accepts guest identities from this project. Anyone who has
+the client configuration can request a guest account. Restricting the APK
+download does not restrict API access to named testers. Use synthetic data.
+
+Keep Google sign-in, push and voice unconfigured. The beta release disables
+FCM auto-initialization and skips push registration and permission prompts.
+Leave
+`ANDROID_BETA_CERT_SHA256` unset. The [beta link handler](../server/src/links.ts)
+then returns an empty Android association list and never uses the production
+fingerprints. It publishes no iOS app association. A browser landing page and
+manual room code remain available. Neither proves verified App Links.
+
+### Build the unsigned staging APK
+
+1. Record the app revision, staging Worker revision and schema, both origins
+   and build number in the private [candidate record](candidate-run.md).
+   Set `VERSION_CODE` to a positive integer above the previous beta build.
+   Use the locked Flutter dependencies and a JDK that passes release lint.
+   JDK 17 previously failed in `lintVitalAnalyzeRelease` on `List.removeLast()`.
+   JDK 27 passed that check. Keep lint enabled.
+2. Set `INPUT_GOOGLE_SERVICES_JSON` to the beta Android app's
+   `google-services.json` and `OUTPUT_PATH` to a new JSON file. Use absolute paths
+   outside the checkout and owner-only permissions (`0600`) for both files.
+   Use the Android client configuration only. Keep service-account and
+   signing material out of build inputs. Run the helper from the repository root.
 
    ```sh
-   flutter pub get --enforce-lockfile
-   flutter build apk --release --build-number="$VERSION_CODE" \
-     --dart-define="API_BASE=$API_BASE" \
-     --dart-define="INVITE_BASE=$INVITE_BASE"
+   python3 -B .github/scripts/prepare_beta_defines.py \
+     "$INPUT_GOOGLE_SERVICES_JSON" "$OUTPUT_PATH"
    ```
 
-   Keep `build/app/outputs/flutter-apk/app-release.apk` private. Record
-   its unsigned file digest and source revision. Have the approved signer
-   produce a separate signed file.
-   Set `APK` to that file. Signing changes the file digest.
-3. Check the **signed** APK offline from the repository root on macOS or
-   Linux. Set `ANDROID_HOME` to the SDK with Android command-line tools
-   (`latest`) and stable Build Tools. Use the public certificate SHA-256 from
-   the approved signer record, independently of the file being checked.
-   Use the previous distributed version code, or zero for a first build.
+   The generated JSON supplies `WP_ANDROID_BETA=true` and the registered
+   Android client value for `WP_BETA_FIREBASE_API_KEY`.
+   [Gradle](../app/android/app/build.gradle.kts) pins the SDK key's SHA-256
+   digest. Keep the value out of shell commands, logs and source control.
+   The client configuration is packaged in the app.
+   Leave `API_BASE`, `INVITE_BASE`, `AUTH_EMULATOR` and `GOOGLE_SERVER_CLIENT_ID`
+   unset. The [beta configuration](../app/lib/build_config.dart) selects the
+   staging origin for both API requests and invitations.
+3. From the repository root, build one release APK.
 
    ```sh
-   python3 -B .github/scripts/check_beta_apk.py --apk "$APK" \
-     --signer-sha256 "$EXPECTED_CERT_SHA256" --version-code "$VERSION_CODE" \
-     --previous-version-code "$PREVIOUS_VERSION_CODE"
+   cd app
+   flutter build apk --no-pub --release --build-number="$VERSION_CODE" \
+     --dart-define-from-file="$OUTPUT_PATH"
    ```
 
-   The check requires one approved non-debug signer. It rejects both known
-   phone-test certificates even if the operator selects the wrong fingerprint.
-   The owner must still confirm the beta identity is separate from production.
+   Keep `app/build/app/outputs/flutter-apk/app-release.apk` private. Record
+   the unsigned file SHA-256. Separately check the compiled Dart API and
+   invite origins against the staging host and record the evidence. The
+   manifest's invite filter cannot establish where Dart sends requests.
+   This unsigned APK is unsuitable for installation or distribution.
 
-   The APK must be a standalone, non-debuggable `app.watchparty.watch_party`
-   build with an increasing version code. The verifier looks for an enabled,
-   exported `MainActivity`, a launcher and an `autoVerify` filter for
-   `https://watch-party.watchparty-f3678.workers.dev/j/`. This checks the
-   packaged intent filters. Verify the beta certificate in the served
-   [association file](#android-app-links) and test routing on a phone.
+### Verify a future signed beta
 
-   The verifier also checks reporting defaults and backup exclusions for
-   legacy backup, cloud restore and device transfer inside the APK.
-   Record the printed **file** SHA-256
-   privately. Recheck that digest immediately before upload. Verify the
-   source revision and build origins separately. Test clean installation,
-   compatible upgrade, sign-in and links on controlled devices. Complete
-   the [Android entry checklist](roadmap.md#private-android-beta-entry).
-4. Only after approval, the release owner selects the matching Firebase app
-   and the verified APK. Limit the audience to the approved tester group.
-   Review the recipient list and release notes before distribution, which
-   sends invitations. Keep tester details and download links private.
-5. Record the Firebase release identifier and the build each tester received.
-   For a stop decision, pause new invitations, withdraw access, notify the
-   affected group and check which builds are still installed. Do not assume
-   that withdrawing a download removes an installed copy.
+Proceed only after separate signing approval. Use a dedicated beta signer
+independent of production and both phone-test identities. Obtain its expected
+certificate SHA-256 from the approved record independently of the APK.
+Keep the unsigned file and set `APK` to a separate signed copy. Set
+`PREVIOUS_VERSION_CODE` to the last distributed beta code, or zero for the
+first build. From the repository root on macOS or Linux, with `ANDROID_HOME`
+pointing to the SDK with command-line tools (`latest`) and stable Build Tools,
+run the offline verifier.
+
+```sh
+python3 -B .github/scripts/check_beta_apk.py --isolated-beta --apk "$APK" \
+  --signer-sha256 "$EXPECTED_CERT_SHA256" --version-code "$VERSION_CODE" \
+  --previous-version-code "$PREVIOUS_VERSION_CODE"
+```
+
+**`--isolated-beta` is mandatory.** Omitting it selects the legacy package
+and production invite host. The verifier checks one non-debug signer, rejects
+both phone-test certificates and requires a standalone, non-debuggable build
+with an increasing version code. It checks the beta application ID and label,
+the registered Firebase app ID, the launcher and staging HTTPS `/j/` filter
+on `app.watchparty.watch_party.MainActivity`, reporting defaults and backup
+exclusions. Record the signed **file** SHA-256 separately. Signing changes it.
+
+Before distribution, verify the compiled Dart origins again. A future approved
+App Links setup needs the dedicated fingerprint in `ANDROID_BETA_CERT_SHA256`
+on staging and a matching beta package in the staging `/.well-known/assetlinks.json`.
+Check installation, compatible upgrades, guest sign-in and link routing on
+controlled Android phones. Complete the [Android entry checklist](roadmap.md#private-android-beta-entry)
+and record unresolved checks, including unavailable push and voice.
+
+Only with explicit distribution approval, confirm the support contact, tester
+group, expiry and withdrawal plan. Recheck the signed digest and select the
+beta app in [Firebase App Distribution](https://firebase.google.com/docs/app-distribution/android/distribute-console).
+Review recipients and release notes before sending invitations. Keep the
+release ID, recipients, build assignments and download links private. To stop
+distribution, pause invitations, withdraw access and notify the group.
+Withdrawing a download leaves installed copies on devices.
 
 ## Optional Firebase reporting
 
@@ -500,7 +550,7 @@ and [Android Performance](https://firebase.google.com/docs/perf-mon/get-started-
 
 ## Install a test build
 
-**Android** — [Build a debug APK locally](#build-an-app-for-phone-testing)
+**Android development** — [Build a debug APK locally](#build-an-app-for-phone-testing)
 from the revision you want to test. Public CI checks compilation with the
 runner's temporary debug key and publishes no installable APK. For a tester
 build, follow the [private beta preflight](#private-android-beta-preflight).
@@ -527,8 +577,9 @@ are testing a release, use the [phone checklist](phone-test.md).
 
 ## Build an app for phone testing
 
-From `app/`, install dependencies and build against the deployed Worker. Keep
-`AUTH_EMULATOR` unset for these builds.
+These development builds use the production Worker and Firebase project.
+For the isolated Android app, use the [staging build](#build-the-unsigned-staging-apk)
+instead. From `app/`, install dependencies and build with `AUTH_EMULATOR` unset.
 
 ```sh
 flutter pub get
@@ -543,8 +594,13 @@ Follow [the Flutter app guide](../app/README.md) for platform work.
 Local Android debug builds use the development machine's debug keystore by default.
 For updates on the same phone, keep using the same signing key.
 
-**Release builds are unsigned.** Follow the [private beta preflight](#private-android-beta-preflight)
-before installing or distributing a separately signed APK.
+**Android release builds are unsigned.** The production and beta package
+IDs differ. A beta build cannot update an installed production app.
+
+For a production Android release, set `API_BASE` and `INVITE_BASE` explicitly
+to the approved HTTPS origins. Omit credentials, paths, queries, fragments,
+emulator settings and beta defines. Confirm the invite host matches the
+production manifest and [association file](#android-app-links).
 
 The CI iOS command is an unsigned build check.
 
@@ -573,7 +629,7 @@ The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, pushes to
 | --- | --- |
 | Detect changes | Decides whether a pull request needs an iOS build |
 | Lint workflows | GitHub Actions syntax, synthetic job results, candidate verification tests and public artifact restrictions |
-| Server | Typecheck, Vitest and Worker dry-run bundle |
+| Server | Typecheck, Vitest and separate dry-run bundles for the production and isolated beta Workers |
 | App | Dart formatting, analyzer with fatal infos, unit tests and coverage |
 | End-to-end | Dart app client against a local Worker and Firebase Auth emulator |
 | Android | Compiles a debug APK, runs share intake and routing tests, and checks packaged reporting defaults and backup policies. No APK is uploaded. |
@@ -585,8 +641,8 @@ options, iOS verification scripts or the CI workflow. It also runs on `main` pus
 The workflow selects Xcode `latest-stable` on `macos-15-intel` for that job.
 
 CI uses the `API_BASE` repository variable for both `API_BASE` and
-`INVITE_BASE` in Android and iOS builds. It defaults to the checked-in
-Worker host.
+`INVITE_BASE` in Android and iOS builds. It defaults to the production
+Worker host. The public workflow does not build a signed beta APK.
 
 | Artifact | Retention |
 | --- | --- |
@@ -599,7 +655,7 @@ their own checks.
 
 ## Verify the release on phones
 
-Run the [phone test plan](phone-test.md) with the actual build and deployment.
+For production, run the [phone test plan](phone-test.md) with the actual build and deployment.
 Include guest and Google sign-in, invite links, friend invites, network changes
 and voice cleanup. Save the report before changing title or handing over the
 remote.
