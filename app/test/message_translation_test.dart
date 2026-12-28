@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,7 +25,307 @@ class Fake implements TranslationEngine {
   }
 }
 
+Widget message(String text) => MaterialApp(
+  home: Scaffold(
+    body: TranslationScope(
+      engine: const NativeTranslation(),
+      revision: 1,
+      blocked: false,
+      child: ListView(
+        children: [
+          Text(text),
+          MessageTranslation(id: 'a', text: text),
+        ],
+      ),
+    ),
+  ),
+);
+
+Future<void> choose(WidgetTester tester, String label) async {
+  await tester.tap(find.text(label));
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  testWidgets('mixed, Romanized and short replies require a manual choice', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      NativeTranslation.channel,
+      (call) async {
+        calls.add(call);
+        return {'status': 'unsupported'};
+      },
+    );
+    for (final original in [
+      'एक मिनट, subtitles अभी load नहीं हुए',
+      'Ruko yaar',
+      'ok',
+    ]) {
+      await tester.pumpWidget(message(original));
+      await choose(tester, 'Translate');
+      expect(find.textContaining('Mixed'), findsOneWidget);
+      expect(find.text('Hindi → English'), findsOneWidget);
+      expect(find.text('English → Hindi'), findsOneWidget);
+      await choose(tester, 'Keep original');
+      expect(find.text(original), findsOneWidget);
+      expect(calls, isEmpty);
+    }
+    await choose(tester, 'Translate');
+    await choose(tester, 'Hindi → English');
+    expect(calls.single.arguments, {'source': 'hi', 'target': 'en'});
+    expect(
+      find.text('Hindi → English is unavailable on this device.'),
+      findsOneWidget,
+    );
+    expect(find.text('ok'), findsOneWidget);
+    await tester.pumpWidget(message('ちょっと待って'));
+    expect(find.text('Translate'), findsNothing);
+  });
+
+  testWidgets('checking, downloading and removing packs never sends chat', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      NativeTranslation.channel,
+      (call) async {
+        calls.add(call);
+        return {
+          'status': switch (call.method) {
+            'check' =>
+              call.arguments['source'] == 'hi' ? 'missing' : 'available',
+            'download' => 'available',
+            'remove' => 'removed',
+            _ => 'failed',
+          },
+        };
+      },
+    );
+    await tester.pumpWidget(message('Ruko'));
+    await choose(tester, 'Translate');
+    await choose(tester, 'Manage language packs');
+    expect(calls, isEmpty);
+    await choose(tester, 'Check English → Hindi');
+    expect(
+      find.text('English → Hindi is installed on this device.'),
+      findsOneWidget,
+    );
+    await choose(tester, 'Check Hindi → English');
+    expect(find.text('Hindi → English needs a download.'), findsOneWidget);
+    expect(find.text('Remove Hindi pack'), findsNothing);
+    await choose(tester, 'Download on Wi-Fi (about 30 MB)');
+    expect(
+      find.text('Hindi → English is installed on this device.'),
+      findsOneWidget,
+    );
+    await choose(tester, 'Remove Hindi pack');
+    expect(find.text('Hindi pack removed.'), findsOneWidget);
+    expect(calls.map((c) => c.method), [
+      'check',
+      'check',
+      'download',
+      'remove',
+    ]);
+    expect(calls.first.arguments, {'source': 'en', 'target': 'hi'});
+    for (final call in calls.skip(1)) {
+      expect(call.arguments, {'source': 'hi', 'target': 'en'});
+    }
+  });
+
+  testWidgets(
+    'a storage failure cannot translate or reuse a withdrawn result',
+    (tester) async {
+      final calls = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        NativeTranslation.channel,
+        (call) async {
+          calls.add(call);
+          return switch (call.method) {
+            'check' => {'status': calls.length == 1 ? 'available' : 'missing'},
+            'translate' => {'status': 'ok', 'text': 'Wait'},
+            _ => {'status': 'failed'},
+          };
+        },
+      );
+      await tester.pumpWidget(message('रुको'));
+      await choose(tester, 'Translate');
+      await choose(tester, 'Hindi → English');
+      expect(find.textContaining('Wait'), findsOneWidget);
+      await choose(tester, 'Translate');
+      await choose(tester, 'Keep original');
+      await choose(tester, 'Translate');
+      await choose(tester, 'Hindi → English');
+      await choose(tester, 'Download on Wi-Fi (about 30 MB)');
+      expect(calls.map((c) => c.method), [
+        'check',
+        'translate',
+        'check',
+        'download',
+      ]);
+      expect(find.textContaining('storage'), findsOneWidget);
+      expect(find.text('रुको'), findsOneWidget);
+      expect(find.textContaining('Wait'), findsNothing);
+    },
+  );
+
+  testWidgets('a rejected direction leaves its reverse available', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      NativeTranslation.channel,
+      (call) async {
+        calls.add(call);
+        if (call.arguments['source'] == 'en') return {'status': 'unsupported'};
+        if (call.method == 'check') return {'status': 'available'};
+        return {'status': 'ok', 'text': 'Wait'};
+      },
+    );
+    await tester.pumpWidget(message('Ruko'));
+    await choose(tester, 'Translate');
+    await choose(tester, 'English → Hindi');
+    expect(
+      find.text('English → Hindi is unavailable on this device.'),
+      findsOneWidget,
+    );
+    await choose(tester, 'Translate');
+    await choose(tester, 'Hindi → English');
+    expect(calls.map((call) => call.method), ['check', 'check', 'translate']);
+    expect(calls.last.arguments, {
+      'source': 'hi',
+      'target': 'en',
+      'text': 'Ruko',
+    });
+    expect(find.textContaining('Wait'), findsOneWidget);
+    expect(find.text('Ruko'), findsOneWidget);
+  });
+
+  testWidgets('removing the shared pack invalidates both cached directions', (
+    tester,
+  ) async {
+    var installed = true;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      NativeTranslation.channel,
+      (call) async {
+        if (call.method == 'remove') {
+          installed = false;
+          return {'status': 'removed'};
+        }
+        if (call.method == 'check') {
+          return {'status': installed ? 'available' : 'missing'};
+        }
+        return {
+          'status': 'ok',
+          'text': call.arguments['source'] == 'hi' ? 'Stay' : 'रुकें',
+        };
+      },
+    );
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: TranslationScope(
+            engine: NativeTranslation(),
+            revision: 1,
+            blocked: false,
+            child: Column(
+              children: [
+                MessageTranslation(id: 'a', text: 'Wait'),
+                MessageTranslation(id: 'b', text: 'रुको'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Translate').first);
+    await tester.pumpAndSettle();
+    await choose(tester, 'English → Hindi');
+    await tester.tap(find.text('Translate').last);
+    await tester.pumpAndSettle();
+    await choose(tester, 'Hindi → English');
+    expect(find.textContaining('Stay'), findsOneWidget);
+    expect(find.textContaining('रुकें'), findsOneWidget);
+    await tester.tap(find.text('Translate').first);
+    await tester.pumpAndSettle();
+    await choose(tester, 'Remove Hindi pack');
+    expect(find.textContaining('Stay'), findsNothing);
+    expect(find.textContaining('रुकें'), findsNothing);
+    await tester.tap(find.text('Translate').last);
+    await tester.pumpAndSettle();
+    await choose(tester, 'Hindi → English');
+    expect(find.text('Hindi → English needs a download.'), findsOneWidget);
+  });
+
+  testWidgets('Apple pack consent stays separate from translation', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      NativeTranslation.channel,
+      (call) async {
+        calls.add(call);
+        return {'status': call.method == 'check' ? 'missing' : 'available'};
+      },
+    );
+    await tester.pumpWidget(message('Wait'));
+    await choose(tester, 'Translate');
+    await choose(tester, 'Manage language packs');
+    await choose(tester, 'Check English → Hindi');
+    await choose(tester, 'Review system download');
+    expect(
+      find.text('English → Hindi is installed on this device.'),
+      findsOneWidget,
+    );
+    expect(find.text('Remove Hindi pack'), findsNothing);
+    expect(calls.map((call) => call.method), ['check', 'download']);
+    for (final call in calls) {
+      expect(call.arguments, {'source': 'en', 'target': 'hi'});
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('no pilot direction is available on other platforms', (
+    tester,
+  ) async {
+    await tester.pumpWidget(message('Wait'));
+    expect(find.text('Translate'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  test('review drafts retain protected spans in each separate cohort', () {
+    final corpus = jsonDecode(
+      File('test/fixtures/translation-cases.json').readAsStringSync(),
+    );
+    final ids = <String>{};
+    void check(Map<String, dynamic> row, List<String> fields) {
+      expect(ids.add(row['id']), isTrue);
+      expect(row['check'], isNotEmpty);
+      for (final field in fields) {
+        final safe = ProtectedMessage.parse(row[field])!;
+        expect(safe.restore(safe.masked), row[field], reason: row['id']);
+      }
+    }
+
+    expect(corpus['pairs'], hasLength(50));
+    expect(corpus['hinglish'], hasLength(50));
+    for (final row in corpus['pairs']) {
+      check(row, ['en', 'hi']);
+    }
+    final groups = <String>{};
+    for (final row in corpus['hinglish']) {
+      groups.add(row['group']);
+      check(row, ['text']);
+    }
+    expect(groups, {
+      'romanized',
+      'mixed-script',
+      'slang',
+      'abbreviation',
+      'emoji',
+      'short',
+    });
+  });
+
   test('protect the port and full path of a link without a scheme', () {
     final safe = ProtectedMessage.parse(
       'Visit example.com:8080/watch/private',
@@ -81,7 +383,10 @@ void main() {
   ) async {
     const channel = MethodChannel('app.watchparty/translation');
     const adapter = NativeTranslation();
-    const request = TranslationRequest(TranslationAction.check, 'en');
+    const request = TranslationRequest(
+      TranslationAction.check,
+      TranslationDirection.englishToHindi,
+    );
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       channel,
       (_) async => throw MissingPluginException(),
@@ -121,7 +426,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Hindi → English'));
       await tester.pump();
-      expect(fake.calls.last.source, 'hi');
+      expect(fake.calls.last.direction.source, 'hi');
       await tester.tap(find.text('Translate').last);
       await tester.pump();
       await tester.tap(find.text('English → Hindi'));

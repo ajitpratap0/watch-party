@@ -20,12 +20,29 @@ enum TranslationStatus {
 
 enum TranslationAction { check, download, remove, translate, cancel }
 
+// These are candidates for the opt-in debug experiment only. Withdrawing
+// a direction from a provider must not implicitly disable its reverse.
+enum TranslationDirection {
+  englishToHindi('en', 'hi', 'English', 'Hindi'),
+  hindiToEnglish('hi', 'en', 'Hindi', 'English');
+
+  const TranslationDirection(this.source, this.target, this.from, this.to);
+  final String source, target, from, to;
+  String get label => '$from → $to';
+
+  static List<TranslationDirection> get candidates =>
+      switch (defaultTargetPlatform) {
+        TargetPlatform.android => const [englishToHindi, hindiToEnglish],
+        TargetPlatform.iOS => const [englishToHindi, hindiToEnglish],
+        _ => const [],
+      };
+}
+
 class TranslationRequest {
-  const TranslationRequest(this.action, this.source, [this.text]);
+  const TranslationRequest(this.action, this.direction, [this.text]);
   final TranslationAction action;
-  final String source;
+  final TranslationDirection direction;
   final String? text;
-  String get target => source == 'en' ? 'hi' : 'en';
 }
 
 class TranslationReply {
@@ -43,12 +60,15 @@ class NativeTranslation implements TranslationEngine {
   static const channel = MethodChannel('app.watchparty/translation');
   @override
   Future<TranslationReply> run(TranslationRequest request) async {
+    if (!TranslationDirection.candidates.contains(request.direction)) {
+      return const TranslationReply(TranslationStatus.unsupported);
+    }
     try {
       final map = await channel.invokeMapMethod<String, dynamic>(
         request.action.name,
         {
-          'source': request.source,
-          'target': request.target,
+          'source': request.direction.source,
+          'target': request.direction.target,
           if (request.action == TranslationAction.translate)
             'text': request.text,
         },
@@ -142,7 +162,7 @@ class _TranslationScopeState extends State<TranslationScope>
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   _Room? room;
   void refresh() {
-    room?.cancel();
+    room?.dispose();
     room = (enabled || widget.engine != null) && !widget.blocked && foreground
         ? _Room(widget.engine ?? const NativeTranslation())
         : null;
@@ -180,7 +200,7 @@ class _TranslationScopeState extends State<TranslationScope>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    room?.cancel();
+    room?.dispose();
     super.dispose();
   }
 
@@ -196,21 +216,26 @@ class _Access extends InheritedWidget {
   bool updateShouldNotify(_Access old) => old.room != room;
 }
 
-class _Room {
+class _Room extends ChangeNotifier {
   _Room(this.engine);
   final TranslationEngine engine;
   // The enclosing scope owns account generation, room instance and title.
-  // With only en ↔ hi, the source uniquely determines the target.
-  final results = <(String, String, String), String>{};
+  final results = <(String, String, TranslationDirection), String>{};
   Object? owner;
   TranslationRequest? active;
+  @override
+  void dispose() {
+    cancel();
+    super.dispose();
+  }
+
   void cancel() {
     final job = active;
     active = null;
     owner = null;
     if (job != null) {
       unawaited(
-        engine.run(TranslationRequest(TranslationAction.cancel, job.source)),
+        engine.run(TranslationRequest(TranslationAction.cancel, job.direction)),
       );
     }
   }
@@ -220,14 +245,22 @@ class _Room {
     String id,
     String original,
     ProtectedMessage safe,
-    String source,
-    TranslationAction action,
-  ) async {
+    TranslationDirection direction,
+    TranslationAction action, {
+    required bool manage,
+  }) async {
     if (active != null) return const TranslationReply(TranslationStatus.busy);
-    final request = TranslationRequest(action, source);
+    final request = TranslationRequest(action, direction);
     active = request;
     owner = caller;
     try {
+      if (action == TranslationAction.remove ||
+          action == TranslationAction.download) {
+        // A pack can serve both directions. Invalidate other bubbles' snapshots
+        // before starting, as a cancelled job may still change device storage.
+        if (action == TranslationAction.remove) results.clear();
+        notifyListeners();
+      }
       var result = await engine.run(request);
       if (active != request) {
         return const TranslationReply(TranslationStatus.stale);
@@ -235,8 +268,13 @@ class _Room {
       if ((action == TranslationAction.check ||
               action == TranslationAction.download) &&
           result.status == TranslationStatus.available) {
+        if (manage) return result;
         result = await engine.run(
-          TranslationRequest(TranslationAction.translate, source, safe.masked),
+          TranslationRequest(
+            TranslationAction.translate,
+            direction,
+            safe.masked,
+          ),
         );
         if (active != request) {
           return const TranslationReply(TranslationStatus.stale);
@@ -248,7 +286,7 @@ class _Room {
           }
           results.removeWhere((key, _) => key.$1 == id);
           if (results.length >= 200) results.remove(results.keys.first);
-          results[(id, original, source)] = text;
+          results[(id, original, direction)] = text;
           return TranslationReply(TranslationStatus.ok, text);
         }
       }
@@ -272,11 +310,22 @@ class _Room {
 class MessageTranslation extends StatelessWidget {
   const MessageTranslation({super.key, required this.id, required this.text});
   final String id, text;
+  // Filter letters outside the pilot scripts, without guessing the language
+  // of Latin, Devanagari, or mixed input. Ignore protected spans.
+  static final _otherScript = RegExp(
+    r'(?!\p{Script=Latin}|\p{Script=Devanagari})\p{L}',
+    unicode: true,
+  );
   @override
   Widget build(BuildContext context) {
     final room = context.dependOnInheritedWidgetOfExactType<_Access>()?.room;
     final safe = room == null ? null : ProtectedMessage.parse(text);
-    if (room == null || safe == null) return const SizedBox.shrink();
+    if (room == null ||
+        safe == null ||
+        TranslationDirection.candidates.isEmpty ||
+        _otherScript.hasMatch(safe.masked)) {
+      return const SizedBox.shrink();
+    }
     return _Actions(
       key: _MessageKey((room, id, text)),
       room: room,
@@ -310,51 +359,71 @@ class _Actions extends StatefulWidget {
 }
 
 class _ActionsState extends State<_Actions> {
-  bool open = false, working = false;
-  late String source = RegExp(r'[\u0900-\u097F]').hasMatch(widget.text)
-      ? 'hi'
-      : 'en';
+  bool open = false, working = false, manage = false;
+  late TranslationDirection direction;
   TranslationReply? reply;
   bool get android => defaultTargetPlatform == TargetPlatform.android;
   @override
   void initState() {
     super.initState();
-    for (final lang in [source, source == 'en' ? 'hi' : 'en']) {
-      final text = widget.room.results[(widget.id, widget.text, lang)];
+    widget.room.addListener(packChanged);
+    for (final pair in TranslationDirection.candidates) {
+      final text = widget.room.results[(widget.id, widget.text, pair)];
       if (text != null) {
-        source = lang;
+        direction = pair;
         reply = TranslationReply(TranslationStatus.ok, text);
         break;
       }
     }
   }
 
+  void packChanged() {
+    if (reply == null) return;
+    if (reply?.status == TranslationStatus.ok &&
+        widget.room.results.containsKey((widget.id, widget.text, direction))) {
+      return;
+    }
+    setState(() => reply = null);
+  }
+
   final Object owner = Object();
   @override
   void dispose() {
+    widget.room.removeListener(packChanged);
     if (widget.room.owner == owner) widget.room.cancel();
     super.dispose();
   }
 
+  void keepOriginal() {
+    widget.room.results.removeWhere((key, _) => key.$1 == widget.id);
+    setState(() {
+      reply = null;
+      manage = false;
+      open = false;
+    });
+  }
+
   Future<void> run(
-    String lang, [
+    TranslationDirection pair, [
     TranslationAction action = TranslationAction.check,
   ]) async {
     if (working) return;
-    if (action == TranslationAction.check) {
-      final cached = widget.room.results[(widget.id, widget.text, lang)];
+    if (!manage && action == TranslationAction.check) {
+      final cached = widget.room.results[(widget.id, widget.text, pair)];
       if (cached != null) {
         setState(() {
-          source = lang;
+          direction = pair;
           reply = TranslationReply(TranslationStatus.ok, cached);
           open = false;
         });
         return;
       }
+      // A failed correction must not bring the previous choice back on scroll.
+      widget.room.results.removeWhere((key, _) => key.$1 == widget.id);
     }
     setState(() {
       working = true;
-      source = lang;
+      direction = pair;
       reply = null;
     });
     final result = await widget.room.run(
@@ -362,14 +431,15 @@ class _ActionsState extends State<_Actions> {
       widget.id,
       widget.text,
       widget.safe,
-      source,
+      direction,
       action,
+      manage: manage,
     );
     if (mounted) {
       setState(() {
         working = false;
         reply = result;
-        open = result.status == TranslationStatus.missing;
+        open = manage || result.status == TranslationStatus.missing;
       });
     }
   }
@@ -387,7 +457,11 @@ class _ActionsState extends State<_Actions> {
           )
         else
           TextButton(
-            onPressed: () => setState(() => open = !open),
+            onPressed: () => setState(() {
+              open = !open;
+              manage = false;
+              if (status != TranslationStatus.ok) reply = null;
+            }),
             child: Text(open ? 'Close translation' : 'Translate'),
           ),
         if (open && !working) ...[
@@ -395,31 +469,44 @@ class _ActionsState extends State<_Actions> {
             'Translation runs on this phone. Room chat still uses the network. '
             '${android ? 'Google ML Kit' : 'Apple Translation'} may collect usage metadata. '
             'Downloading a language pack uses network and device storage. '
-            'Choose the original language.',
+            '${manage ? 'Check a direction without translating this message.' : 'Choose the original language. Mixed text and Romanized Hindi may translate poorly. If unsure, keep the original.'}',
           ),
           Wrap(
             children: [
-              for (final lang in [source, source == 'en' ? 'hi' : 'en'])
+              for (final pair in TranslationDirection.candidates)
                 TextButton(
-                  onPressed: () => run(lang),
-                  child: Text(
-                    lang == 'en' ? 'English → Hindi' : 'Hindi → English',
-                  ),
+                  onPressed: () => run(pair),
+                  child: Text(manage ? 'Check ${pair.label}' : pair.label),
                 ),
               if (status == TranslationStatus.missing)
                 TextButton(
-                  onPressed: () => run(source, TranslationAction.download),
+                  onPressed: () => run(direction, TranslationAction.download),
                   child: Text(
                     android
                         ? 'Download on Wi-Fi (about 30 MB)'
                         : 'Review system download',
                   ),
                 ),
-              if (android)
+              if (android &&
+                  (status == TranslationStatus.available ||
+                      status == TranslationStatus.ok))
                 TextButton(
-                  onPressed: () => run(source, TranslationAction.remove),
+                  onPressed: () => run(direction, TranslationAction.remove),
                   child: const Text('Remove Hindi pack'),
                 ),
+              TextButton(
+                onPressed: () => setState(() {
+                  manage = !manage;
+                  reply = null;
+                }),
+                child: Text(
+                  manage ? 'Choose languages' : 'Manage language packs',
+                ),
+              ),
+              TextButton(
+                onPressed: keepOriginal,
+                child: const Text('Keep original'),
+              ),
             ],
           ),
         ],
@@ -428,10 +515,14 @@ class _ActionsState extends State<_Actions> {
             liveRegion: true,
             child: Text(switch (status) {
               TranslationStatus.ok =>
-                '${source == 'en' ? 'Hindi' : 'English'} translation\n${reply!.text!}${android ? '\nTranslated by Google' : ''}',
-              TranslationStatus.missing => 'Language pack missing.',
+                '${direction.to} translation\n${reply!.text!}${android ? '\nTranslated by Google' : ''}',
+              TranslationStatus.available =>
+                '${direction.label} is installed on this device.',
+              TranslationStatus.missing =>
+                '${direction.label} needs a download.',
               TranslationStatus.removed => 'Hindi pack removed.',
-              TranslationStatus.unsupported => 'Translation unsupported.',
+              TranslationStatus.unsupported =>
+                '${direction.label} is unavailable on this device.',
               TranslationStatus.busy => 'Translation busy. Try again later.',
               TranslationStatus.failed => 'Translation failed. Check storage and connection for downloads.',
               _ => 'Translation cancelled.',
