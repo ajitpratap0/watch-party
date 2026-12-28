@@ -138,6 +138,35 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('translation follows access to the visible room', (tester) async {
+    const enabled = bool.fromEnvironment('WP_TRANSLATION');
+    await mount(tester);
+    session.roomChat.add(
+      ChatMessage(
+        id: 'selected',
+        from: session.me!,
+        text: 'Meet at 12:25',
+        at: 2,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Meet at 12:25'), findsOneWidget);
+    expect(find.text('Translate'), enabled ? findsOneWidget : findsNothing);
+    if (!enabled) return;
+    final semantics = tester.ensureSemantics();
+    expect(find.bySemanticsLabel('Translate'), findsOneWidget);
+    health.value = const SyncHealth(SyncPhase.syncing);
+    await tester.pump();
+    expect(find.text('Translate'), findsNothing);
+    health.value = SyncHealth.ok;
+    await tester.pump();
+    expect(find.text('Translate'), findsOneWidget);
+    player.fullscreen(true);
+    await tester.pump();
+    expect(find.text('Translate'), findsNothing);
+    semantics.dispose();
+  });
+
   const covered = [
     'Leave room',
     'Invite friends',

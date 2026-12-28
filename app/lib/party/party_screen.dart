@@ -30,6 +30,7 @@ import 'account_room_guard.dart';
 import 'companion_room.dart';
 import 'netflix_episode_sheet.dart';
 import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
+import 'message_translation.dart';
 import 'party_session.dart';
 import 'reaction_overlay.dart';
 import 'room_chat.dart';
@@ -789,6 +790,36 @@ class RoomView extends StatelessWidget {
     builder: _buildRoom,
   );
 
+  Widget _translationScope(bool covered, Widget child) {
+    if (!translationEnabled) return child;
+    return ValueListenableBuilder<SyncHealth>(
+      valueListenable: health,
+      child: child,
+      builder: (context, sync, child) {
+        final prefs = PrefsScope.of(context);
+        return TranslationScope(
+          revision: (
+            prefs.accountGeneration,
+            session,
+            session.me?.id,
+            session.state.mediaId,
+            session.state.mediaTitle,
+            Localizations.localeOf(context),
+          ),
+          blocked:
+              covered ||
+              !session.ready ||
+              !session.chatOn ||
+              !prefs.roomsAllowed ||
+              sync.phase == SyncPhase.syncing ||
+              sync.phase == SyncPhase.stuck ||
+              ModalRoute.isCurrentOf(context) == false,
+          child: child!,
+        );
+      },
+    );
+  }
+
   Widget _buildRoom(BuildContext context, bool fullscreen) {
     return ListenableBuilder(
       listenable: session,
@@ -903,15 +934,18 @@ class RoomView extends StatelessWidget {
                                 ),
                               ),
                             Expanded(
-                              child: _ChatList(
-                                session: session,
-                                events: events,
-                                onMessageAction: covered
-                                    ? null
-                                    : onMessageAction,
-                                onViewportChanged: covered
-                                    ? null
-                                    : onChatViewportChanged,
+                              child: _translationScope(
+                                covered,
+                                _ChatList(
+                                  session: session,
+                                  events: events,
+                                  onMessageAction: covered
+                                      ? null
+                                      : onMessageAction,
+                                  onViewportChanged: covered
+                                      ? null
+                                      : onChatViewportChanged,
+                                ),
                               ),
                             ),
                           ],
@@ -2144,6 +2178,8 @@ class _Bubble extends StatelessWidget {
                   m.text,
                   style: theme.textTheme.bodyLarge?.copyWith(height: 1.28),
                 ),
+                if (translationEnabled)
+                  MessageTranslation(id: m.id, text: m.text),
               ],
             ),
           ),

@@ -16,6 +16,8 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var translationChannel: MethodChannel? = null
+    private var translation: MethodChannel.MethodCallHandler? = null
     private val shares = NetflixShareInbox()
     private var shareChannel: MethodChannel? = null
     private var networkChannel: EventChannel? = null
@@ -84,6 +86,23 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // The implementation exists only in the opt-in debug source set.
+        // Resolve it lazily on the first explicit user request.
+        translationChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "app.watchparty/translation",
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                try {
+                    val bridge = translation ?: Class.forName("app.watchparty.watch_party.LocalTranslation")
+                        .getConstructor(MainActivity::class.java).newInstance(this) as MethodChannel.MethodCallHandler
+                    translation = bridge
+                    bridge.onMethodCall(call, result)
+                } catch (_: ReflectiveOperationException) {
+                    result.notImplemented()
+                }
+            }
+        }
         val channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "app.watchparty/netflix_share",
@@ -112,6 +131,10 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        translationChannel?.setMethodCallHandler(null)
+        (translation as? java.io.Closeable)?.close()
+        translationChannel = null
+        translation = null
         shareChannel?.setMethodCallHandler(null)
         shareChannel = null
         shares.setScope(null)
