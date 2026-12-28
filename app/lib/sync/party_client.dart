@@ -42,6 +42,11 @@ class PartyClient {
   StreamSubscription<dynamic>? _sub;
   Timer? _pingTimer;
   Timer? _pongTimer;
+  // The Worker echoes c as a JavaScript number. Reserve integers above
+  // DateTime's full millisecond range, still below Number.MAX_SAFE_INTEGER.
+  static const _maxClockMs = 8640000000000000;
+  int _probeId = _maxClockMs;
+  ({Timer timer, int sentMs})? _probe;
   Timer? _welcomeTimer;
   Timer? _retryTimer;
   final _burstTimers = <Timer>[];
@@ -69,6 +74,18 @@ class PartyClient {
 
   /// Server time now, corrected for this device's clock offset.
   int serverNow() => clock.serverNow(_now());
+
+  /// A resume or network change is only a hint. Give a slow but healthy
+  /// socket three seconds to reply without disturbing the normal ping cycle.
+  void probeConnection() {
+    if (_current != ConnectionStatus.connected || _probe != null) return;
+    final generation = _generation;
+    _probe = (
+      timer: Timer(const Duration(seconds: 3), () => _onDisconnect(generation)),
+      sentMs: _now(),
+    );
+    send(Outgoing.ping(++_probeId));
+  }
 
   void start() {
     if (_started || _closed) return;
@@ -114,6 +131,8 @@ class PartyClient {
     cancelSetup?.call();
     _pingTimer?.cancel();
     _pongTimer?.cancel();
+    _probe?.timer.cancel();
+    _probe = null;
     _welcomeTimer?.cancel();
     _retryTimer?.cancel();
     _retryTimer = null;
@@ -226,11 +245,13 @@ class PartyClient {
 
   void _onData(dynamic data, int generation) {
     if (data is! String) return;
-    final ServerMessage? msg;
+    ServerMessage? msg;
     try {
       final decoded = jsonDecode(data);
       if (decoded is! Map<String, dynamic>) return;
       msg = ServerMessage.fromJson(decoded);
+      // Do not accept a fractional echo truncated to a matching probe ID.
+      if (msg is Pong && decoded['c'] is! int) return;
     } catch (_) {
       // A valid JSON document can still violate the wire protocol's types.
       return;
@@ -242,6 +263,13 @@ class PartyClient {
     }
     if (msg is ServerError && msg.code == ErrorCodes.roomFull) _roomFull = true;
     if (msg is Pong) {
+      if (msg.clientSent > _maxClockMs) {
+        final probe = _probe;
+        if (probe == null || msg.clientSent != _probeId) return;
+        probe.timer.cancel();
+        _probe = null;
+        msg = Pong(clientSent: probe.sentMs, serverTime: msg.serverTime);
+      }
       _awaitPong(generation);
       clock.addSample(
         sentMs: msg.clientSent,

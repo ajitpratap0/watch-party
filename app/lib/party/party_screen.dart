@@ -2,7 +2,12 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
-    show ValueListenable, visibleForTesting;
+    show
+        TargetPlatform,
+        ValueListenable,
+        defaultTargetPlatform,
+        kIsWeb,
+        visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
@@ -103,7 +108,8 @@ class PartyScreen extends StatefulWidget {
     this.initialTitle,
     this.voiceOn = true,
     this.chatOn = true,
-  }) : clientFactory = null,
+  }) : networkChanges = null,
+       clientFactory = null,
        playerFactory = null,
        playerBuilder = null;
 
@@ -116,6 +122,7 @@ class PartyScreen extends StatefulWidget {
     required this.clientFactory,
     required this.playerFactory,
     required this.playerBuilder,
+    this.networkChanges = const Stream.empty(),
     this.app = StreamingApp.youtube,
     this.initialVideoId,
     this.initialTitle,
@@ -124,6 +131,7 @@ class PartyScreen extends StatefulWidget {
   });
 
   final PartyClient Function()? clientFactory;
+  final Stream<void>? networkChanges;
   final YoutubePlayerController Function()? playerFactory;
   final Widget Function(YoutubePlayer)? playerBuilder;
   final ApiClient api;
@@ -178,6 +186,26 @@ class RoomEvent {
 }
 
 class _PartyScreenState extends State<_ActiveRoom> {
+  // Share one native subscription across overlapping routes. The platform
+  // suppresses its initial snapshot and reports no network identifiers.
+  static final Stream<void> _pathChanges =
+      !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS)
+      ? const EventChannel('app.watchparty/network_changes')
+            .receiveBroadcastStream()
+            .map<void>((_) {})
+      : const Stream.empty();
+  late final StreamSubscription<void> _pathSubscription;
+  late final AppLifecycleListener _lifecycle;
+
+  void _probe() {
+    if (_accountCurrent &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      session.client.probeConnection();
+    }
+  }
+
   PartyScreen get _screen => widget.screen;
   late final PartySession session;
   late YoutubePlayerController player;
@@ -235,6 +263,12 @@ class _PartyScreenState extends State<_ActiveRoom> {
       announce: session.sendRaw,
     );
     session.voice = voice;
+    _lifecycle = AppLifecycleListener(onResume: _probe);
+    _pathSubscription = (_screen.networkChanges ?? _pathChanges).listen(
+      (_) => _probe(),
+      // Network hints are optional. The normal ping timer is always active.
+      onError: (Object _) {},
+    );
     _voiceAvailability = VoiceAvailability(session, _screen.api.voiceEnabled)
       ..addListener(_onVoiceAvailability);
     session.addListener(_onSession);
@@ -294,6 +328,8 @@ class _PartyScreenState extends State<_ActiveRoom> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    unawaited(_pathSubscription.cancel());
     _tick.cancel();
     _chatDeadline?.cancel();
     unawaited(_roomFeedback?.cancel());

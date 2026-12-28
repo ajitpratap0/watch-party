@@ -50,10 +50,23 @@ Keep the host and title unchanged during each ten-minute drift capture. Copy rep
 |---|---|---|
 | Start, pause, seek, resume | Each follows within 1 s: `—` | `—` |
 | Wi-Fi → mobile | Native playback returns in sync within 5 s: `—` | `—` |
+| Mobile → Wi-Fi and foreground return | Repeat for host and guest. Time from the switch to the first synchronized picture. Record reconnects on a healthy slow path and unexpected host changes. | `—` |
 | Guest offline → host changes title and seeks while paused → guest returns → first Play | New title, position and host match. Picture advances from restored position: `—` | `—` |
 | Deliberate host departure / handover | New host controls both phones. Check a second device on the same account. `—` | `—` |
 | Background / fullscreen return / restart and manual rejoin | Native picture and room clock agree. Unsent input survives in-room return: `—` | `—` |
 | Genuine startup stall → Retry player | Trigger / wait / recovered picture and position / retained room, draft and voice state `—` | Without a startup stall record NOT RUN. Record command stalls separately. For crashes include OS, WebView, exit reason and mic state in redacted logs. |
+
+### Comparing room performance
+
+Use the same Worker and device for each pair. Alternate the baseline and
+candidate order across three pairs per phone. Match brightness, network,
+starting battery and thermal state. Keep signed playback results separate
+from profile builds. Record UI and raster frame times, missed frames, CPU,
+peak memory, energy and corrections during each scenario.
+
+| Scenario / device / run order | Median and p95 frame times / missed frames | CPU / memory / energy / thermal changes | Corrections / gaps / result |
+|---|---|---|---|
+| Network switch and foreground return | `—` | `—` | `—` |
 
 ## Invitations, ownership and beta journeys
 

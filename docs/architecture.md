@@ -111,6 +111,14 @@ welcome each have a ten-second deadline. Pings run every five seconds after
 an initial burst. Three missed pong intervals trigger reconnection.
 Retries use jittered exponential backoff capped at eight seconds.
 
+On foreground return or a mobile network path change, the room sends one
+extra ping. Android and iOS skip the initial network snapshot and send no
+network identifiers. Further hints share the pending three-second deadline.
+Only the matching echo on this connection cancels it. The client restores
+the local send time before sampling the clock. A timeout uses the existing
+fresh-ticket retry path. Regular pings and their watchdog remain independent
+of platform notifications.
+
 [PartySession.ready](../app/lib/party/party_session.dart) requires a connected
 transport and a welcome for that connection. The last room remains visible
 during recovery, but controls stay disabled until the server confirms
@@ -168,8 +176,10 @@ five seconds of transit time for playing reports. Host heartbeats re-anchor
 the room when play state differs or position error exceeds 0.5 seconds.
 
 For YouTube, ClockSync uses the fastest round trip in an eight-sample window
-to estimate server offset. PlayerSync waits for a clock estimate, then checks
-updates and a one-second tick. The [drift policy](../app/lib/sync/drift.dart)
+to estimate server offset. PlayerSync checks the latest playback snapshot
+as soon as both the welcome and clock estimate arrive, in either order.
+The one-second tick still retries pending corrections after buffering.
+The [drift policy](../app/lib/sync/drift.dart)
 loads changed media, matches play state and seeks when absolute drift exceeds
 0.25 seconds. Buffering suppresses seeks. The player adapter also suppresses
 its own control echoes and discards asynchronous reads after a playback,

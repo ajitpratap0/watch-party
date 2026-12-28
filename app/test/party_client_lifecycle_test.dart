@@ -240,6 +240,163 @@ void main() {
     },
   );
 
+  check('a silent open socket retries within four seconds of a path hint', (
+    tester,
+  ) async {
+    client = PartyClient(
+      uri: () async => Uri.parse('ws://test'),
+      connect: open,
+    );
+    client.start();
+    await tester.pump();
+    channels.single.welcome();
+    await tester.pump(const Duration(seconds: 1));
+    client.probeConnection();
+    await tester.pump(const Duration(seconds: 4));
+    expect(channels, hasLength(2));
+    expect(channels.first.sink.closes, 1);
+    expect(client.currentStatus, ConnectionStatus.connected);
+  });
+
+  int lastPing(_Channel channel) {
+    final frame = jsonDecode(channel.sink.sent.last as String) as Map;
+    expect(frame['t'], 'ping');
+    return frame['c'] as int;
+  }
+
+  check('a pre-epoch clock pong calibrates without answering the probe', (
+    tester,
+  ) async {
+    client = PartyClient(
+      uri: () async => Uri.parse('ws://test'),
+      connect: open,
+      now: () => -1,
+    );
+    client.start();
+    await tester.pump();
+    final channel = channels.single;
+    channel.welcome();
+    await tester.pump(const Duration(seconds: 1));
+    final normal = lastPing(channel);
+    client.probeConnection();
+    expect(lastPing(channel), isNot(normal));
+    channel.send({'t': 'pong', 'c': normal, 's': 100});
+    await tester.pump();
+    expect(client.serverNow(), 100);
+    await tester.pump(const Duration(seconds: 3));
+    expect(client.currentStatus, ConnectionStatus.reconnecting);
+  });
+
+  check('only the current probe can save a silent socket after a handoff', (
+    tester,
+  ) async {
+    var tickets = 0;
+    client = PartyClient(
+      uri: () async => Uri.parse('ws://test/${++tickets}'),
+      connect: open,
+      now: () => 42, // Force a collision with every normal ping timestamp.
+    );
+    client.start();
+    await tester.pump();
+    final old = channels.single;
+    old.welcome();
+    await tester.pump(const Duration(seconds: 1));
+    final normal = lastPing(old);
+    client.probeConnection();
+    final first = lastPing(old);
+    expect(first, isNot(normal));
+    old.send({'t': 'pong', 'c': first, 's': 42});
+    await tester.pump(const Duration(seconds: 1));
+
+    final before = old.sink.sent.length;
+    client.probeConnection();
+    final current = lastPing(old);
+    expect(current, isNot(first));
+    await tester.pump(const Duration(milliseconds: 1500));
+    client.probeConnection();
+    expect(old.sink.sent.length, before + 1);
+    old.send({'t': 'pong', 'c': normal, 's': 42});
+    old.send({'t': 'pong', 'c': current - .5, 's': 42});
+    old.send({'t': 'pong', 'c': first, 's': 42});
+    await tester.pump();
+    expect(client.currentStatus, ConnectionStatus.connected);
+
+    // Neither the old replies nor the duplicate hint extended the deadline.
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(client.currentStatus, ConnectionStatus.reconnecting);
+    expect(client.clock.hasEstimate, isFalse);
+    expect(old.sink.closes, 1);
+    client.probeConnection();
+    old.send({'t': 'pong', 'c': current, 's': 42});
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(tickets, 2);
+    final fresh = channels.last;
+    fresh.welcome();
+    await tester.pump(const Duration(seconds: 4));
+    expect(channels, hasLength(2));
+    expect(fresh.sink.sent, hasLength(5));
+    expect(client.clock.hasEstimate, isFalse);
+  });
+
+  check('a 2.5 s probe reply keeps a healthy connection and ping cadence', (
+    tester,
+  ) async {
+    var now = 100;
+    client = PartyClient(
+      uri: () async => Uri.parse('ws://test'),
+      connect: open,
+      now: () => now,
+    );
+    client.start();
+    await tester.pump();
+    final channel = channels.single;
+    channel.welcome();
+    await tester.pump(const Duration(seconds: 1));
+    expect(channel.sink.sent, hasLength(5));
+    client.probeConnection();
+    final probe = lastPing(channel);
+    await tester.pump(const Duration(milliseconds: 2500));
+    now += 2500;
+    channel.send({'t': 'pong', 'c': probe, 's': 1350});
+    await tester.pump();
+    expect(client.clock.bestRttMs, 2500);
+    expect(client.clock.offsetMs, 0);
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(channel.sink.sent, hasLength(7));
+    expect(lastPing(channel), now);
+    expect(channel.sink.closes, 0);
+    expect(channels, hasLength(1));
+  });
+
+  check('a stream failure, then disposal cancel the outstanding probes', (
+    tester,
+  ) async {
+    client = PartyClient(
+      uri: () async => Uri.parse('ws://test'),
+      connect: open,
+    );
+    client.start();
+    client.probeConnection();
+    await tester.pump();
+    channels.single.welcome();
+    await tester.pump(const Duration(seconds: 1));
+    expect(channels.single.sink.sent, hasLength(5));
+    client.probeConnection();
+    unawaited(channels.single.incoming.close());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    channels.last.welcome();
+    await tester.pump(const Duration(seconds: 4));
+    expect(channels, hasLength(2));
+    expect(channels.last.sink.closes, 0);
+    client.probeConnection();
+    await stop(tester);
+    client.probeConnection();
+    await tester.pump(const Duration(seconds: 20));
+    expect(channels, hasLength(2));
+    expect(channels.last.sink.closes, 1);
+  });
+
   check('a socket replying to pings without a welcome is retried', (
     tester,
   ) async {
@@ -457,6 +614,7 @@ void main() {
     );
     client.start();
     await tester.pump();
+    client.probeConnection();
     channels.first.send({'t': 'err', 'code': 'room_full', 'msg': 'Full'});
     await tester.pump();
     expect(client.roomFull, isTrue);

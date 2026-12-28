@@ -10,6 +10,7 @@ import 'package:watch_party/sync/party_client.dart';
 import 'package:watch_party/sync/protocol.dart';
 
 import 'party_e2e_test.dart' show emulatorGuest, until;
+import 'silent_path.dart';
 
 void main() {
   final base = Platform.environment['WP_API'];
@@ -32,10 +33,14 @@ void main() {
         session.dispose();
       }
     });
+    final hostPath = SilentPath();
     PartySession connect(ApiClient api) {
       final session = PartySession(
         party.id,
-        PartyClient(uri: () => api.partySocketUri(party.id)),
+        PartyClient(
+          uri: () => api.partySocketUri(party.id),
+          connect: sessions.isEmpty ? hostPath.connect : null,
+        ),
       );
       sessions.add(session);
       return session;
@@ -54,6 +59,35 @@ void main() {
     final guest = sessions.last;
     final memberIds = formerHost.members.map((m) => m.id).toSet();
     expect(memberIds.length, 8);
+
+    // Before adding a second host device, lose replies on the only host
+    // socket. The probe must allow a normal reconnect inside Worker grace.
+    final hostId = formerHost.me!.id;
+    final roles = <String?>[];
+    void observeHost() => roles.add(guest.hostId);
+    guest.addListener(observeHost);
+    try {
+      final retry = formerHost.client.status
+          .firstWhere((status) => status == ConnectionStatus.reconnecting)
+          .timeout(const Duration(seconds: 5));
+      hostPath.silence();
+      formerHost.client.probeConnection();
+      await hostPath.droppedPong.future.timeout(const Duration(seconds: 2));
+      await retry;
+      await until(
+        () =>
+            formerHost.ready &&
+            formerHost.clockReady &&
+            formerHost.isHost &&
+            sessions.every((s) => s.members.length == 8),
+        what: 'silent host reclaimed its seat with a calibrated clock',
+      );
+      expect(formerHost.me!.id, hostId);
+      expect(guest.hostId, hostId);
+      expect(roles, everyElement(hostId));
+    } finally {
+      guest.removeListener(observeHost);
+    }
 
     // Both accounts have two devices, but each still occupies just one seat.
     // Joining at capacity must not prevent either device from following the
