@@ -105,6 +105,6 @@
 		</dict>
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Watch Party uses the microphone so you can talk with friends while you watch.</string>
+	<string>Use the microphone for voice chat or to dictate a private draft on this device. You choose when to send it.</string>
 </dict>
 </plist>

@@ -19,6 +19,7 @@ import java.io.Closeable
 
 /** Only packaged in opt-in debug builds. All callbacks run on the main thread. */
 class LocalTranslation(activity: MainActivity) : MethodChannel.MethodCallHandler, Closeable {
+    private val slot = Any()
     private var pending: MethodChannel.Result? = null
     private var client: Translator? = null
     private val host = java.lang.ref.WeakReference(activity)
@@ -32,7 +33,7 @@ class LocalTranslation(activity: MainActivity) : MethodChannel.MethodCallHandler
     }
 
     private fun finish(status: String, text: String? = null) {
-        running = false
+        NativeLocalJob.release(slot)
         client?.close()
         client = null
         val reply = pending
@@ -60,7 +61,7 @@ class LocalTranslation(activity: MainActivity) : MethodChannel.MethodCallHandler
             return
         }
         val activity = host.get()
-        if (activity == null || running || !ready()) {
+        if (activity == null || !ready()) {
             result.success(mapOf("status" to "busy"))
             return
         }
@@ -70,7 +71,10 @@ class LocalTranslation(activity: MainActivity) : MethodChannel.MethodCallHandler
             result.success(mapOf("status" to "unsupported"))
             return
         }
-        running = true
+        if (!NativeLocalJob.acquire(slot)) {
+            result.success(mapOf("status" to "busy"))
+            return
+        }
         pending = result
         try {
             synchronized(LocalTranslation::class.java) {
@@ -120,8 +124,7 @@ class LocalTranslation(activity: MainActivity) : MethodChannel.MethodCallHandler
     }
 
     companion object {
-        // Shared across Activity recreation. Only the main thread accesses these flags.
-        private var running = false
+        // Shared across Activity recreation. Only the main thread accesses this flag.
         private var initialized = false
     }
 }

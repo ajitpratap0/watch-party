@@ -412,6 +412,55 @@ void main() {
     },
   );
 
+  if (const bool.fromEnvironment('WP_DICTATION')) {
+    testWidgets('account replacement cancels a pending private draft', (
+      tester,
+    ) async {
+      final prefs = await testPrefs();
+      await prefs.bindAccount('me');
+      final client = _Client();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final transcript = Completer<String?>();
+      const channel = MethodChannel('syncroom/dictation');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var cancelled = false;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'start') return transcript.future;
+        cancelled = true;
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(
+        app(
+          prefs,
+          PartyScreen.testing(
+            api: fakeApi({
+              'GET /api/voice': {'enabled': false},
+            }),
+            code: 'ABCDEFGH',
+            title: 'Fixture',
+            clientFactory: () => client,
+            playerFactory: _Player.new,
+            playerBuilder: (_) => const SizedBox.shrink(),
+          ),
+        ),
+      );
+      client.welcome();
+      await tester.pump();
+      await tester.tap(find.byTooltip('Dictate draft'));
+      await tester.pump();
+      await prefs.bindAccount('other');
+      await prefs.bindAccount('me');
+      await tester.pump();
+      expect(cancelled, isTrue);
+      transcript.complete('private speech');
+      await tester.pump();
+      expect(find.text('private speech'), findsNothing);
+      expect(client.sent, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   for (final transition in ['refresh', 'signout', 'A-B-A']) {
     testWidgets(
       'room account generation handles $transition without popping cover',

@@ -58,8 +58,22 @@ if (beta) {
 
 // Only opt-in debug builds package the translator and its manifest.
 val translationTest = define("WP_TRANSLATION") == "true"
+val dictationTest = define("WP_DICTATION") == "true"
+
+androidComponents {
+    if (dictationTest) {
+        onVariants(selector().withBuildType("debug")) { variant ->
+            // Merge alongside the optional translation overlay, never into release.
+            variant.sources.manifests.addStaticManifestFile("src/dictation/AndroidManifest.xml")
+        }
+    }
+}
 
 android {
+    if (dictationTest) {
+        sourceSets.getByName("debug").kotlin.srcDir("src/dictation/kotlin")
+        sourceSets.getByName("testDebug").kotlin.srcDir("src/dictationTest/kotlin")
+    }
     sourceSets.getByName("debug") {
         if (translationTest) {
             kotlin.srcDir("src/translation/kotlin")

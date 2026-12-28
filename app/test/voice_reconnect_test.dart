@@ -140,8 +140,11 @@ void main() {
           announce: (_) {},
         );
         final initialJoin = expectLater(voice.join(), throwsA(anything));
+        expect(voice.reserveDictation(() async => true), isNull);
         await closing.future;
+        expect(voice.reserveDictation(() async => true), isNull);
         final stopped = disposing ? voice.dispose() : voice.leave();
+        expect(voice.reserveDictation(() async => true), isNull);
         releaseClose.complete();
         await initialJoin;
         await stopped;

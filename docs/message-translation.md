@@ -7,12 +7,25 @@ dependency graph and packaged manifest after changing build options.
 
 ## User flow and data
 
-Choose Translate under one message, then choose English → Hindi or Hindi →
-English. The initial order uses a script hint, which can be wrong for
-Romanized Hindi and mixed text. No translation or language detection model
-runs on arrival. Only the selected bubble displays translated text below the
-original. The original stays visible on declined consent, busy, missing,
-unsupported, offline, low storage, cancellation or damaged output.
+Choose **Translate** under one message. Pick **English → Hindi** or **Hindi →
+English** manually. The app ignores protected spans and skips messages with
+letters outside the Latin and Devanagari scripts. Script alone cannot tell
+English from Romanized Hindi or distinguish other languages written in those
+scripts. Neither direction is preselected. No language detector runs.
+For short, mixed or uncertain messages, **Keep original** closes the controls
+and forgets that message’s cached result. Reopen Translate to correct a
+direction. A translation appears below the original. The original remains
+visible on refusal, busy, missing, unsupported, offline, low storage,
+cancellation or damaged output.
+
+**Manage language packs** checks a selected direction on this device. Its
+checks, downloads and removal requests never send the message to the provider
+or trigger translation. In the regular translation flow, accepting a missing
+pack download continues the requested translation. Android shares the Hindi
+pack across directions. Removing it clears the room’s cached translations
+for both directions, even if cancellation leaves the final pack state
+uncertain. On iOS the system manages removal. Recheck the pair after changes.
+No preference is attached to the account or used to choose the recap language.
 
 The phone performs translation. Room chat still uses normal room networking.
 The app adds no cloud translation, analytics, error reporting or storage path.
@@ -70,3 +83,44 @@ second. Include negation, timing, numbers, URLs, emoji, slang, code-switching
 and source correction. Verify protected tokens exactly. Retain aggregate
 counts and timings only. No device, privacy, model quality or latency gate
 is satisfied by mocked Flutter tests.
+
+## Language review and direction decisions
+
+The [fictional review draft](../app/test/fixtures/translation-cases.json)
+contains 50 paired messages and a separate 50-message mixed set. H01–H10
+are the original mixed seeds. H11–H50 are additional drafts. Each mixed row
+has a primary group for reporting. A row may exercise several phenomena.
+These drafts have no independent review or measured results.
+
+1. Ask bilingual participants which source and target directions they
+   need. Collect aggregate counts and synthetic examples only. Have
+   independent bilingual reviewers revise ambiguous references and verify
+   each meaning check before testing. Keep intentionally ambiguous short
+   replies ambiguous. Demand remains unknown.
+2. On each approved provider and device, test T01–T50 in both directions.
+   Hide references from the translator. Rate the output against the source
+   and intended meaning. Record negation, roles, times, and numbers that
+   change meaning as critical failures. Check exact preservation of
+   protected spans. Measure offline use with installed packs, refusal,
+   low storage, removal and fresh checks after removal. Report warm p95
+   separately from the first use and pack download.
+3. Repeat independently for H01–H50. Break out Romanized Hindi, mixed
+   scripts, slang, abbreviations, emoji and short replies. Test a misleading
+   manual choice followed by a correction. Keep these results separate
+   from the paired trials. Mixed-language support remains experimental.
+4. For each future non-English pair, prepare a new 50-example set and
+   evaluate each direction end to end, including any English pivot. Require
+   the same quality, offline, latency, storage and SDK privacy checks.
+   No additional pair has been selected or enabled.
+
+| Provider | English → Hindi | Hindi → English | Mixed input |
+| --- | --- | --- | --- |
+| Android ML Kit | Unverified | Unverified | Unverified |
+| Apple Translation | Unverified | Unverified | Unverified |
+
+The coordinator approves each provider and direction separately after the
+gates above pass. Neither direction is enabled in release builds.
+To withdraw one debug candidate, remove only its entry from the relevant
+provider list in `TranslationDirection.candidates` and rebuild. Both the
+picker and native adapter use that list. Recheck the reverse direction
+independently. Removing the experiment define switches off the whole pilot.

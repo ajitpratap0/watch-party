@@ -16,6 +16,8 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var dictationChannel: MethodChannel? = null
+    private var dictation: MethodChannel.MethodCallHandler? = null
     private var translationChannel: MethodChannel? = null
     private var translation: MethodChannel.MethodCallHandler? = null
     private val shares = NetflixShareInbox()
@@ -86,6 +88,21 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        dictationChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "syncroom/dictation",
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                try {
+                    val bridge = dictation ?: Class.forName("app.watchparty.watch_party.LocalDictation")
+                        .getConstructor(MainActivity::class.java).newInstance(this) as MethodChannel.MethodCallHandler
+                    dictation = bridge
+                    bridge.onMethodCall(call, result)
+                } catch (_: ReflectiveOperationException) {
+                    result.notImplemented()
+                }
+            }
+        }
         // The implementation exists only in the opt-in debug source set.
         // Resolve it lazily on the first explicit user request.
         translationChannel = MethodChannel(
@@ -130,7 +147,16 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onPause() {
+        (dictation as? java.io.Closeable)?.close()
+        super.onPause()
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        dictationChannel?.setMethodCallHandler(null)
+        (dictation as? java.io.Closeable)?.close()
+        dictationChannel = null
+        dictation = null
         translationChannel?.setMethodCallHandler(null)
         (translation as? java.io.Closeable)?.close()
         translationChannel = null
