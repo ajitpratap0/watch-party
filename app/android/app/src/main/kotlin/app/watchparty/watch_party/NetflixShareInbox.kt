@@ -17,6 +17,37 @@ internal fun plainShareText(
 
 internal enum class ShareResult { PASS_THROUGH, IGNORED, REJECTED, SIGNED_OUT, ACCEPTED }
 
+internal sealed interface ShareInput {
+    data object Other : ShareInput
+    data object Ignore : ShareInput
+    data object Reject : ShareInput
+    data class Title(val ref: String) : ShareInput {
+        val link get() = "https://www.netflix.com/title/$ref"
+    }
+}
+
+internal fun parseShare(
+    action: String?,
+    type: String?,
+    flags: Int,
+    restored: Boolean,
+    hasData: Boolean,
+    readText: () -> String?,
+): ShareInput {
+    if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE &&
+        action != Intent.ACTION_SENDTO
+    ) return ShareInput.Other
+    if (restored || flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return ShareInput.Ignore
+    if (action != Intent.ACTION_SEND || type != "text/plain" || hasData) return ShareInput.Reject
+    val text = try {
+        readText()
+    } catch (_: RuntimeException) {
+        // An external sender controls the parcel, including extras and clips.
+        null
+    }
+    return text?.let(NetflixShareInbox::titleRef)?.let { ShareInput.Title(it) } ?: ShareInput.Reject
+}
+
 /** Activity-local only. Both the channel and intent callbacks run on the main thread. */
 internal class NetflixShareInbox(private val now: () -> Long = System::currentTimeMillis) {
     private data class Draft(val ref: String, val createdAt: Long)
@@ -25,34 +56,13 @@ internal class NetflixShareInbox(private val now: () -> Long = System::currentTi
     private var scope: String? = null
     private var scopeKnown = false
 
-    fun receive(
-        action: String?,
-        type: String?,
-        flags: Int,
-        restored: Boolean,
-        hasData: Boolean,
-        cold: Boolean,
-        readText: () -> String?,
-    ): ShareResult {
-        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE &&
-            action != Intent.ACTION_SENDTO
-        ) return ShareResult.PASS_THROUGH
-        if (restored || flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) {
-            return ShareResult.IGNORED
-        }
+    fun receive(input: ShareInput, cold: Boolean): ShareResult {
+        if (input == ShareInput.Other) return ShareResult.PASS_THROUGH
+        if (input == ShareInput.Ignore) return ShareResult.IGNORED
         pending = null
-        if (action != Intent.ACTION_SEND || type != "text/plain" || hasData) {
-            return ShareResult.REJECTED
-        }
-        val text = try {
-            readText()
-        } catch (_: RuntimeException) {
-            // The exporting app controls the parcel, including all extras and clips.
-            null
-        }
-        val ref = text?.let(::titleRef) ?: return ShareResult.REJECTED
+        if (input !is ShareInput.Title) return ShareResult.REJECTED
         if (scope == null && (scopeKnown || !cold)) return ShareResult.SIGNED_OUT
-        pending = Draft(ref, now())
+        pending = Draft(input.ref, now())
         return ShareResult.ACCEPTED
     }
 
@@ -78,22 +88,22 @@ internal class NetflixShareInbox(private val now: () -> Long = System::currentTi
         )
     }
 
-    private fun titleRef(text: String): String? {
-        if (text.length > MAX_TEXT_LENGTH) return null
-        var ref: String? = null
-        for (word in text.split(WHITESPACE)) {
-            val match = TITLE.matchEntire(word)
-            if (match == null) {
-                if (OTHER_LINK.containsMatchIn(word)) return null
-            } else {
-                if (ref != null || OTHER_LINK.containsMatchIn(match.groupValues[2])) return null
-                ref = match.groupValues[1]
-            }
-        }
-        return ref
-    }
-
     companion object {
+        fun titleRef(text: String): String? {
+            if (text.length > MAX_TEXT_LENGTH) return null
+            var ref: String? = null
+            for (word in text.split(WHITESPACE)) {
+                val match = TITLE.matchEntire(word)
+                if (match == null) {
+                    if (OTHER_LINK.containsMatchIn(word)) return null
+                } else {
+                    if (ref != null || OTHER_LINK.containsMatchIn(match.groupValues[2])) return null
+                    ref = match.groupValues[1]
+                }
+            }
+            return ref
+        }
+
         const val MAX_TEXT_LENGTH = 4096
         private const val MAX_AGE_MS = 10 * 60 * 1000L
         private val SCOPE = Regex("[0-9a-f]{32}")

@@ -34,8 +34,21 @@
         <meta-data android:name="google_analytics_default_allow_ad_storage" android:value="false"/>
         <meta-data android:name="google_analytics_default_allow_ad_user_data" android:value="false"/>
         <meta-data android:name="google_analytics_default_allow_ad_personalization_signals" android:value="false"/>
-        <!-- Route external shares and invites to the running Flutter room, even
-             when the sender belongs to a different task. -->
+        <!-- A chooser can forward a result to the share target. Finish that
+             launch separately so it cannot create another Flutter room. -->
+        <activity
+            android:name=".NetflixShareActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+        </activity>
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -56,11 +69,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <data android:mimeType="text/plain"/>
             </intent-filter>
             <!-- Party invites (Android App Links): https://<worker>/j/<code>.
                  Verified via /.well-known/assetlinks.json served by the Worker. -->

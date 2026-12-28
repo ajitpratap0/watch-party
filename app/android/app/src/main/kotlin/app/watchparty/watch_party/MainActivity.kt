@@ -45,25 +45,8 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun receive(intent: Intent, cold: Boolean, restored: Boolean): ShareResult {
-        val result = shares.receive(
-            action = intent.action,
-            type = intent.type,
-            flags = intent.flags,
-            restored = restored,
-            hasData = intent.data != null,
-            cold = cold,
-        ) {
-            val clip = intent.clipData
-            val item = clip?.takeIf { it.itemCount == 1 }?.getItemAt(0)
-            plainShareText(
-                text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT),
-                hasAttachment = intent.hasExtra(Intent.EXTRA_STREAM) ||
-                    intent.hasExtra(Intent.EXTRA_HTML_TEXT) || item?.uri != null ||
-                    item?.intent != null || item?.htmlText != null,
-                clipCount = clip?.itemCount,
-                clipText = item?.text,
-            )
-        }
+        // This activity is also exported for invites. Revalidate even explicit shares.
+        val result = shares.receive(intent.readNetflixShare(restored), cold)
         // The activity framework can retain the original instance across recreation.
         if (result != ShareResult.PASS_THROUGH) {
             intent.replaceExtras(null as Bundle?)

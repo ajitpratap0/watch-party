@@ -21,7 +21,26 @@ class NetflixShareInboxTest {
         restored: Boolean = false,
         hasData: Boolean = false,
         read: () -> String? = { text },
-    ) = inbox.receive(action, type, flags, restored, hasData, cold, read)
+    ) = inbox.receive(parseShare(action, type, flags, restored, hasData, read), cold)
+
+    @Test fun netflixChooserDeliversOnlyACanonicalLinkAndNeverReplaysFromHistory() {
+        // Observed on the POCO when Netflix shared through Android's chooser.
+        val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_FORWARD_RESULT or
+            Intent.FLAG_ACTIVITY_PREVIOUS_IS_TOP or Intent.FLAG_GRANT_READ_URI_PERMISSION
+        fun parse(extra: Int = 0, restored: Boolean = false) =
+            parseShare(Intent.ACTION_SEND, "text/plain", flags or extra, restored, false) {
+                check(!restored && extra == 0) { "History must not read the payload" }
+                "Watch this! https://netflix.com/en/watch/80100172?qa=discard"
+            }
+        val input = parse() as ShareInput.Title
+        assertEquals(url, input.link)
+        assertEquals(ShareInput.Ignore, parse(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY))
+        assertEquals(ShareInput.Ignore, parse(restored = true))
+        inbox.setScope(alice)
+        assertEquals(ShareResult.ACCEPTED, send(input.link))
+        assertEquals("80100172", inbox.take(alice)?.get("ref"))
+        assertNull(inbox.take(alice))
+    }
 
     @Test fun coldDraftContainsOnlyTheReferenceAndOneTimeMetadata() {
         assertEquals(ShareResult.ACCEPTED, send(
@@ -87,7 +106,7 @@ class NetflixShareInboxTest {
     @Test fun signInFeedbackOnlyForAShareWaitingAtColdLaunch() {
         assertFalse(inbox.setScope(null))
         val cold = NetflixShareInbox { now }
-        cold.receive(Intent.ACTION_SEND, "text/plain", 0, false, false, true) { url }
+        cold.receive(parseShare(Intent.ACTION_SEND, "text/plain", 0, false, false) { url }, cold = true)
         assertTrue(cold.setScope(null))
         assertFalse(cold.setScope(null))
         cold.setScope(alice)
