@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_party/api/api_client.dart';
+import 'package:watch_party/party/companion_time.dart';
 import 'package:watch_party/party/party_session.dart';
 import 'package:watch_party/sync/party_client.dart';
 import 'package:watch_party/sync/protocol.dart';
@@ -152,9 +153,12 @@ void main() {
     );
     expect(host.positionReports, isEmpty);
     expect(guest.positionReports, isEmpty);
-    await _report(guest, host, 5);
+    await _report(guest, host, parseCompanionTime('4218')!.toDouble());
+    expect(host.positionReports[guestId]?.pos, 2538);
+    await _report(guest, host, parseCompanionTime('48:00:00')!.toDouble());
+
     expect(host.positionReports.keys, [guestId]);
     expect(guest.positionReports.keys, [guestId]);
-    expect(host.positionReports[guestId]?.pos, 5);
+    expect(host.positionReports[guestId]?.pos, 172800);
   }, skip: base == null ? 'set WP_API to run against a server' : false);
 }

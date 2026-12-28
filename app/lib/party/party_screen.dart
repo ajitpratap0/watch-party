@@ -1529,7 +1529,10 @@ class _RoomMediaState extends State<_RoomMedia> {
           Offstage(
             key: const ValueKey('companion-stage'),
             offstage: widget.typing,
-            child: CompanionPanel(session: widget.session),
+            child: CompanionPanel(
+              session: widget.session,
+              visible: !widget.typing,
+            ),
           ),
         if (!widget.showPlayer && !widget.companion)
           const SizedBox(width: double.infinity, height: 64),

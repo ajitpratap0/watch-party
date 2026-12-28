@@ -42,6 +42,47 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets(
+    'manual editor stays accessible above the keyboard when the room hides media',
+    (tester) async {
+      narrowWithLargeText(tester);
+      await tester.pumpWidget(await figmaScreens()['room_companion']!());
+      final edit = find.byTooltip('Edit manual time');
+      await tester.ensureVisible(edit);
+      await tester.pump();
+      expect(tester.getSize(edit).shortestSide, greaterThanOrEqualTo(48));
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      final field = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(field, '4218');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 344);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('my-clock')), findsNothing);
+      expect(
+        tester
+            .getSemantics(find.text('Preview 42:18'))
+            .flagsCollection
+            .isLiveRegion,
+        isTrue,
+      );
+      final use = find.text('Use time');
+      await tester.ensureVisible(use);
+      await tester.pumpAndSettle();
+      expect(use.hitTestable(), findsOneWidget);
+      expect(tester.getBottomRight(use).dy, lessThanOrEqualTo(224));
+      await tester.tap(use);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.textContaining('Start 3-2-1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('companion pause and voice join have full touch targets', (
     tester,
   ) async {

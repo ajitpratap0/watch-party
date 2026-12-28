@@ -67,6 +67,20 @@ peak memory, energy and corrections during each scenario.
 | Scenario / device / run order | Median and p95 frame times / missed frames | CPU / memory / energy / thermal changes | Corrections / gaps / result |
 |---|---|---|---|
 | Network switch and foreground return | `—` | `—` | `—` |
+| Companion clock while paused, moving and hidden | `—` | `—` | `—` |
+
+### Companion time entry
+
+Use a fictional title and begin each attempt 25 seconds behind the target.
+Alternate typing and stepping. Try a paused target of `42:18` and a moving
+target starting at `1:02:03`. Record the visible reference at the moment of
+reporting. Confirm that editing alone sends nothing, only the host can start
+the countdown and both phones agree on the Play cue. Repeat with large text,
+the keyboard open and TalkBack or VoiceOver.
+
+| Phone / role / mode / method | Time to confirm / actions / errors | Target / reported time / difference | Preview and countdown announcements / result |
+|---|---|---|---|
+| `—` | `—` | `—` | `—` |
 
 ## Invitations, ownership and beta journeys
 

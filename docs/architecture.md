@@ -211,6 +211,14 @@ after acceptance. Viewers can report their position against the room clock.
 [CompanionRoom](../app/lib/party/companion_room.dart) owns the companion UI,
 and PartySession associates reports with their playback snapshot. Changes
 of title or playback position clear observations that no longer apply.
+Tap the manual clock to preview an elapsed time such as `4218`, `42:18` or
+`1:02:03`, up to 48 hours. Confirming adjusts this phone only. Reporting or
+starting a countdown reads the current position again. Moving time requires
+a calibrated clock. Account changes, reconnects, handovers and incompatible
+playback changes invalidate the editor. A visible panel schedules its next
+refresh for a clock, countdown, Play cue or report-age change. Hidden panels
+and paused panels without reports need no periodic refresh.
+
 Saving a service records a phone preference and joining requires no saved
 service or subscription check.
 

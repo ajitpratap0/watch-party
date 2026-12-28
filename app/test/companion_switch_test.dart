@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/party/companion_room.dart';
 import 'package:watch_party/sync/protocol.dart';
+import 'package:watch_party/prefs/app_prefs.dart';
+import 'package:watch_party/ui/glass.dart';
 
 import 'support/harness.dart';
 
@@ -76,6 +78,78 @@ void main() {
       ),
     );
     return session;
+  }
+
+  testWidgets(
+    'a continuous heartbeat while typing uses the current room clock',
+    (tester) async {
+      final session = await mount(tester);
+      session.showTitle('nf:first', playing: true);
+      await tester.pump();
+      await tester.tap(find.byTooltip('Edit manual time'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '4218');
+      session.now += 1250;
+      session.showTitle('nf:first', playing: true, version: 2, position: 1.25);
+      await tester.pump();
+      await tester.tap(find.text('Use time'));
+      await tester.pumpAndSettle();
+      expect(session.reports, isEmpty);
+      session.now += 500;
+      await tester.tap(find.text('I’m here'));
+      expect(session.reports, [2538.5]);
+    },
+  );
+
+  for (final change in ['episode', 'seek', 'account', 'clock', 'handover']) {
+    testWidgets(
+      'a delayed manual confirmation cannot survive a changed $change',
+      (tester) async {
+        final session = await mount(tester);
+        session.showTitle('nf:first', playing: true);
+        await tester.pump();
+        final start = tester
+            .widget<PrimaryPill>(find.byType(PrimaryPill))
+            .onPressed!;
+        await tester.tap(find.byTooltip('Edit manual time'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '4218');
+        await tester.pump();
+        final confirm = tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Use time'))
+            .onPressed!;
+        switch (change) {
+          case 'episode':
+            session.showTitle('nf:first', title: 'Next', version: 2);
+          case 'seek':
+            session.showTitle(
+              'nf:first',
+              playing: true,
+              position: 60,
+              version: 2,
+            );
+          case 'account':
+            final prefs = PrefsScope.of(tester.element(find.byType(TextField)));
+            await prefs.bindAccount('new');
+          case 'clock':
+            session.client.clock.reset();
+          case 'handover':
+            session.show(
+              me: session.me!,
+              members: session.members,
+              host: 'other',
+            );
+        }
+        confirm();
+        start();
+        await tester.pumpAndSettle();
+        expect(session.countdowns, isEmpty);
+        expect(session.reports, isEmpty);
+        expect(find.text('42:18'), findsNothing);
+        expect(find.text('Preview 42:18'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   }
 
   for (final next in ['nf:second', 'pv:another']) {

@@ -183,11 +183,11 @@ void main() {
       findsOneWidget,
     );
     session.now += 2500;
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 2500));
     expect(find.text('Play!'), findsOneWidget);
     expect(find.text('Press play in Netflix now.'), findsOneWidget);
     session.now += 2000;
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 2000));
     expect(find.text('HOST • PLAYING'), findsOneWidget);
     expect(find.text('Press play in Netflix now.'), findsNothing);
   });
