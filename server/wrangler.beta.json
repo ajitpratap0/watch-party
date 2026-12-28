@@ -33,6 +33,7 @@
   "vars": {
     "FIREBASE_PROJECT_ID": "watch-party-beta-f3678",
     "WP_ANDROID_BETA": "true",
+    "ANDROID_BETA_CERT_SHA256": "0c454a366d9047102a72b1479c25342746de272536b3447b731621c3e1ba0bcf",
     "NOTIFY_FRIENDS_ON_START": "false"
   },
   "observability": {
