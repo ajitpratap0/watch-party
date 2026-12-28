@@ -344,6 +344,10 @@ the iOS Associated Domains capability. If the API also moves, set `API_BASE`
 to its Worker endpoint. An app build define alone does not change the
 platform's associated hosts.
 
+For the Android beta, review the approved host in `INVITE_DATA` in
+[`check_beta_apk.py`](../.github/scripts/check_beta_apk.py) and update its
+[test fixtures](../.github/scripts/test_check_beta_apk.py) in the same change.
+
 ## If a smoke check fails
 
 | Symptom | Next check |
@@ -409,12 +413,20 @@ a distribution build.
      --previous-version-code "$PREVIOUS_VERSION_CODE"
    ```
 
-   The check requires one approved non-debug signer, package
-   `app.watchparty.watch_party`, an increasing version code, a non-debuggable
-   standalone app and packaged reporting safeguards. A split or a base
-   that requires companion APKs fails this check. The verifier inspects the
-   backup exclusions for legacy backup, cloud restore and device transfer
-   inside the APK. Record the printed **file** SHA-256
+   The check requires one approved non-debug signer. It rejects both known
+   phone-test certificates even if the operator selects the wrong fingerprint.
+   The owner must still confirm the beta identity is separate from production.
+
+   The APK must be a standalone, non-debuggable `app.watchparty.watch_party`
+   build with an increasing version code. The verifier looks for an enabled,
+   exported `MainActivity`, a launcher and an `autoVerify` filter for
+   `https://watch-party.watchparty-f3678.workers.dev/j/`. This checks the
+   packaged intent filters. Verify the beta certificate in the served
+   [association file](#android-app-links) and test routing on a phone.
+
+   The verifier also checks reporting defaults and backup exclusions for
+   legacy backup, cloud restore and device transfer inside the APK.
+   Record the printed **file** SHA-256
    privately. Recheck that digest immediately before upload. Verify the
    source revision and build origins separately. Test clean installation,
    compatible upgrade, sign-in and links on controlled devices. Complete
