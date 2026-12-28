@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../sync/party_client.dart';
 import '../sync/protocol.dart';
 import '../voice/voice_service.dart';
+import 'room_chat.dart';
 
 /// A viewer's manual offset survives play/pause at the same position.
 /// Heartbeats can also rebase the clock without changing the position.
@@ -91,7 +92,8 @@ class PartySession extends ChangeNotifier {
 
   /// Who made the last playback change (user id).
   String? lastChangeBy;
-  final List<ChatMessage> chat = [];
+  final roomChat = RoomChat();
+  List<ChatMessage> get chat => roomChat.messages;
 
   /// Companion mode: each member's latest "I'm at" report, by user id.
   final Map<String, PositionReport> positionReports = {};
@@ -138,7 +140,7 @@ class PartySession extends ChangeNotifier {
         _appId = m.appId ?? _appId;
         _chatOn = m.chatOn ?? _chatOn;
         _voiceOn = m.voiceOn ?? _voiceOn;
-        if (!chatOn) chat.clear();
+        if (!chatOn) roomChat.clear();
         if (voiceOn) {
           voicePeers = m.voice;
           voice?.updatePeers(voicePeers);
@@ -157,8 +159,8 @@ class PartySession extends ChangeNotifier {
         hostId = m.host;
       case ChatReceived():
         if (!chatOn) return;
-        chat.add(m.message);
-        if (chat.length > 200) chat.removeAt(0);
+        roomChat.add(m.message);
+        return;
       case ReactionReceived():
         return; // shown by the room's overlay, straight off [reactions]
       case VoiceUpdate():
@@ -238,6 +240,7 @@ class PartySession extends ChangeNotifier {
       s.cancel();
     }
     _stateChanges.close();
+    roomChat.dispose();
     client.close();
     super.dispose();
   }

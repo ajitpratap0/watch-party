@@ -68,6 +68,7 @@ peak memory, energy and corrections during each scenario.
 |---|---|---|---|
 | Network switch and foreground return | `—` | `—` | `—` |
 | Companion clock while paused, moving and hidden | `—` | `—` | `—` |
+| Eight viewers with a busy chat and a playing video | `—` | `—` | `—` |
 
 ### Companion time entry
 
@@ -79,6 +80,20 @@ the countdown and both phones agree on the Play cue. Repeat with large text,
 the keyboard open and TalkBack or VoiceOver.
 
 | Phone / role / mode / method | Time to confirm / actions / errors | Target / reported time / difference | Preview and countdown announcements / result |
+|---|---|---|---|
+| `—` | `—` | `—` | `—` |
+
+### Busy chat
+
+Repeat the [widget replay](../app/test/room_delivery_test.dart) with
+fictional messages on the profile builds. After warm-up, send ten batches
+of 20 messages, a reaction and message 201. Exercise voice updates, a
+handover and a departure. Check draft, focus and scroll position, row order
+and host badges, then enter and exit fullscreen. Keep chat-only frames
+separate from membership changes. Count player and controls rebuilds and
+timeline sorts alongside the frame data above.
+
+| Phone / build / replay | Chat-only rebuilds / total rebuilds | Sorts / evictions | Draft / focus / scroll / playback / result |
 |---|---|---|---|
 | `—` | `—` | `—` | `—` |
 

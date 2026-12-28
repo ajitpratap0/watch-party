@@ -230,6 +230,18 @@ older server with neither service nor media shows a waiting message. The
 [room options tests](../server/test/room-options.test.ts) and
 [companion switch tests](../app/test/companion_switch_test.dart) cover these cases.
 
+### Room chat
+
+[RoomChat](../app/lib/party/room_chat.dart) keeps the last 200 messages in
+the active session. Arrivals notify the transcript directly. The room still
+updates badges and membership, and reactions use their existing stream.
+The list reuses its ordering until messages or local join and leave events
+change, including replacement at capacity. For equal timestamps the newest
+message comes first, followed by local events in reverse arrival order.
+Message IDs keep rows stable when they move. A viewport change alone does
+not establish that someone read a message. Leaving the session clears the
+in-memory transcript.
+
 ## Voice setup, ownership and timing
 
 Voice controls require enabled room voice and a successful `GET /api/voice`

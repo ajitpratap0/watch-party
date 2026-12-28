@@ -29,10 +29,13 @@ import 'companion_room.dart';
 import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
 import 'party_session.dart';
 import 'reaction_overlay.dart';
+import 'room_chat.dart';
 import 'room_full_view.dart';
 import 'player_sync.dart';
 import 'sync_health.dart';
 import 'voice_availability.dart';
+
+export 'room_chat.dart' show RoomEvent;
 
 /// Apply a manual catch-up to the current YouTube playback.
 Future<void> manualResyncPlayback(
@@ -176,13 +179,6 @@ class _ActiveRoom extends StatefulWidget {
 
   @override
   State<_ActiveRoom> createState() => _PartyScreenState();
-}
-
-/// A line in the chat stream that isn't a message ("Priya joined").
-class RoomEvent {
-  const RoomEvent(this.at, this.text);
-  final int at;
-  final String text;
 }
 
 class _PartyScreenState extends State<_ActiveRoom> {
@@ -378,7 +374,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
       for (final id in before.difference(ids)) {
         _events.add(RoomEvent(now, '${_names[id] ?? 'Someone'} left'));
       }
-      if (_events.length > 50) _events.removeAt(0);
+      if (_events.length > 50) _events.removeRange(0, _events.length - 50);
     }
     if (session.members.isNotEmpty) _memberIds = ids;
     _names.addAll({for (final m in session.members) m.id: m.name});
@@ -723,6 +719,8 @@ class RoomView extends StatelessWidget {
     required this.onInvite,
     required this.onPassRemote,
     this.onReviewChat,
+    this.onMessageAction,
+    this.onChatViewportChanged,
     this.playerRecovery,
     this.playerController,
   });
@@ -737,6 +735,11 @@ class RoomView extends StatelessWidget {
   final TextEditingController videoInput;
   final VoidCallback onSend;
   final VoidCallback? onReviewChat;
+  final ValueChanged<ChatMessage>? onMessageAction;
+
+  /// Scroll and viewport changes are a cue to check visibility. A built
+  /// message may be off screen, so this does not mark anything as read.
+  final ValueChanged<ScrollMetrics>? onChatViewportChanged;
   final VoidCallback onLoadVideo;
   final VoidCallback onResync;
   final VoidCallback onStats;
@@ -883,6 +886,12 @@ class RoomView extends StatelessWidget {
                               child: _ChatList(
                                 session: session,
                                 events: events,
+                                onMessageAction: covered
+                                    ? null
+                                    : onMessageAction,
+                                onViewportChanged: covered
+                                    ? null
+                                    : onChatViewportChanged,
                               ),
                             ),
                           ],
@@ -1934,16 +1943,59 @@ class _Reactions extends StatelessWidget {
 }
 
 class _ChatList extends StatelessWidget {
-  const _ChatList({required this.session, required this.events});
+  const _ChatList({
+    required this.session,
+    required this.events,
+    this.onMessageAction,
+    this.onViewportChanged,
+  });
   final PartySession session;
   final List<RoomEvent> events;
+  final ValueChanged<ChatMessage>? onMessageAction;
+  final ValueChanged<ScrollMetrics>? onViewportChanged;
+
+  Widget _messages(BuildContext context, Widget? child) {
+    final timeline = session.roomChat.timeline(events);
+    final items = timeline.rows;
+    final list = ListView.builder(
+      reverse: true,
+      padding: const EdgeInsets.fromLTRB(
+        SyncRoom.pageMargin,
+        SyncRoom.gutterSm,
+        SyncRoom.pageMargin,
+        SyncRoom.gutterSm,
+      ),
+      itemCount: items.length,
+      findChildIndexCallback: (key) =>
+          key is ValueKey<String> ? timeline.indexOfMessage(key.value) : null,
+      itemBuilder: (context, i) => switch (items[i]) {
+        final ChatMessage m => _Bubble(
+          key: ValueKey(m.id),
+          message: m,
+          session: session,
+          onAction: onMessageAction,
+        ),
+        final RoomEvent e => _EventLine(e.text),
+        _ => const SizedBox.shrink(),
+      },
+    );
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (event) {
+        onViewportChanged?.call(event.metrics);
+        return false;
+      },
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (event) {
+          onViewportChanged?.call(event.metrics);
+          return false;
+        },
+        child: list,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final items = <(int, Object)>[
-      for (final m in session.chat) (m.at, m),
-      for (final e in events) (e.at, e),
-    ]..sort((a, b) => b.$1.compareTo(a.$1));
     final theme = Theme.of(context);
     return LayoutBuilder(
       builder: (context, box) => Column(
@@ -1974,20 +2026,9 @@ class _ChatList extends StatelessWidget {
             ),
           ],
           Expanded(
-            child: ListView.builder(
-              reverse: true,
-              padding: const EdgeInsets.fromLTRB(
-                SyncRoom.pageMargin,
-                SyncRoom.gutterSm,
-                SyncRoom.pageMargin,
-                SyncRoom.gutterSm,
-              ),
-              itemCount: items.length,
-              itemBuilder: (context, i) => switch (items[i].$2) {
-                final ChatMessage m => _Bubble(message: m, session: session),
-                final RoomEvent e => _EventLine(e.text),
-                _ => const SizedBox.shrink(),
-              },
+            child: ListenableBuilder(
+              listenable: session.roomChat,
+              builder: _messages,
             ),
           ),
         ],
@@ -1997,9 +2038,15 @@ class _ChatList extends StatelessWidget {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.message, required this.session});
+  const _Bubble({
+    super.key,
+    required this.message,
+    required this.session,
+    this.onAction,
+  });
   final ChatMessage message;
   final PartySession session;
+  final ValueChanged<ChatMessage>? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -2015,7 +2062,7 @@ class _Bubble extends StatelessWidget {
     final nameColor = mine
         ? s.primary
         : [s.primary, s.secondary, s.tertiary][m.from.id.hashCode.abs() % 3];
-    return Padding(
+    final bubble = Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2062,6 +2109,14 @@ class _Bubble extends StatelessWidget {
         ],
       ),
     );
+    final action = onAction;
+    return action == null
+        ? bubble
+        : GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPress: () => action(message),
+            child: bubble,
+          );
   }
 }
 
