@@ -48,6 +48,143 @@ Future<void> choose(WidgetTester tester, String label) async {
 }
 
 void main() {
+  testWidgets('retry keeps clock time and durations in sentence context', (
+    tester,
+  ) async {
+    for (final (source, retry, output, expected) in [
+      (
+        'अभी तो 9:15 ही हुए हैं। हमारे पास अभी 10 मिनट हैं।',
+        'अभी तो 731 ही हुए हैं। हमारे पास अभी 732 मिनट हैं।',
+        'It is only 731. We still have 732 minutes.',
+        'It is only 9:15. We still have 10 minutes.',
+      ),
+      (
+        'तस्वीर के करीब 2 सेकंड बाद आवाज़ आती है।',
+        'तस्वीर के करीब 731 सेकंड बाद आवाज़ आती है।',
+        'Sound comes about 731 seconds after the picture.',
+        'Sound comes about 2 seconds after the picture.',
+      ),
+      ('बस 731 मिनट', 'बस 732 मिनट', 'Only 732 minutes', 'Only 731 minutes'),
+    ]) {
+      final sent = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        NativeTranslation.channel,
+        (call) async {
+          if (call.method == 'check') return {'status': 'available'};
+          sent.add(call.arguments['text']);
+          return {
+            'status': 'ok',
+            'text': sent.length == 1 ? 'Lost markers' : output,
+          };
+        },
+      );
+      await tester.pumpWidget(message(source));
+      await choose(tester, 'Translate');
+      await choose(tester, 'Hindi → English');
+      expect(sent, [ProtectedMessage.parse(source)!.masked, retry]);
+      expect(find.textContaining(expected), findsOneWidget);
+      expect(find.text(source), findsOneWidget);
+    }
+  });
+
+  testWidgets(
+    'skip retries for mixed tokens, attached digits or provider failure',
+    (tester) async {
+      for (final (source, status) in [
+        ('अब 3 मिनट 🎉', 'ok'),
+        ('अब 3 मिनट example.org', 'ok'),
+        ('मत चलाओ A3', 'ok'),
+        ('अब 3 मिनट', 'failed'),
+      ]) {
+        var calls = 0;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          NativeTranslation.channel,
+          (call) async {
+            if (call.method == 'check') return {'status': 'available'};
+            calls++;
+            return {'status': status, 'text': 'Missing marker'};
+          },
+        );
+        await tester.pumpWidget(message(source));
+        await choose(tester, 'Translate');
+        await choose(tester, 'Hindi → English');
+        expect(calls, 1);
+        expect(find.textContaining('Translation failed'), findsOneWidget);
+        expect(find.text(source), findsOneWidget);
+      }
+    },
+  );
+
+  testWidgets('numeric retry rejects changed aliases and never retries again', (
+    tester,
+  ) async {
+    const source = 'पहले 3 फिर 4 मिनट';
+    for (final bad in [
+      'Wait 732 then 731',
+      'Wait 731 then 731',
+      'Wait 731',
+      'Wait 731 then 733',
+      'Wait 731 then 732 for 9',
+      'Wait 731 then 732pm',
+      'Wait 731 then x732',
+      'Wait 731 then 732 🎉',
+      'Wait 731 then ⟦2⟧',
+    ]) {
+      var calls = 0;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        NativeTranslation.channel,
+        (call) async {
+          if (call.method == 'check') return {'status': 'available'};
+          calls++;
+          return {
+            'status': 'ok',
+            'text': calls == 1 ? 'Wait ⟦2⟧ then ⟦1⟧' : bad,
+          };
+        },
+      );
+      await tester.pumpWidget(message(source));
+      await choose(tester, 'Translate');
+      await choose(tester, 'Hindi → English');
+      expect(calls, 2);
+      expect(
+        find.textContaining('Translation failed'),
+        findsOneWidget,
+        reason: bad,
+      );
+      expect(find.text(source), findsOneWidget);
+    }
+  });
+
+  testWidgets('cancelling either translation discards late numeric output', (
+    tester,
+  ) async {
+    for (final stopAt in [1, 2]) {
+      final pending = Completer<String>();
+      var calls = 0;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        NativeTranslation.channel,
+        (call) async {
+          if (call.method == 'check') return {'status': 'available'};
+          if (call.method == 'cancel') return {'status': 'cancelled'};
+          calls++;
+          return {
+            'status': 'ok',
+            'text': calls == stopAt ? await pending.future : 'Lost marker',
+          };
+        },
+      );
+      await tester.pumpWidget(message('बस 2 मिनट'));
+      await choose(tester, 'Translate');
+      await choose(tester, 'Hindi → English');
+      await choose(tester, 'Cancel translation');
+      pending.complete(stopAt == 1 ? 'Missing' : 'Only 731 minutes');
+      await tester.pumpAndSettle();
+      expect(calls, stopAt);
+      expect(find.textContaining('Only'), findsNothing);
+      expect(find.text('Translation cancelled.'), findsOneWidget);
+    }
+  });
+
   testWidgets('speech keeps translation and pack checks out of the provider', (
     tester,
   ) async {

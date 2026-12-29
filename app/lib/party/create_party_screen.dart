@@ -17,6 +17,7 @@ import 'invite_friends.dart';
 import 'account_room_guard.dart';
 import 'netflix_title_editor.dart';
 import 'party_screen.dart';
+import 'room_input_assist.dart';
 
 /// The YouTube video id in a link or a bare id, or null.
 String? youtubeIdFrom(String text) {
@@ -62,6 +63,8 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   TextEditingController get _showTitle =>
       _showTitles.putIfAbsent(_app, TextEditingController.new);
   late final TextEditingController _name;
+  late final String _defaultRoom;
+  String? _localVideo;
   bool _voice = true;
   bool _chat = true;
   PartyInfo? _party;
@@ -95,6 +98,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     _name = TextEditingController(
       text: first.isEmpty ? 'Watch party' : '$first’s watch party',
     );
+    _defaultRoom = _name.text;
     _name.addListener(_titleEdited);
   }
 
@@ -644,12 +648,35 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                 : null,
           ),
         ],
+        if (roomInputAssistEnabled && !_settingsLocked && !_restored)
+          RoomInputAssist(
+            key: ValueKey('assist-${_app.id}'),
+            app: _app,
+            link: _app == StreamingApp.netflix ? _netflix.linkInput : _link,
+            show: _app == StreamingApp.netflix
+                ? _netflix.titleInput
+                : companion == null
+                ? null
+                : _showTitle,
+            room: _name,
+            defaultRoom: _defaultRoom,
+            onApply: () {
+              if (_app == StreamingApp.netflix) _netflix.refreshSuggestion();
+              setState(() {
+                _videoError = null;
+                if (companion == null) _localVideo = youtubeIdFrom(_link.text);
+              });
+            },
+          ),
         if (companion == null && videoId == null)
           const HelperText('Optional. You can pick a video in the room.'),
         if (videoId != null) ...[
           const SizedBox(height: 12),
           // The thumbnail would contact YouTube while editing a private share.
-          if (_sharedDraft && _party == null)
+          if ((_sharedDraft && _party == null) ||
+              (roomInputAssistEnabled &&
+                  (videoId == _localVideo ||
+                      _link.text.trim().contains(RegExp(r'\s')))))
             const HelperText('YouTube video selected.')
           else
             _VideoPreview(videoId: videoId),

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/api/api_client.dart';
 import 'package:watch_party/party/create_party_screen.dart';
 import 'package:watch_party/party/party_screen.dart';
+import 'package:watch_party/party/room_input_assist.dart';
 import 'package:watch_party/prefs/app_prefs.dart';
 import 'package:watch_party/theme/syncroom.dart';
 import 'package:watch_party/ui/glass.dart';
@@ -78,6 +79,49 @@ void main() {
     await tester.pump();
   }
 
+  if (roomInputAssistEnabled) {
+    testWidgets(
+      'shared video suggests an editable name without starting a room',
+      (tester) async {
+        await mount(tester);
+        const share =
+            'Midnight Train - YouTube https://youtu.be/abcdefghijk?si=test';
+        await enterLink(tester, share);
+        final suggestion = find.textContaining('Use “Midnight Train”');
+        expect(suggestion, findsOneWidget);
+        expect(find.text('Watch party'), findsOneWidget);
+        expect(find.byType(Image), findsNothing);
+        await tester.ensureVisible(suggestion);
+        await tester.tap(suggestion);
+        await tester.pump();
+        expect(find.text('Midnight Train'), findsOneWidget);
+        expect(find.text('https://youtu.be/abcdefghijk'), findsOneWidget);
+        expect(find.byType(Image), findsNothing);
+        expect(creations, isEmpty);
+        expect(destination.room, isNull);
+      },
+    );
+    testWidgets('typed room name survives a clean link suggestion', (
+      tester,
+    ) async {
+      await mount(tester);
+      final name = find.byWidgetPredicate(
+        (w) => w is GlassField && w.hint == 'Room name',
+      );
+      await tester.ensureVisible(name);
+      await tester.enterText(name, 'Sunday watch');
+      await enterLink(
+        tester,
+        'Midnight Train - YouTube https://youtu.be/abcdefghijk?si=test',
+      );
+      final clean = find.text('Use clean link');
+      await tester.ensureVisible(clean);
+      await tester.tap(clean);
+      await tester.pump();
+      expect(find.text('Sunday watch'), findsOneWidget);
+      expect(creations, isEmpty);
+    });
+  }
   testWidgets('a valid selection does not promise provider playback', (
     tester,
   ) async {
