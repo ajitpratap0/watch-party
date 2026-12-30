@@ -113,7 +113,7 @@ for older attempts to expire. Record denials separately from join times.
 | ☐ | Switch Wi-Fi to mobile data while in Netflix | Voice reconnects without opening the app |
 | ☐ | Swipe the app away while in voice | The notification and microphone indicator disappear |
 | ☐ | In voice, watch Netflix while a friend sends chat | Each message appears over the film without sound and the film keeps playing |
-| ☐ | Reply from the notification, then with the network off | The first reply reaches the room. The second shows **Not confirmed** or **Not sent** and keeps the words. |
+| ☐ | Reply from the notification, then with the network off | The first reply reaches the room. The second appears in the notification as **Not confirmed yet:** or **Not sent:** and then the words. Opening the bubble puts the words back in its box with the same warning. |
 | ☐ | On Android 11+, tap the bubble icon on a chat notification | Chat opens in a bubble over the film and can send. A later room uses a bubble without asking again. |
 | ☐ | Return to the app, then leave the room | The chat notification and bubble disappear each time |
 | ☐ | Leave voice during a network change | No automatic rejoin or lingering microphone indicator |
