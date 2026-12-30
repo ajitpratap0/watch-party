@@ -21,6 +21,7 @@ import {
   type PlaybackState,
   type ServerMessage,
   type TurnedAway,
+  type VoiceOp,
   type VoicePeer,
 } from "./protocol";
 import type { Env } from "./env";
@@ -62,7 +63,6 @@ const MSG_PER_SEC = 10;
 const AT_BURST = 3;
 const AT_PER_SEC = 0.5;
 
-export type VoiceOp = "ice" | "session" | "publish" | "tracks" | "renegotiate" | "close";
 export interface VoiceResult {
   status: number;
   body: Record<string, unknown>;
@@ -188,6 +188,7 @@ export class PartyRoom extends Server<Env> {
       t: "welcome",
       watchTogether: this.watchTogether,
       holds: true,
+      sfu: true,
       ...this.options,
       creator: this.meta?.hostUserId ?? null,
       v: PROTOCOL_VERSION,
@@ -491,6 +492,17 @@ export class PartyRoom extends Server<Env> {
         await this.ctx.storage.put({ host: this.host, hostAwaySince: null });
         this.broadcastMembers();
         if (hostChanged) this.syncWatch({ hostChanged });
+        return;
+      }
+
+      case "sfu": {
+        const { id, op, body } = msg;
+        const { status, body: reply } = await this.voiceCall(me.user.id, op, body).catch((e): VoiceResult => {
+          console.error("voice call failed", e);
+          return { status: 500, body: { error: "voice_failed" } };
+        });
+        // They may have been removed while the media service was answering.
+        if (conn.state) this.send(conn, { t: "sfu", id, status, body: reply });
         return;
       }
 

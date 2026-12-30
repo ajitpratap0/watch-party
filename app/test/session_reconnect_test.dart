@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:watch_party/api/api_client.dart';
 import 'package:watch_party/party/party_session.dart';
 import 'package:watch_party/sync/party_client.dart';
 import 'package:watch_party/sync/protocol.dart';
+import 'package:watch_party/voice/voice_service.dart';
 
 class _RoomSocket extends PartyClient {
   _RoomSocket() : super(uri: () async => Uri.parse('ws://test'));
@@ -25,6 +27,9 @@ class _RoomSocket extends PartyClient {
   Stream<ServerMessage> get messages => frames.stream;
   @override
   void start() {}
+  bool answers = true;
+  @override
+  bool get responsive => answers;
   @override
   void send(Map<String, Object?> msg) => sent.add(msg);
   @override
@@ -34,14 +39,15 @@ class _RoomSocket extends PartyClient {
     await super.close();
   }
 
-  void welcome() {
+  void welcome({bool voiceCalls = false}) {
     const member = Member(id: 'me', name: 'Ash');
     frames.add(
-      const Welcome(
+      Welcome(
         you: member,
         host: 'me',
-        members: [member],
+        members: const [member],
         state: PlaybackState.empty,
+        voiceCalls: voiceCalls,
         serverNow: 0,
       ),
     );
@@ -83,6 +89,48 @@ void main() {
         socket.clock.reset();
         socket.report(ConnectionStatus.reconnecting);
       }
+    },
+  );
+
+  test(
+    'voice calls match replies by id and need a live, capable socket',
+    () async {
+      socket.report(ConnectionStatus.connected);
+      socket.welcome();
+      expect(session.voiceCall('ice', {}), isNull, reason: 'older server');
+      socket.welcome(voiceCalls: true);
+      socket.answers = false;
+      expect(session.voiceCall('ice', {}), isNull, reason: 'silent socket');
+      socket.answers = true;
+      final first = session.voiceCall('ice', {})!;
+      final second = session.voiceCall('publish', {'a': 1})!;
+      final failed = expectLater(
+        second,
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.status, 'status', 429)
+              .having((e) => e.body, 'body', '{"error":"rate_limited"}'),
+        ),
+      );
+      expect(socket.sent, [
+        Outgoing.voiceCall(1, 'ice', {}),
+        Outgoing.voiceCall(2, 'publish', {'a': 1}),
+      ]);
+      socket.frames
+        ..add(
+          const VoiceReply(id: 2, status: 429, body: {'error': 'rate_limited'}),
+        )
+        ..add(const VoiceReply(id: 9, status: 200, body: {}))
+        ..add(const VoiceReply(id: 1, status: 200, body: {'ok': true}));
+      expect(await first, {'ok': true});
+      await failed;
+      final lost = expectLater(
+        session.voiceCall('tracks', {})!,
+        throwsA(isA<VoiceSocketLost>()),
+      );
+      socket.report(ConnectionStatus.reconnecting);
+      await lost;
+      expect(session.voiceCall('ice', {}), isNull);
     },
   );
 

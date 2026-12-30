@@ -158,6 +158,18 @@ typedef _MicrophoneOffer = ({
   List<RTCRtpTransceiver>? transceivers,
 });
 
+/// Makes one signalling call over the room's open socket, or returns null
+/// when only HTTP will do.
+typedef RoomSignal = Future<Map<String, dynamic>>? Function(
+  String op,
+  Map<String, Object?> body,
+);
+
+/// The room's socket dropped before it answered a signalling call.
+class VoiceSocketLost implements Exception {
+  const VoiceSocketLost();
+}
+
 /// Audio-only voice over Cloudflare Realtime's SFU, with one peer connection:
 /// our mic is pushed as track "mic", everyone else's mics are pulled into the
 /// same connection. The party server proxies every SFU call.
@@ -166,11 +178,13 @@ class CloudflareVoice implements VoiceService {
     required this.api,
     required this.code,
     required this.announce,
+    this.roomSignal,
   });
 
   final ApiClient api;
   final String code;
   final Announce announce;
+  final RoomSignal? roomSignal;
 
   static const trackName = 'mic';
 
@@ -262,6 +276,54 @@ class CloudflareVoice implements VoiceService {
     return next;
   }
 
+  /// The room's socket is already open, so it answers sooner than HTTP.
+  Future<Map<String, dynamic>> _signal(
+    String op, [
+    Map<String, Object?> body = const {},
+    void Function(int elapsedMs)? onTokenMeasured,
+    void Function(int headersMs, int bodyMs)? onResponseMeasured,
+  ]) async {
+    final answer = roomSignal?.call(op, body);
+    if (answer != null) {
+      try {
+        return await answer;
+      } on VoiceSocketLost {
+        // Repeating these at worst leaves an unused session behind. The others
+        // change a session, so a lost answer has to end the attempt.
+        final repeatable = op == 'ice' || (op == 'publish' && _wantsVoice);
+        if (!repeatable || _disposed) rethrow;
+      }
+    }
+    return api.voice(code, op, body, onTokenMeasured, onResponseMeasured);
+  }
+
+  /// Relay credentials last six hours; stay well inside that.
+  static const _iceLifetime = Duration(hours: 1);
+  ({Map<String, dynamic> config, DateTime at})? _prepared;
+  Future<void>? _preparing;
+
+  /// Fetch the connection settings before anyone taps Join voice. They hold
+  /// no session, so this uses no microphone and no hourly allowance.
+  Future<void> prepare() {
+    if (_disposed || _freshIce != null) return Future.value();
+    return _preparing ??= _fetchIce().whenComplete(() => _preparing = null);
+  }
+
+  Future<void> _fetchIce() async {
+    try {
+      _prepared = (config: await _signal('ice'), at: DateTime.now());
+    } catch (_) {
+      // Joining asks again and reports the failure.
+    }
+  }
+
+  Map<String, dynamic>? get _freshIce {
+    final prepared = _prepared;
+    if (prepared == null) return null;
+    final age = DateTime.now().difference(prepared.at);
+    return age.isNegative || age > _iceLifetime ? null : prepared.config;
+  }
+
   @override
   Future<void> join() {
     if (_disposed) return Future.value();
@@ -302,23 +364,24 @@ class CloudflareVoice implements VoiceService {
         _configureAudio().then((_) {
           audioRoutingMs = setupStarted.elapsedMilliseconds;
         }),
-        api
-            .voice(
-              code,
-              'ice',
-              const {},
-              (elapsed) {
-                iceTokenMs = elapsed;
-              },
-              (headersMs, bodyMs) {
-                iceHeadersMs = headersMs;
-                iceBodyMs = bodyMs;
-              },
-            )
-            .then((result) {
-              ice = result;
-              iceRequestMs = setupStarted.elapsedMilliseconds;
-            }),
+        () async {
+          if (_preparing case final pending?) await pending;
+          final ready = _freshIce;
+          ice =
+              ready ??
+              await _signal(
+                'ice',
+                const {},
+                (elapsed) {
+                  iceTokenMs = elapsed;
+                },
+                (headersMs, bodyMs) {
+                  iceHeadersMs = headersMs;
+                  iceBodyMs = bodyMs;
+                },
+              );
+          iceRequestMs = setupStarted.elapsedMilliseconds;
+        }(),
       ]);
       setupStarted.stop();
       if (!_active(intent)) return;
@@ -469,7 +532,7 @@ class CloudflareVoice implements VoiceService {
         );
       } else {
         await Future.wait<void>([
-          api.voice(code, 'session').then((res) {
+          _signal('session').then((res) {
             _sessionId = res['sessionId'] as String;
           }),
           _microphoneOffer(
@@ -501,8 +564,7 @@ class CloudflareVoice implements VoiceService {
         return;
       }
       offerDone = started.elapsedMilliseconds;
-      final res = await api.voice(
-        code,
+      final res = await _signal(
         publishTogether ? 'publish' : 'tracks',
         {
           if (!publishTogether) 'sessionId': _sessionId,
@@ -564,6 +626,7 @@ class CloudflareVoice implements VoiceService {
       await _syncPulls();
     } catch (e) {
       started.stop();
+      _prepared = null;
       _recordQuotaFailure(e, active: _active(intent));
       if (_active(intent) && status.value == VoiceStatus.live) {
         announce(Outgoing.voiceLeave());
@@ -590,6 +653,15 @@ class CloudflareVoice implements VoiceService {
         gathered.complete();
       }
     };
+    // A public address is all the media service needs from this phone. One
+    // unreachable STUN port otherwise holds up every join for the full wait.
+    pc.onIceCandidate = (candidate) {
+      final type = candidate.candidate ?? '';
+      if ((type.contains(' typ srflx') || type.contains(' typ relay')) &&
+          !gathered.isCompleted) {
+        gathered.complete();
+      }
+    };
     try {
       final offer = await pc.createOffer();
       if (!_active(intent)) return null;
@@ -600,8 +672,9 @@ class CloudflareVoice implements VoiceService {
         // STUN address must not hold up the join indefinitely.
         var timedOut = false;
         final waiting = Stopwatch()..start();
-        if (pc.iceGatheringState !=
-            RTCIceGatheringState.RTCIceGatheringStateComplete) {
+        if (!gathered.isCompleted &&
+            pc.iceGatheringState !=
+                RTCIceGatheringState.RTCIceGatheringStateComplete) {
           await gathered.future.timeout(
             const Duration(milliseconds: 500),
             onTimeout: () {
@@ -631,6 +704,7 @@ class CloudflareVoice implements VoiceService {
       return (description: local, transceivers: transceivers);
     } finally {
       pc.onIceGatheringState = null;
+      pc.onIceCandidate = null;
     }
   }
 
@@ -742,7 +816,7 @@ class CloudflareVoice implements VoiceService {
       if (!_active(intent)) return;
       await pc.setLocalDescription(offer);
       if (!_active(intent)) return;
-      final res = await api.voice(code, 'close', {
+      final res = await _signal('close', {
         'sessionId': _sessionId,
         'mids': mids,
         'force': false,
@@ -762,7 +836,7 @@ class CloudflareVoice implements VoiceService {
     // Retry just the missing, still-advertised tracks once.
     for (var attempt = 0; attempt < 2 && pending.isNotEmpty; attempt++) {
       if (!_active(intent)) return;
-      final res = await api.voice(code, 'tracks', {
+      final res = await _signal('tracks', {
         'sessionId': _sessionId,
         'tracks': [
           for (final p in pending)
@@ -794,7 +868,7 @@ class CloudflareVoice implements VoiceService {
         if (!_active(intent)) return;
         await pc.setLocalDescription(answer);
         if (!_active(intent)) return;
-        final result = await api.voice(code, 'renegotiate', {
+        final result = await _signal('renegotiate', {
           'sessionId': _sessionId,
           'sessionDescription': {'type': 'answer', 'sdp': answer.sdp},
         });

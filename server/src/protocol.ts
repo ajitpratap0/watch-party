@@ -78,6 +78,11 @@ export interface WatchSnapshot {
   requests: { from: string; id: string; expiresAt: number }[];
 }
 
+export const VOICE_OPS = ["ice", "session", "publish", "tracks", "renegotiate", "close"] as const;
+export type VoiceOp = (typeof VOICE_OPS)[number];
+/** Longest voice signalling request, over HTTP or the socket. */
+export const MAX_VOICE_BODY = 100_000;
+
 /** Client → server */
 export type ClientMessage =
   | { t: "ping"; c: number }
@@ -94,7 +99,9 @@ export type ClientMessage =
   | { t: "hold"; on: true; version: number; pos?: number }
   | { t: "hold"; on: false; pos?: number; at?: number }
   | { t: "voice"; sessionId: string; track: string; muted: boolean }
-  | { t: "voice"; leave: true };
+  | { t: "voice"; leave: true }
+  /** A voice signalling call over this socket. The reply carries the same `id`. */
+  | { t: "sfu"; id: number; op: VoiceOp; body: Record<string, unknown> };
 
 /** Server → client */
 export type ServerMessage =
@@ -106,6 +113,8 @@ export type ServerMessage =
       creator: string | null;
       /** The server understands "hold"; older servers omit this. */
       holds: true;
+      /** The server answers "sfu" calls; older servers omit this. */
+      sfu: true;
       you: Member;
       host: string | null;
       state: PlaybackState;
@@ -118,6 +127,8 @@ export type ServerMessage =
   | { t: "members"; members: Member[]; host: string | null }
   | { t: "chat"; id: string; from: Member; text: string; at: number }
   | { t: "voice"; peers: VoicePeer[] }
+  /** The answer to this connection's "sfu" call `id`, with an HTTP-style status. */
+  | { t: "sfu"; id: number; status: number; body: Record<string, unknown> }
   /** A reaction from user `from`, sent to everyone (the sender too). Not kept in history. */
   | { t: "react"; from: string; e: Reaction; at: number }
   /** A member's self-reported position `pos`, as of server time `at`. */
@@ -341,6 +352,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       if (!isStr(m.sessionId) || !isStr(m.track) || typeof m.muted !== "boolean") return null;
       if (m.sessionId.length > 128 || !TRACK_NAME.test(m.track)) return null;
       return { t: "voice", sessionId: m.sessionId, track: m.track, muted: m.muted };
+    case "sfu":
+      if ((raw as string).length > MAX_VOICE_BODY || !isVersion(m.id) || !VOICE_OPS.includes(m.op)) return null;
+      if (!m.body || typeof m.body !== "object" || Array.isArray(m.body)) return null;
+      return { t: "sfu", id: m.id, op: m.op, body: m.body };
     case "ctl":
       switch (m.op) {
         case "play":

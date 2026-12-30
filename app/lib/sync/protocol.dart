@@ -204,6 +204,7 @@ sealed class ServerMessage {
             _ => null,
           },
           holds: j['holds'] == true,
+          voiceCalls: j['sfu'] == true,
           serverNow: (j['now'] as num).toInt(),
         );
       case 'pong':
@@ -229,6 +230,12 @@ sealed class ServerMessage {
         );
       case 'voice':
         return VoiceUpdate(peers(j['peers']));
+      case 'sfu':
+        return VoiceReply(
+          id: j['id'] as int,
+          status: j['status'] as int,
+          body: j['body'] as Map<String, dynamic>,
+        );
       case 'react':
         return ReactionReceived(
           from: j['from'] as String,
@@ -269,6 +276,7 @@ class Welcome extends ServerMessage {
     this.watchTogether = false,
     this.creator,
     this.holds = false,
+    this.voiceCalls = false,
     required this.serverNow,
   });
   final Member you;
@@ -286,12 +294,27 @@ class Welcome extends ServerMessage {
 
   /// The server can pause the room while someone sees an ad.
   final bool holds;
+
+  /// The server answers voice signalling on this socket.
+  final bool voiceCalls;
   final int serverNow;
 }
 
 class VoiceUpdate extends ServerMessage {
   const VoiceUpdate(this.peers);
   final List<VoicePeer> peers;
+}
+
+/// The answer to [Outgoing.voiceCall] number [id], with an HTTP-style status.
+class VoiceReply extends ServerMessage {
+  const VoiceReply({
+    required this.id,
+    required this.status,
+    required this.body,
+  });
+  final int id;
+  final int status;
+  final Map<String, dynamic> body;
 }
 
 class Pong extends ServerMessage {
@@ -553,5 +576,12 @@ abstract final class Outgoing {
     required String track,
     required bool muted,
   }) => {'t': 'voice', 'sessionId': sessionId, 'track': track, 'muted': muted};
+
+  /// One voice signalling call; [VoiceReply] answers it with the same [id].
+  static Map<String, Object?> voiceCall(
+    int id,
+    String op,
+    Map<String, Object?> body,
+  ) => {'t': 'sfu', 'id': id, 'op': op, 'body': body};
   static Map<String, Object?> voiceLeave() => {'t': 'voice', 'leave': true};
 }
