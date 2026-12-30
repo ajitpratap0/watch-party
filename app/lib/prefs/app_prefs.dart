@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../apps/app_region.dart';
 import '../apps/streaming_apps.dart';
 import 'pending_creation.dart';
 
@@ -32,7 +33,8 @@ enum WatchPlace {
 /// The legacy "linked" preference stores saved apps. It conveys no
 /// information about account or subscription status.
 class AppPrefs extends ChangeNotifier {
-  AppPrefs(this._store) : pendingCreation = PendingCreation(_store) {
+  AppPrefs(this._store, {this.detectedRegion = AppRegion.india})
+    : pendingCreation = PendingCreation(_store) {
     _linked = {...?_store.getStringList(_kLinked)}
         .where((id) => StreamingApp.byId(id) != null)
         .toSet();
@@ -41,15 +43,23 @@ class AppPrefs extends ChangeNotifier {
     _watchPlace = WatchPlace.values
         .where((p) => p.name == _store.getString(_kWatchPlace))
         .firstOrNull;
+    _region = AppRegion.values
+        .where((r) => r.name == _store.getString(_kRegion))
+        .firstOrNull;
   }
 
-  static Future<AppPrefs> load() async =>
-      AppPrefs(await SharedPreferences.getInstance());
+  static Future<AppPrefs> load({
+    AppRegion detectedRegion = AppRegion.india,
+  }) async => AppPrefs(
+    await SharedPreferences.getInstance(),
+    detectedRegion: detectedRegion,
+  );
 
   static const _kLinked = 'linked_apps';
   static const _kJoinMuted = 'join_muted';
   static const _kAutoSync = 'auto_sync';
   static const _kWatchPlace = 'watch_place';
+  static const _kRegion = 'app_region';
   static const _kRecentCodes = 'recent_room_codes';
   static const _kRecentTitles = 'recent_room_titles';
   static const _kRecentHistory = 'recent_room_history';
@@ -61,6 +71,10 @@ class AppPrefs extends ChangeNotifier {
   late bool _joinMuted;
   late bool _autoSync;
   WatchPlace? _watchPlace;
+  AppRegion? _region;
+
+  /// What the phone's settings suggest, used until someone picks a country.
+  final AppRegion detectedRegion;
   List<RecentRoom> _recent = [];
   bool _accountBound = false;
   String? _account;
@@ -169,8 +183,22 @@ class AppPrefs extends ChangeNotifier {
   /// Whether [app] appears in the saved list. YouTube is always included.
   bool isLinked(StreamingApp app) => app.playsInApp || _linked.contains(app.id);
 
-  List<StreamingApp> get linkedApps =>
-      StreamingApp.all.where(isLinked).toList();
+  List<StreamingApp> get linkedApps => region.allApps.where(isLinked).toList();
+
+  /// Decides which streaming apps are listed first.
+  AppRegion get region => _region ?? detectedRegion;
+
+  /// This region's apps, plus any saved from elsewhere.
+  List<StreamingApp> get suggestedApps => [
+    ...region.apps,
+    ...linkedApps.where((app) => !region.apps.contains(app)),
+  ];
+
+  Future<void> setRegion(AppRegion region) async {
+    _region = region;
+    notifyListeners();
+    await _store.setString(_kRegion, region.name);
+  }
 
   Future<void> setLinked(StreamingApp app, bool linked) async {
     if (app.playsInApp) return;
