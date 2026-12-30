@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../prefs/app_prefs.dart';
+import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import 'account_room_guard.dart';
 import 'party_session.dart';
@@ -88,7 +89,7 @@ class NetflixBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final count = session.members.length;
-    const tint = Color(0xDA171624);
+    const tint = Color(0xDA1C1346);
     return Stack(
       alignment: Alignment.bottomCenter,
       children: [
@@ -109,7 +110,7 @@ class NetflixBanner extends StatelessWidget {
                 end: Alignment.bottomCenter,
                 colors: [
                   Colors.transparent,
-                  const Color(0xDB100E20),
+                  const Color(0xDB120B30),
                   theme.colorScheme.surfaceContainerLow,
                 ],
                 stops: const [0.26, 0.80, 1],
@@ -162,7 +163,9 @@ class NetflixBanner extends StatelessWidget {
                           MediaQuery.highContrastOf(context)
                       ? theme.colorScheme.surfaceContainerLow
                       : Colors.transparent,
-                  borderRadius: const BorderRadius.all(Radius.circular(16)),
+                  borderRadius: const BorderRadius.all(
+                    Radius.circular(SyncRoom.radiusXl),
+                  ),
                 ),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,

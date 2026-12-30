@@ -36,7 +36,7 @@ class StreamingApp {
     name: 'YouTube',
     initials: 'YT',
     background: Color(0xFFFFB59C),
-    foreground: Color(0xFF5C1900),
+    foreground: Color(0xFF4A1200),
     blurb: 'Plays right inside Yapcorn',
     playsInApp: true,
   );
@@ -44,32 +44,32 @@ class StreamingApp {
     id: 'jiohotstar',
     name: 'JioHotstar',
     initials: 'JH',
-    background: Color(0xFFB7C4FF),
-    foreground: Color(0xFF002682),
+    background: Color(0xFFB9C2FF),
+    foreground: Color(0xFF1B1470),
     blurb: 'Cricket, Disney and Indian originals',
   );
   static const netflix = StreamingApp(
     id: 'netflix',
     name: 'Netflix',
     initials: 'N',
-    background: Color(0xFFFFB4AB),
-    foreground: Color(0xFF690005),
+    background: Color(0xFFFF7480),
+    foreground: Color(0xFF3D0514),
     blurb: 'Movies, series and specials',
   );
   static const primeVideo = StreamingApp(
     id: 'prime',
     name: 'Prime Video',
     initials: 'PV',
-    background: Color(0xFF1D4ED8),
-    foreground: Color(0xFFCAD3FF),
+    background: Color(0xFF4F46E5),
+    foreground: Color(0xFFFFFFFF),
     blurb: 'Movies, series and live sport',
   );
   static const appleTv = StreamingApp(
     id: 'appletv',
     name: 'Apple TV',
     initials: 'TV',
-    background: Color(0xFFE2E1ED),
-    foreground: Color(0xFF2E3039),
+    background: Color(0xFFFFF6E2),
+    foreground: Color(0xFF2A1247),
     blurb: 'Apple originals and films',
   );
   static const zee5 = StreamingApp(
@@ -77,16 +77,16 @@ class StreamingApp {
     name: 'Zee5',
     shortName: 'Zee5',
     initials: 'Z5',
-    background: Color(0xFF282932),
-    foreground: Color(0xFFE2E1ED),
+    background: Color(0xFF7F38F7),
+    foreground: Color(0xFFFFFFFF),
     blurb: 'Movies, regional shows & live TV',
   );
   static const sonyLiv = StreamingApp(
     id: 'sonyliv',
     name: 'SonyLIV',
     initials: 'SL',
-    background: Color(0xFF282932),
-    foreground: Color(0xFFE2E1ED),
+    background: Color(0xFFFFD8A0),
+    foreground: Color(0xFF3A2300),
     blurb: 'Live football, cricket & originals',
   );
 

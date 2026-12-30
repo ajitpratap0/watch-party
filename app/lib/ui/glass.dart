@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../apps/streaming_apps.dart';
 import '../theme/syncroom.dart';
+import 'kernel.dart';
 
 /// Surfaces shared by the room, navigation and forms.
 abstract final class Glass {
@@ -24,10 +25,15 @@ class AmbientBackdrop extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: RadialGradient(
-          center: Alignment.bottomRight,
-          radius: .82,
+          center: const Alignment(.7, -1.1),
+          radius: 1.15,
           colors: [
-            Color.alphaBlend(s.tertiary.withValues(alpha: 0.045), s.surface),
+            Color.alphaBlend(
+              const Color(
+                0xFF7F38F7,
+              ).withValues(alpha: s.brightness == Brightness.dark ? .26 : .07),
+              s.surface,
+            ),
             s.surface,
           ],
         ),
@@ -35,6 +41,16 @@ class AmbientBackdrop extends StatelessWidget {
       child: SizedBox.expand(child: child),
     );
   }
+}
+
+/// The backdrop for screens without the shared header, clear of the notch.
+class AmbientSafeArea extends StatelessWidget {
+  const AmbientSafeArea({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      AmbientBackdrop(child: SafeArea(child: child));
 }
 
 /// Rounded glass surface with a hairline ring.
@@ -85,7 +101,7 @@ class StatusPill extends StatelessWidget {
     super.key,
     this.tone = PillTone.neutral,
     this.icon,
-    this.mono = true,
+    this.mono = false,
   });
   final String label;
   final PillTone tone;
@@ -115,7 +131,7 @@ class StatusPill extends StatelessWidget {
     };
     final style = mono
         ? SyncRoom.monoSmall(fg).copyWith(letterSpacing: 0.6)
-        : Theme.of(context).textTheme.labelMedium?.copyWith(color: fg);
+        : SyncRoom.label(fg).copyWith(letterSpacing: 0.4);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       decoration: BoxDecoration(
@@ -209,7 +225,7 @@ class GlassPillButton extends StatelessWidget {
     return Material(
       color: Glass.raised(s),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: Glass.pill,
         side: BorderSide(color: s.onSurface.withValues(alpha: .15)),
       ),
       clipBehavior: Clip.antiAlias,
@@ -258,9 +274,13 @@ class GlassDock extends StatelessWidget {
     final s = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Color.lerp(s.surface, s.surfaceContainer, .55),
-        border: Border(
-          top: BorderSide(color: s.onSurface.withValues(alpha: .10)),
+        color: s.surfaceContainerLow,
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(SyncRoom.radius2xl),
+        ),
+        border: Border.all(
+          color: s.onSurface.withValues(alpha: .08),
+          strokeAlign: BorderSide.strokeAlignOutside,
         ),
       ),
       child: SafeArea(
@@ -291,9 +311,8 @@ class GlassHeader extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
     return DecoratedBox(
-      decoration: BoxDecoration(color: s.surface),
+      decoration: const BoxDecoration(),
       child: SafeArea(
         bottom: false,
         child: Padding(
@@ -376,7 +395,7 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
-/// Mono caption on the right of a section header (`2 ROOMS`).
+/// Caption on the right of a section header (`2 ROOMS`).
 class MonoLabel extends StatelessWidget {
   const MonoLabel(this.text, {super.key, this.color});
   final String text;
@@ -385,8 +404,8 @@ class MonoLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: SyncRoom.monoSmall(color ?? Theme.of(context).colorScheme.secondary)
-        .copyWith(letterSpacing: 0.6),
+    style: SyncRoom.label(color ?? Theme.of(context).colorScheme.secondary)
+        .copyWith(letterSpacing: 0.4),
   );
 }
 
@@ -403,7 +422,7 @@ class AppBadge extends StatelessWidget {
     alignment: Alignment.center,
     decoration: BoxDecoration(
       color: app.background,
-      borderRadius: BorderRadius.circular(size >= 40 ? 16 : 12),
+      borderRadius: BorderRadius.circular(size * .36),
     ),
     child: Text(
       app.initials,
@@ -435,7 +454,7 @@ class AppTag extends StatelessWidget {
   );
 }
 
-/// Initials avatar with an optional mint "live" ring.
+/// A person: their initial on a popcorn kernel, with an optional ring.
 class InitialsAvatar extends StatelessWidget {
   const InitialsAvatar({
     super.key,
@@ -453,33 +472,26 @@ class InitialsAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
     final n = name.trim();
-    final avatar = Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.alphaBlend(
-              (ring ?? s.tertiary).withValues(alpha: .24),
-              s.surface,
-            ),
-            s.surfaceContainerLow,
-          ],
+    final avatar = SizedBox.square(
+      dimension: size,
+      child: CustomPaint(
+        painter: KernelPainter(
+          colors: Kernel.coat(n),
+          ring: ring,
+          gap: s.surface,
         ),
-        border: Border.all(color: ring ?? s.outlineVariant, width: 2),
-      ),
-      child: Text(
-        n.isEmpty ? '?' : n.characters.first.toUpperCase(),
-        textScaler: TextScaler.noScaling,
-        style: TextStyle(
-          fontFamily: SyncRoom.heading,
-          fontWeight: FontWeight.w700,
-          fontSize: size * 0.38,
-          color: s.onSurface,
+        child: Center(
+          child: Text(
+            n.isEmpty ? '?' : n.characters.first.toUpperCase(),
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+              fontFamily: SyncRoom.heading,
+              fontWeight: FontWeight.w700,
+              fontSize: size * 0.4,
+              height: 1,
+              color: Kernel.ink,
+            ),
+          ),
         ),
       ),
     );
@@ -520,6 +532,15 @@ class PrimaryPill extends StatelessWidget {
         foregroundColor: s.onPrimary,
         minimumSize: const Size(0, 48),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        backgroundBuilder: (context, states, child) => Ink(
+          decoration: BoxDecoration(
+            borderRadius: Glass.pill,
+            gradient: states.contains(WidgetState.disabled)
+                ? null
+                : SyncRoom.blush,
+          ),
+          child: child,
+        ),
       ),
       onPressed: busy ? null : onPressed,
       child: Row(

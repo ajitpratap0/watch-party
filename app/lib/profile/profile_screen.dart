@@ -235,7 +235,10 @@ class ProfileView extends StatelessWidget {
                     title: 'Automatic sync',
                     subtitle:
                         'Playback catches up automatically when it drifts by more than ${DriftPolicy.defaultSeekThreshold}s.',
-                    trailing: Icon(Icons.sync_rounded, color: scheme.tertiary),
+                    trailing: Icon(
+                      Icons.sync_rounded,
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                   if (androidBeta)
                     const ListTile(

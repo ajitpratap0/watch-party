@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches the surface in lib/theme/syncroom.dart, so opening the app doesn't flash. -->
+    <color name="yapcorn_night">#120B30</color>
+</resources>

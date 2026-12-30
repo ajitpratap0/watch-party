@@ -668,7 +668,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
         const SizedBox(height: 12),
         Material(
           color: colors.surfaceContainer,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
           clipBehavior: Clip.antiAlias,
           child: width < 342 * scale
               ? Column(children: [voice, const Divider(height: 1), chat])
@@ -693,7 +693,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     // Scaffold consumes the bottom inset when resizing its body.
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
-      body: SafeArea(
+      body: AmbientSafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 620),
@@ -775,7 +775,9 @@ class _ServiceChoice extends StatelessWidget {
         ? Duration.zero
         : const Duration(milliseconds: 150);
     final accent = app.playsInApp ? colors.primary : colors.tertiary;
-    final radius = BorderRadius.circular(wide ? 20 : 16);
+    final radius = BorderRadius.circular(
+      wide ? SyncRoom.radius2xl : SyncRoom.radiusXl,
+    );
     final name = Text(
       app.name,
       textAlign: wide ? TextAlign.start : TextAlign.center,
@@ -786,7 +788,7 @@ class _ServiceChoice extends StatelessWidget {
             width: 46,
             height: 46,
             decoration: BoxDecoration(
-              color: colors.primary,
+              gradient: SyncRoom.blush,
               borderRadius: BorderRadius.circular(16),
             ),
             child: Icon(

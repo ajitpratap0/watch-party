@@ -228,7 +228,6 @@ class _ProfileButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
     return Tooltip(
       message: 'Profile & settings',
       child: InkWell(
@@ -236,7 +235,7 @@ class _ProfileButton extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(6),
-          child: InitialsAvatar(name: name, size: 36, ring: s.tertiary),
+          child: InitialsAvatar(name: name, size: 38),
         ),
       ),
     );
@@ -259,7 +258,7 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final fg = selected ? s.primary : s.onSurfaceVariant;
+    final fg = selected ? s.onSurface : s.onSurfaceVariant;
     return Semantics(
       selected: selected,
       button: true,
@@ -274,16 +273,20 @@ class _NavItem extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 AnimatedContainer(
-                  width: 56,
-                  height: 30,
+                  width: 60,
+                  height: 32,
                   duration: MediaQuery.disableAnimationsOf(context)
                       ? Duration.zero
                       : const Duration(milliseconds: 160),
                   decoration: BoxDecoration(
-                    color: s.primary.withValues(alpha: selected ? .14 : 0),
+                    gradient: selected ? SyncRoom.night : null,
                     borderRadius: Glass.pill,
                   ),
-                  child: Icon(icon, size: 21, color: fg),
+                  child: Icon(
+                    icon,
+                    size: 21,
+                    color: selected ? Colors.white : fg,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(

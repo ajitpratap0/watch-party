@@ -15,7 +15,7 @@ import '../test/support/screens.dart';
 
 Future<void> _loadFonts() async {
   final fonts = {
-    'SpaceGrotesk': ['Medium', 'SemiBold', 'Bold'],
+    'Outfit': ['Medium', 'SemiBold', 'Bold'],
     'NunitoSans': ['Regular', 'Medium', 'Bold'],
     'RobotoMono': ['Medium'],
   };
@@ -50,8 +50,9 @@ void main() {
       await tester.runAsync(() async {
         for (final asset in [
           'rooftop-cinema.jpg',
+          'yapcorn-mark.png',
           'train.webp',
-          'moonlit.webp',
+          'friends-night.webp',
         ]) {
           await precacheImage(AssetImage('assets/images/$asset'), context);
         }

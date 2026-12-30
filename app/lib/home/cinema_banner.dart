@@ -28,7 +28,7 @@ class CinemaMark extends StatelessWidget {
             maxLines: 1,
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
               fontSize: 21,
-              letterSpacing: -.9,
+              letterSpacing: -.4,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -44,8 +44,6 @@ class CinemaBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final surface = Theme.of(context).colorScheme.surface;
-    final transparent = surface.withValues(alpha: 0);
     final reduced = MediaQuery.disableAnimationsOf(context);
     final large = MediaQuery.textScalerOf(context).scale(14) > 18;
     final size = MediaQuery.sizeOf(context);
@@ -56,30 +54,30 @@ class CinemaBanner extends StatelessWidget {
       child: AspectRatio(
         aspectRatio: 1.62,
         child: ClipRect(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              TweenAnimationBuilder<double>(
-                tween: Tween(begin: reduced ? 1 : 1.04, end: 1),
-                duration: reduced
-                    ? Duration.zero
-                    : const Duration(milliseconds: 260),
-                curve: Curves.easeOutCubic,
-                builder: (context, scale, child) =>
-                    Transform.scale(scale: scale, child: child),
-                child: const CinemaArt('assets/images/moonlit.webp'),
-              ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [surface, transparent, transparent, surface],
-                    stops: const [0, .12, .66, 1],
-                  ),
-                ),
-              ),
-            ],
+          // Fade the artwork itself so the light behind the header runs on.
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) => const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.transparent,
+                Colors.black,
+                Colors.black,
+                Colors.transparent,
+              ],
+              stops: [0, .22, .72, 1],
+            ).createShader(bounds),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: reduced ? 1 : 1.04, end: 1),
+              duration: reduced
+                  ? Duration.zero
+                  : const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              builder: (context, scale, child) =>
+                  Transform.scale(scale: scale, child: child),
+              child: const CinemaArt('assets/images/friends-night.webp'),
+            ),
           ),
         ),
       ),
@@ -129,7 +127,7 @@ class CinemaTitle extends StatelessWidget {
             fontFamily: SyncRoom.heading,
             fontWeight: FontWeight.bold,
             fontSize: large ? 26 : (welcome ? 35 : 32),
-            letterSpacing: -1.3,
+            letterSpacing: -.7,
             height: 1.12,
           ),
         ),

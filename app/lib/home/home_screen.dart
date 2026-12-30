@@ -403,7 +403,7 @@ class _RoomShortcut extends StatelessWidget {
         message: label,
         excludeFromSemantics: true,
         child: Material(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
           clipBehavior: Clip.antiAlias,
           color: s.surfaceContainer,
           child: InkWell(

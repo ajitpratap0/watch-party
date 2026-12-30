@@ -25,6 +25,7 @@ import '../sync/protocol.dart';
 import '../sync/sync_report.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
+import '../ui/kernel.dart';
 import '../voice/voice_service.dart';
 import 'account_room_guard.dart';
 import 'ad_hold.dart';
@@ -803,7 +804,7 @@ class RoomView extends StatelessWidget {
         final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
         return Scaffold(
           backgroundColor: Theme.of(context).colorScheme.surface,
-          body: SafeArea(
+          body: AmbientSafeArea(
             child: LayoutBuilder(
               builder: (context, box) {
                 final chatOn = session.me != null && session.chatOn;
@@ -1256,9 +1257,7 @@ class _Crew extends StatelessWidget {
                 child: InitialsAvatar(
                   name: member.name,
                   size: 29,
-                  ring: inVoice.contains(member.id)
-                      ? scheme.secondary
-                      : scheme.tertiary,
+                  ring: inVoice.contains(member.id) ? scheme.secondary : null,
                   badge: inVoice.contains(member.id)
                       ? CircleAvatar(
                           radius: 6,
@@ -1950,11 +1949,11 @@ class _Reactions extends StatelessWidget {
   final ValueChanged<String> onReact;
 
   static const _items = [
-    (Icons.favorite_rounded, Color(0xFFFF95AB), '❤️', 'Heart'),
-    (Icons.sentiment_very_satisfied_rounded, Color(0xFFFFB477), '😂', 'Laugh'),
-    (Icons.local_fire_department_rounded, Color(0xFFFF875B), '🔥', 'Fire'),
-    (Icons.celebration_rounded, Color(0xFFC6B6FF), '🎉', 'Celebrate'),
-    (Icons.thumb_up_rounded, Color(0xFF8CE4CB), '👍', 'Thumbs up'),
+    (Icons.favorite_rounded, Color(0xFFFF8DB6), '❤️', 'Heart'),
+    (Icons.sentiment_very_satisfied_rounded, Color(0xFFFFD8A0), '😂', 'Laugh'),
+    (Icons.local_fire_department_rounded, Color(0xFFFF9A6B), '🔥', 'Fire'),
+    (Icons.celebration_rounded, Color(0xFFD9B0FF), '🎉', 'Celebrate'),
+    (Icons.thumb_up_rounded, Color(0xFF8CE9D0), '👍', 'Thumbs up'),
   ];
 
   @override
@@ -2113,52 +2112,76 @@ class _Bubble extends StatelessWidget {
       DateTime.fromMillisecondsSinceEpoch(m.at),
     );
     String two(int n) => n.toString().padLeft(2, '0');
-    // Keep a stable name accent for each participant.
-    final nameColor = mine
+    // The name matches the sender's avatar, so a glance is enough.
+    final nameColor = mine || s.brightness == Brightness.light
         ? s.primary
-        : [s.primary, s.secondary, s.tertiary][m.from.id.hashCode.abs() % 3];
+        : Kernel.coat(m.from.name)[1];
     final bubble = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          InitialsAvatar(
-            name: m.from.name,
-            size: 32,
-            ring: m.from.id == session.hostId ? SyncRoom.mint : null,
-          ),
-          const SizedBox(width: SyncRoom.gutterSm),
+          if (mine)
+            const SizedBox(width: 48)
+          else ...[
+            InitialsAvatar(
+              name: m.from.name,
+              size: 32,
+              ring: m.from.id == session.hostId ? SyncRoom.mint : null,
+            ),
+            const SizedBox(width: SyncRoom.gutterSm),
+          ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        mine ? 'You' : m.from.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: nameColor,
+            child: Align(
+              alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: mine ? s.primaryContainer : s.surfaceContainer,
+                  borderRadius: BorderRadius.circular(SyncRoom.radiusXl)
+                      .copyWith(
+                        bottomLeft: mine ? null : const Radius.circular(6),
+                        bottomRight: mine ? const Radius.circular(6) : null,
+                      ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 9),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              mine ? 'You' : m.from.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: nameColor,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${two(time.hour)}:${two(time.minute)}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: s.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        m.text,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          height: 1.28,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${two(time.hour)}:${two(time.minute)}',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: s.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  m.text,
-                  style: theme.textTheme.bodyLarge?.copyWith(height: 1.28),
-                ),
-              ],
+              ),
             ),
           ),
         ],

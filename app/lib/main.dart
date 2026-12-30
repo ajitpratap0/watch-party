@@ -169,7 +169,7 @@ bool get _mobile =>
 
 /// The SyncRoom fonts ship under the SIL Open Font License.
 Stream<LicenseEntry> _fontLicenses() async* {
-  for (final font in ['spacegrotesk', 'nunitosans', 'robotomono']) {
+  for (final font in ['outfit', 'nunitosans', 'robotomono']) {
     final text = await rootBundle.loadString('assets/fonts/OFL-$font.txt');
     yield LicenseEntryWithLineBreaks([font], text);
   }

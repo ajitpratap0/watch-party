@@ -30,7 +30,7 @@ export function policyOwner(env: Pick<Env, "POLICY_PUBLISHER" | "SUPPORT_EMAIL">
 }
 
 const STYLE = `
-:root{color-scheme:dark;--bg:#0f0d1b;--ring:rgba(255,255,255,.14);--fg:#fff8ef;--muted:#cfccdf;--accent:#ffb477}
+:root{color-scheme:dark;--bg:#120b30;--ring:rgba(255,255,255,.14);--fg:#fff8ec;--muted:#d0c8ee;--accent:#ff9db6}
 *{box-sizing:border-box}
 body{margin:0;font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--muted)}
 main{max-width:720px;margin:0 auto;padding:32px 20px 64px}

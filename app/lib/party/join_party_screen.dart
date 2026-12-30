@@ -121,7 +121,7 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
     final colors = theme.colorScheme;
     final canExit = Navigator.canPop(context);
     return Scaffold(
-      body: SafeArea(
+      body: AmbientSafeArea(
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
@@ -266,7 +266,7 @@ class _RoomTicket extends StatelessWidget {
     // display name nor proof of who currently has the remote.
     return Material(
       color: colors.surfaceContainer,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(SyncRoom.radius2xl),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

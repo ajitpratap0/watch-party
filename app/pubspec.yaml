@@ -74,23 +74,23 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # SyncRoom design fonts (SIL Open Font License, texts alongside).
+  # Yapcorn design fonts (SIL Open Font License, texts alongside).
   assets:
     - assets/images/rooftop-cinema.jpg
-    - assets/images/moonlit.webp
+    - assets/images/friends-night.webp
     - assets/images/train.webp
     - assets/images/yapcorn-mark.png
-    - assets/fonts/OFL-spacegrotesk.txt
+    - assets/fonts/OFL-outfit.txt
     - assets/fonts/OFL-nunitosans.txt
     - assets/fonts/OFL-robotomono.txt
   fonts:
-    - family: SpaceGrotesk
+    - family: Outfit
       fonts:
-        - asset: assets/fonts/SpaceGrotesk-Medium.ttf
+        - asset: assets/fonts/Outfit-Medium.ttf
           weight: 500
-        - asset: assets/fonts/SpaceGrotesk-SemiBold.ttf
+        - asset: assets/fonts/Outfit-SemiBold.ttf
           weight: 600
-        - asset: assets/fonts/SpaceGrotesk-Bold.ttf
+        - asset: assets/fonts/Outfit-Bold.ttf
           weight: 700
     - family: NunitoSans
       fonts:
