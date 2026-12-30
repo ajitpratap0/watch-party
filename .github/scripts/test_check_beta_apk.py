@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import check_beta_apk as guard
 from test_check_android_telemetry import (
-    APP_ID, BETA_VALUE, COMPILED, FLAGS, LEGACY, MAPPING_ID, MODERN, PRODUCTION_VALUE, TABLE,
+    APP_ID, BETA_VALUE, COMPILED, FLAGS, LEGACY, OTHER_ID, MODERN, PRODUCTION_VALUE, TABLE,
 )
 
 
@@ -404,8 +404,8 @@ class BetaApkTest(unittest.TestCase):
             guard.main(self.args)
         self.assertIn(f"PASS package={PACKAGE} versionCode=2042 ", out.getvalue())
 
-    def test_require_both_resources(self):
-        for table in (APP_ID, MAPPING_ID):
+    def test_require_firebase_app_id(self):
+        for table in ("", OTHER_ID):
             self.output["aapt2"] = TABLE.replace(table, "")
             self.reject()
 
