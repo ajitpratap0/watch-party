@@ -161,30 +161,30 @@ describe("/j/:code landing page", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     const head = html.slice(0, html.indexOf("</head>"));
-    expect(head).toContain('<meta property="og:site_name" content="SyncRoom Beta">');
-    expect(head).toContain("<title>SyncRoom Beta watch party invite</title>");
-    expect(head).toContain('content="Open SyncRoom Beta to join a watch party."');
+    expect(head).toContain('<meta property="og:site_name" content="Yapcorn Beta">');
+    expect(head).toContain("<title>Yapcorn Beta watch party invite</title>");
+    expect(head).toContain('content="Open Yapcorn Beta to join a watch party."');
     expect(head).not.toContain("ABCDEFGH");
     expect(html).not.toMatch(/Asha|Movie|com\.example\.other|package=app\.watchparty\.watch_party;/);
     expect(html).toContain(
       'href="intent://beta.watch-party.example/j/ABCDEFGH#Intent;scheme=https;package=app.watchparty.watch_party.beta;' +
-      `S.browser_fallback_url=${encodeURIComponent(`${BETA_BASE}/j/ABCDEFGH?noapp=1`)};end">Open in SyncRoom Beta</a>`,
+      `S.browser_fallback_url=${encodeURIComponent(`${BETA_BASE}/j/ABCDEFGH?noapp=1`)};end">Open in Yapcorn Beta</a>`,
     );
   });
 
   it("keeps manual, non-Android and unavailable invite pages in the beta channel", async () => {
     const fallback = await (await getBeta("/j/ABCDEFGH?noapp=1")).text();
-    expect(fallback).toContain("Don’t have SyncRoom Beta yet?");
-    expect(fallback).toContain("Get the SyncRoom Beta app");
+    expect(fallback).toContain("Don’t have Yapcorn Beta yet?");
+    expect(fallback).toContain("Get the Yapcorn Beta app");
     expect(fallback).toContain("Join with code");
     expect(fallback).not.toContain("intent://");
     const other = await (await getBeta("/j/ABCDEFGH", {}, "iPhone")).text();
-    expect(other).toContain("Get the SyncRoom Beta app");
+    expect(other).toContain("Get the Yapcorn Beta app");
     expect(other).not.toContain("intent://");
     const ended = await getBeta("/j/ZZZZ2222");
     expect(ended.status).toBe(404);
     const html = await ended.text();
-    expect(html).toContain("<title>SyncRoom Beta: This watch party has ended</title>");
+    expect(html).toContain("<title>Yapcorn Beta: This watch party has ended</title>");
     expect(html).not.toContain("intent://");
   });
 
@@ -203,11 +203,11 @@ describe("/j/:code landing page", () => {
     expect(html).not.toContain("chill");
     expect(html).toContain("Join a watch party");
     const head = html.slice(0, html.indexOf("</head>"));
-    expect(head).toContain('<title>SyncRoom watch party invite</title>');
-    expect(head).toContain('<meta property="og:title" content="SyncRoom watch party invite">');
-    expect(head).toContain('<meta property="og:description" content="Open SyncRoom to join a watch party.">');
-    expect(head).toContain('<meta name="twitter:title" content="SyncRoom watch party invite">');
-    expect(head).toContain('<meta name="twitter:description" content="Open SyncRoom to join a watch party.">');
+    expect(head).toContain('<title>Yapcorn watch party invite</title>');
+    expect(head).toContain('<meta property="og:title" content="Yapcorn watch party invite">');
+    expect(head).toContain('<meta property="og:description" content="Open Yapcorn to join a watch party.">');
+    expect(head).toContain('<meta name="twitter:title" content="Yapcorn watch party invite">');
+    expect(head).toContain('<meta name="twitter:description" content="Open Yapcorn to join a watch party.">');
     expect(head).not.toContain("ABCDEFGH");
     expect(head).not.toContain(`${BASE}/j/`);
     expect(html).toContain('<div class="code" aria-label="Room code">ABCDEFGH</div>');
@@ -236,7 +236,7 @@ describe("/j/:code landing page", () => {
     expect(fallback.status).toBe(200);
     const fallbackHtml = await fallback.text();
     expect(fallbackHtml).not.toContain("intent://");
-    expect(fallbackHtml).toContain("Don’t have SyncRoom yet?");
+    expect(fallbackHtml).toContain("Don’t have Yapcorn yet?");
     expect(fallbackHtml).toContain("Join with code");
     expect((await get("/j/K7Q2MXAB//")).status).toBe(404);
   });
@@ -244,7 +244,7 @@ describe("/j/:code landing page", () => {
   it("shows the get-the-app note instead of the button after the fallback", async () => {
     const html = await (await get("/j/K7Q2MXAB?noapp=1", { "user-agent": ANDROID_UA })).text();
     expect(html).not.toContain("intent://");
-    expect(html).toContain("Don’t have SyncRoom yet?");
+    expect(html).toContain("Don’t have Yapcorn yet?");
   });
 
   it("has no intent button off Android", async () => {

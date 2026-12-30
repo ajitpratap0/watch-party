@@ -1,5 +1,5 @@
 name: watch_party
-description: "A new Flutter project."
+description: "Watch together from your own phones."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -80,6 +80,7 @@ flutter:
     - assets/images/rooftop-cinema.jpg
     - assets/images/moonlit.webp
     - assets/images/train.webp
+    - assets/images/yapcorn-mark.png
     - assets/fonts/OFL-spacegrotesk.txt
     - assets/fonts/OFL-nunitosans.txt
     - assets/fonts/OFL-robotomono.txt

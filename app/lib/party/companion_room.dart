@@ -18,6 +18,7 @@ import 'netflix_episode_sheet.dart';
 import 'netflix_options.dart';
 import 'netflix_title_editor.dart' show netflixShowName;
 import 'party_session.dart';
+import 'tv_mode.dart';
 import 'watch_controls.dart';
 
 /// Companion mode: the title plays in each viewer's own streaming app.
@@ -133,6 +134,7 @@ class _CompanionPanelState extends State<CompanionPanel>
   Map<String, PositionReport> _reports = const {};
   bool _foreground = true;
   bool _manual = false;
+  bool _choosingPlace = false;
   PlaybackState? _pendingControl;
   Timer? _controlTimeout;
   Map<String, String> _readiness = const {};
@@ -292,6 +294,16 @@ class _CompanionPanelState extends State<CompanionPanel>
         room.state.mediaTitle == initial.mediaTitle;
 
     if (!sameTitle()) return;
+    if (app == CompanionApp.unknown) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Update this app to open the title from here. Ask the host where to watch.',
+          ),
+        ),
+      );
+      return;
+    }
     final store = _storeFor(app, Theme.of(context).platform);
     final title = initial.mediaTitle;
     final query = app.appId == 'netflix' && title != null
@@ -306,6 +318,13 @@ class _CompanionPanelState extends State<CompanionPanel>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Couldn’t open ${app.name} on this device')),
     );
+  }
+
+  void _choosePlace(WatchPlace place) {
+    setState(() => _choosingPlace = false);
+    // Whatever was said before, the TV's sound now shares the room with us.
+    if (place.isBigScreen) unawaited(session.voice?.setMuted(true));
+    unawaited(_prefs.setWatchPlace(place));
   }
 
   double _mine(double room) {
@@ -515,7 +534,7 @@ class _CompanionPanelState extends State<CompanionPanel>
       _tick?.cancel();
       return const SizedBox.shrink();
     }
-    final badge = StreamingApp.byId(app.appId) ?? StreamingApp.youtube;
+    final badge = StreamingApp.forRoom(app.appId);
     final room = state.expectedPosition(now);
     final remaining = calibrated ? state.countdownRemaining(now) : 0;
     // A sheet or a trip out of the app can hide the cue. A returning viewer
@@ -536,7 +555,13 @@ class _CompanionPanelState extends State<CompanionPanel>
         ? '${(remaining / 1000).ceil()}'
         : countdownLabel(remaining) ?? (justStarted ? 'Play!' : null);
     final title = state.mediaTitle ?? app.name;
-    final adjust = !netflix || _manual;
+    final place = _prefs.watchPlace;
+    final tv = place?.isBigScreen == true;
+    // "your TV" or "your laptop": where this viewer presses play.
+    final screen = place == WatchPlace.laptop ? 'your laptop' : 'your TV';
+    final player = tv ? screen : app.name;
+    final playIn = tv ? 'on $screen' : 'in ${app.name}';
+    final adjust = !netflix || _manual || tv;
     final adjustment = _delta;
     final canAct = _positionReady(source, state);
     final canControl = canAct && source.isHost && _pendingControl == null;
@@ -563,11 +588,11 @@ class _CompanionPanelState extends State<CompanionPanel>
       if (remaining > 0) {
         if (together) {
           return 'Press play at ${watchDeadline(source)} local time.\n'
-              'Keep Netflix paused at ${formatClock(room)} until then.';
+              'Keep $player paused at ${formatClock(room)} until then.';
         }
-        return 'Press play in ${app.name} when the countdown ends.';
+        return 'Press play $playIn when the countdown ends.';
       }
-      if (justStarted) return 'Press play in ${app.name} now.';
+      if (justStarted) return 'Press play $playIn now.';
       if (adjust && _mine(room) > maxCompanionSeconds) {
         return 'Choose a manual time up to 48:00:00.';
       }
@@ -589,11 +614,15 @@ class _CompanionPanelState extends State<CompanionPanel>
             : 'Pause Netflix at ${formatClock(room)}, then count everyone in.';
       }
       if (session.isHost) {
-        return 'Match your manual time to ${app.name} before starting the countdown.';
+        return tv && state.playing
+            ? 'If $screen shows another time, match “I’m at” to it.'
+            : tv
+            ? 'Match “I’m at” to $screen, then start the countdown.'
+            : 'Match your manual time to ${app.name} before starting the countdown.';
       }
       return state.playing
-          ? 'Match ${app.name} to the host clock.'
-          : 'Pause ${app.name} at ${formatClock(room)}. Wait for the countdown.';
+          ? 'Match $player to the host clock.'
+          : 'Pause $player at ${formatClock(room)}. Wait for the countdown.';
     }
 
     final reports = [
@@ -673,16 +702,63 @@ class _CompanionPanelState extends State<CompanionPanel>
       formatClock(room),
       key: const ValueKey('host-clock'),
       style: SyncRoom.monoSmall(s.onSurface).copyWith(
-        fontSize: netflix ? 36 : 30,
+        fontSize: tv
+            ? 72
+            : netflix
+            ? 36
+            : 30,
         height: 1.1,
-        letterSpacing: netflix ? -1 : null,
+        letterSpacing: tv
+            ? -3
+            : netflix
+            ? -1
+            : null,
       ),
     );
+    final choosing = _choosingPlace || (place == null && big == null);
+    Widget changePlace(String label) => TextButton(
+      onPressed: () => setState(() => _choosingPlace = true),
+      child: Text(label),
+    );
+    final options = !source.ready
+        ? null
+        : () {
+            if (!mounted ||
+                session != source ||
+                !identical(source.state, state)) {
+              return;
+            }
+            showNetflixOptions(
+              context,
+              source,
+              openUrl: widget.openUrl,
+              store: _storeFor(app, Theme.of(context).platform),
+            );
+          };
+    Widget stepper(ValueChanged<int> onStep) {
+      final onEdit = ready ? () => _edit(source, state) : null;
+      final onSend = canShare ? () => _report(source, state) : null;
+      return tv
+          ? TvPosition(
+              value: _mine(room),
+              onStep: onStep,
+              onEdit: onEdit,
+              onSend: onSend,
+            )
+          : _Stepper(
+              value: _mine(room),
+              onStep: onStep,
+              onEdit: onEdit,
+              onSend: onSend,
+              reportLabel: reportLabel,
+            );
+    }
+
     final watch = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!netflix) ...[
+        if (!netflix || tv) ...[
           Row(
             children: [
               AppBadge(badge, size: 36),
@@ -698,7 +774,9 @@ class _CompanionPanelState extends State<CompanionPanel>
                       style: theme.textTheme.titleMedium,
                     ),
                     Text(
-                      'Everyone watches in ${app.name}',
+                      tv
+                          ? 'Playing on $screen'
+                          : 'Everyone watches in ${app.name}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
@@ -708,16 +786,37 @@ class _CompanionPanelState extends State<CompanionPanel>
                   ],
                 ),
               ),
+              if (tv && !choosing)
+                IconButton(
+                  tooltip: 'Change where you’re watching',
+                  onPressed: () => setState(() => _choosingPlace = true),
+                  icon: Icon(place!.icon),
+                ),
+              if (tv && netflix)
+                IconButton(
+                  tooltip: 'Netflix options',
+                  onPressed: options,
+                  icon: const Icon(Icons.more_horiz),
+                ),
             ],
           ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: () => _open(app),
-              child: Text('Open in ${app.name}', textAlign: TextAlign.center),
+          if (!tv)
+            Wrap(
+              alignment: WrapAlignment.end,
+              children: [
+                if (!choosing) changePlace('On a TV or laptop?'),
+                TextButton(
+                  onPressed: () => _open(app),
+                  child: Text(
+                    'Open in ${app.name}',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ],
             ),
-          ),
         ],
+        if (choosing)
+          WatchPlacePrompt(selected: place, onSelected: _choosePlace),
         Semantics(
           liveRegion: big != null,
           child: ConstrainedBox(
@@ -727,12 +826,13 @@ class _CompanionPanelState extends State<CompanionPanel>
                   ? Text(
                       big,
                       semanticsLabel: justStarted
-                          ? 'Play in ${app.name} now'
+                          ? 'Play $playIn now'
                           : together
                           ? 'Countdown started. Play at ${watchDeadline(source)} local time.'
                           : null,
                       key: const ValueKey('countdown'),
                       style: theme.textTheme.displaySmall?.copyWith(
+                        fontSize: tv ? 72 : null,
                         color: s.primary,
                         fontWeight: FontWeight.w700,
                       ),
@@ -812,19 +912,21 @@ class _CompanionPanelState extends State<CompanionPanel>
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 6,
             children: [
-              TextButton.icon(
-                onPressed: !source.ready
-                    ? null
-                    : () {
-                        if (mounted &&
-                            session == source &&
-                            identical(source.state, state)) {
-                          _open(app);
-                        }
-                      },
-                icon: const Icon(Icons.open_in_new_rounded, size: 17),
-                label: const Text('Open in Netflix'),
-              ),
+              if (!tv)
+                TextButton.icon(
+                  onPressed: !source.ready
+                      ? null
+                      : () {
+                          if (mounted &&
+                              session == source &&
+                              identical(source.state, state)) {
+                            _open(app);
+                          }
+                        },
+                  icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                  label: const Text('Open in Netflix'),
+                ),
+              if (!tv && !choosing) changePlace('On a TV or laptop?'),
               if (!source.isHost &&
                   (!together || remaining == 0 && !justStarted))
                 FilledButton.tonal(
@@ -846,27 +948,20 @@ class _CompanionPanelState extends State<CompanionPanel>
             ],
           ),
         if (adjust) ...[
-          const Divider(),
-          _Stepper(
-            value: _mine(room),
-            onEdit: ready ? () => _edit(source, state) : null,
-            onStep: (d) {
-              if (!mounted ||
-                  source != session ||
-                  !identical(state, source.state)) {
-                return;
-              }
-              final live =
-                  state.playing && ready && _positionReady(source, state)
-                  ? _readPosition(source, state)
-                  : room;
-              final target = _mine(live) + d;
-              if (target < 0 || (target > maxCompanionSeconds && d > 0)) return;
-              setState(() => _delta = target - live);
-            },
-            reportLabel: reportLabel,
-            onSend: canShare ? () => _report(source, state) : null,
-          ),
+          if (!tv) const Divider(),
+          stepper((d) {
+            if (!mounted ||
+                source != session ||
+                !identical(state, source.state)) {
+              return;
+            }
+            final live = state.playing && ready && _positionReady(source, state)
+                ? _readPosition(source, state)
+                : room;
+            final target = _mine(live) + d;
+            if (target < 0 || (target > maxCompanionSeconds && d > 0)) return;
+            setState(() => _delta = target - live);
+          }),
           if (_mine(room) > maxReportPosition)
             const Text(
               'Reports are limited to 48:00:00. Adjust your manual time.',
@@ -952,10 +1047,11 @@ class _CompanionPanelState extends State<CompanionPanel>
           Wrap(
             alignment: WrapAlignment.center,
             children: [
-              TextButton(
-                onPressed: () => setState(() => _manual = !_manual),
-                child: Text(_manual ? 'Hide manual time' : 'Manual time'),
-              ),
+              if (!tv)
+                TextButton(
+                  onPressed: () => setState(() => _manual = !_manual),
+                  child: Text(_manual ? 'Hide manual time' : 'Manual time'),
+                ),
               if (source.isHost)
                 TextButton(
                   onPressed: source.ready && _pendingControl == null
@@ -975,7 +1071,9 @@ class _CompanionPanelState extends State<CompanionPanel>
         if (reports.isNotEmpty) ...[
           const SizedBox(height: SyncRoom.gutterSm),
           Text(
-            netflix && !adjust
+            tv
+                ? 'Where everyone is, from their last “I’m at”.'
+                : netflix && !adjust
                 ? 'Manual reports · Open Manual time to compare.'
                 : 'Manual snapshots. Match your streaming app, then use '
                       '$reportLabel to share your position.',
@@ -990,32 +1088,19 @@ class _CompanionPanelState extends State<CompanionPanel>
         ],
       ],
     );
-    if (!netflix) return GlassCard(child: watch);
+    if (!netflix || tv) {
+      return KeepAwake(
+        enabled: tv && _foreground && keepsScreenAwake(state, room),
+        child: GlassCard(child: watch),
+      );
+    }
     return GlassCard(
       padding: EdgeInsets.zero,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          NetflixBanner(
-            session: source,
-            title: title,
-            onOptions: !source.ready
-                ? null
-                : () {
-                    if (!mounted ||
-                        session != source ||
-                        !identical(source.state, state)) {
-                      return;
-                    }
-                    showNetflixOptions(
-                      context,
-                      source,
-                      openUrl: widget.openUrl,
-                      store: _storeFor(app, Theme.of(context).platform),
-                    );
-                  },
-          ),
+          NetflixBanner(session: source, title: title, onOptions: options),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
             child: watch,

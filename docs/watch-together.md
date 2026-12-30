@@ -1,9 +1,9 @@
-[SyncRoom](../README.md) / Watch together
+[Yapcorn](../README.md) / Watch together
 
 # Your first watch party
 
 Have a friend open **Watch Party** on their phone. The app calls itself
-**SyncRoom** once it opens. You can both enter a display name and choose
+**Yapcorn** once it opens. You can both enter a display name and choose
 **Continue as guest**. Make sure you’re using builds that connect to the same
 server.
 
@@ -41,13 +41,13 @@ Check with your friend if you need to know whether it arrived.
 Open the link and check the room name and service on the preview. Tap **Join
 watch room**.
 
-If the link opens in your browser, go to **Home → Join with code** in SyncRoom.
+If the link opens in your browser, go to **Home → Join with code** in Yapcorn.
 Paste the eight-character code from the page, the link or the whole
 invite message your friend shared. Paste one invite at a time.
 
 | What you have | Where to use it |
 | --- | --- |
-| Room code, link or SyncRoom invite message | **Home → Join with code** to preview this watch party |
+| Room code, link or Yapcorn invite message | **Home → Join with code** to preview this watch party |
 | Seven-character friend code | **Friends → Add friend → Send request** to connect with someone |
 | A room you visited or created with **Invite** | Pick it on **Home** or tap **Join** beside its name in **Friends** |
 
@@ -90,17 +90,17 @@ server settings.
 Netflix, Prime Video, JioHotstar, Apple TV, Zee5 and SonyLIV use companion
 mode. Each viewer needs access to the title through their own service.
 Saving a service under **Apps** makes it easy to find on that phone. The
-service handles sign-in, subscription and playback. SyncRoom provides a
+service handles sign-in, subscription and playback. Yapcorn provides a
 shared clock. Each viewer presses play, pauses and seeks in their own app.
 
 ### Watch together on Netflix
 
 You can start with a link from [Netflix’s Share menu](https://help.netflix.com/en/node/464).
-Sign in to SyncRoom first. A guest account works too.
+Sign in to Yapcorn first. A guest account works too.
 
 - **Android** — Share one Netflix title link as text and choose **Watch Party**.
 - **iPhone** — On a build with the [sharing extension](deployment.md#netflix-sharing-on-iphone),
-  choose **SyncRoom**, then **Save draft** and **Done**. Open Watch Party.
+  choose **Yapcorn**, then **Save draft** and **Done**. Open Watch Party.
   If you don’t see the extension, copy the link and paste it during setup.
 
 Tap **Review Netflix link** within ten minutes. Add the title and check
@@ -122,7 +122,7 @@ You can always start from Home without a link.
    people count above the title to see who’s here and who holds the remote.
 3. **Find the same scene.** Tap **Open in Netflix**, choose your profile and
    check the episode. Even a link to a specific episode can open the show
-   page. If you land in a browser or on the wrong title, return to SyncRoom
+   page. If you land in a browser or on the wrong title, return to Yapcorn
    and tap **Netflix options** (•••) for **Search by title**, **Copy title**
    or the app store. Check with each other before starting.
 4. **Get ready.** The host can tap the room clock, enter `mm:ss` or
@@ -153,14 +153,14 @@ ready and use the short countdown. Check-ins and requests work even with
 chat and voice off when the room supports them.
 
 Keep the countdown visible on a second screen or use Picture in Picture
-if available. Full-screen playback can hide the cue. On return, let SyncRoom
+if available. Full-screen playback can hide the cue. On return, let Yapcorn
 refresh the clock and check the current episode and host before acting.
 
 **Joining late or behind?** Guests can tap **Catch up**. With the room
 paused, seek to the displayed time and wait. With the clock running, seek
 to the fixed target and press play when the private countdown ends. For
 example, at normal speed a room at **12:34** gives you 15 seconds to reach
-**12:49**. Only you see the target. If you miss the cue or leave SyncRoom,
+**12:49**. Only you see the target. If you miss the cue or leave Yapcorn,
 tap **New target** when offered. If the host or title changed, close the
 sheet and check the room again. If chat or voice is available, use it to
 ask the host for a pause.
@@ -174,6 +174,26 @@ ask the host for a pause.
    their own app when the countdown ends.
 3. Make corrections in the streaming app. If the group takes a break,
    pause the room clock and your individual players, then count down again.
+
+### Watch on a TV or laptop
+
+The first time a room opens a title from another service, Yapcorn asks
+**Where are you watching?** Choose **This phone**, **TV** or **Laptop**. The
+answer stays on this phone. Change it with **On a TV or laptop?**, or with
+the screen icon beside the title.
+
+With **TV** or **Laptop**, this phone becomes the room:
+
+- The room clock is large enough to read from the sofa, and the screen stays
+  on while the clock runs, up to five hours into a title.
+- Tap **I’m at 12:34** to share your position. If your TV shows another time,
+  use **−10** to **+10** or the pencil first.
+- Your microphone starts muted so that the TV isn’t heard in the call. Hold
+  **Hold to talk** while you speak. The regular mute button leaves the
+  microphone on until you tap again.
+
+Yapcorn doesn’t control or read the TV. Play and pause there yourself.
+YouTube rooms play on the phone and don’t ask.
 
 ### Compare positions with the room
 

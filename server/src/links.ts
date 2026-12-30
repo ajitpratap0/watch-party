@@ -12,11 +12,11 @@ import type { Env } from "./env";
 
 export const ANDROID_PACKAGE = "app.watchparty.watch_party";
 export const IOS_BUNDLE_ID = "app.watchparty.watchParty";
-export const APP_NAME = "SyncRoom";
+export const APP_NAME = "Yapcorn";
 
 const APPS = {
   production: { name: APP_NAME, androidPackage: ANDROID_PACKAGE },
-  beta: { name: "SyncRoom Beta", androidPackage: `${ANDROID_PACKAGE}.beta` },
+  beta: { name: "Yapcorn Beta", androidPackage: `${ANDROID_PACKAGE}.beta` },
 } as const;
 
 /** Only an omitted flag selects production. A malformed flag must not open the wrong app. */

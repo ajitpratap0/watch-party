@@ -41,7 +41,7 @@ AUTO_INIT_OFF = '<meta-data android:name="firebase_messaging_auto_init_enabled" 
 BETA_XML = XML.replace(
     f'package="{PACKAGE}"', f'package="{BETA_PACKAGE}"'
 ).replace(
-    "<application ", '<application android:label="SyncRoom Beta" '
+    "<application ", '<application android:label="Yapcorn Beta" '
 ).replace(
     '".MainActivity"', f'"{PACKAGE}.MainActivity"'
 ).replace("watch-party.watchparty-f3678.workers.dev", BETA_HOST).replace(
@@ -219,8 +219,8 @@ class BetaApkTest(unittest.TestCase):
             BETA_XML.replace("https", "http"),
             BETA_XML.replace("<activity ", '<activity android:label="Watch Party" '),
             BETA_XML.replace("<intent-filter>", '<intent-filter android:label="Watch Party">'),
-            BETA_XML.replace("SyncRoom Beta", "Watch Party"),
-            BETA_XML.replace('android:label="SyncRoom Beta"', ""),
+            BETA_XML.replace("Yapcorn Beta", "Watch Party"),
+            BETA_XML.replace('android:label="Yapcorn Beta"', ""),
             BETA_XML.replace(f"{PACKAGE}.MainActivity", ".MainActivity"),
             BETA_XML.replace(f"{PACKAGE}.MainActivity", f"{BETA_PACKAGE}.MainActivity"),
         ):

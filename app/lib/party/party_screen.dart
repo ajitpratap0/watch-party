@@ -41,6 +41,7 @@ import 'room_chat.dart';
 import 'room_full_view.dart';
 import 'player_sync.dart';
 import 'sync_health.dart';
+import 'tv_mode.dart';
 import 'voice_availability.dart';
 
 export 'room_chat.dart' show RoomEvent;
@@ -841,14 +842,21 @@ class RoomView extends StatelessWidget {
                 final companion = service != null;
                 // The host may have switched services since the preview.
                 final roomApp = switch (service) {
-                  CompanionApp(:final appId) => StreamingApp.byId(appId) ?? app,
+                  CompanionApp(:final appId) => StreamingApp.forRoom(appId),
                   null when mediaId != null => StreamingApp.youtube,
-                  null => StreamingApp.byId(session.appId ?? '') ?? app,
+                  null => switch (session.appId) {
+                    final appId? => StreamingApp.forRoom(appId),
+                    null => app,
+                  },
                 };
                 final pending = mediaId == null
                     ? CompanionApp.forAppId(roomApp.id)
                     : null;
-                final waiting = pending != null;
+                final unknownApp = roomApp == StreamingApp.unknown;
+                // A host here can still paste a YouTube link instead.
+                final waiting =
+                    pending != null ||
+                    mediaId == null && unknownApp && !session.isHost;
                 final covered = fullscreen && !companion && !waiting;
                 final submit = pending == null
                     ? () => _submitVideo(context)
@@ -984,7 +992,9 @@ class RoomView extends StatelessWidget {
                           companion: companion,
                           typing: typing,
                           waitingText: waiting && !session.isHost
-                              ? 'Waiting for a title on ${roomApp.name}'
+                              ? unknownApp
+                                    ? 'Waiting for the host to pick a title'
+                                    : 'Waiting for a title on ${roomApp.name}'
                               : null,
                           playerHeight: playerHeight,
                         ),
@@ -1731,7 +1741,13 @@ class _RoomControlsState extends State<_RoomControls> {
     final request = ++_request;
     setState(() => _joining = true);
     try {
-      await _join(context, v, isCurrent: () => mounted && request == _request);
+      await _join(
+        context,
+        v,
+        // A TV's sound would go straight into an open microphone.
+        muted: inTvMode(PrefsScope.of(context), session),
+        isCurrent: () => mounted && request == _request,
+      );
     } finally {
       if (mounted && request == _request) setState(() => _joining = false);
     }
@@ -1835,6 +1851,8 @@ class _RoomControlsState extends State<_RoomControls> {
                           ),
                         ),
                       )
+                    : inCall && inTvMode(PrefsScope.of(context), session)
+                    ? HoldToTalk(v!)
                     : StatusPill(
                         label,
                         tone: inCall || v == null
@@ -1931,12 +1949,13 @@ String _voiceLimitMessage(BuildContext context, CloudflareVoice voice) {
 Future<void> _join(
   BuildContext context,
   CloudflareVoice v, {
+  required bool muted,
   required bool Function() isCurrent,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     // join() reads muted when it creates the track, before publishing it.
-    if (PrefsScope.of(context).joinMuted) {
+    if (muted || PrefsScope.of(context).joinMuted) {
       await v.setMuted(true);
       if (!context.mounted || !isCurrent()) return;
     }

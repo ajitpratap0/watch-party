@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.WindowManager
 import android.widget.Toast
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -61,7 +62,7 @@ class MainActivity : FlutterActivity() {
     private fun showShareFeedback(result: ShareResult) {
         val message = when (result) {
             ShareResult.REJECTED -> "Share one Netflix title link."
-            ShareResult.SIGNED_OUT -> "Sign in to SyncRoom and share the title again."
+            ShareResult.SIGNED_OUT -> "Sign in to Yapcorn and share the title again."
             else -> return
         }
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
@@ -89,6 +90,21 @@ class MainActivity : FlutterActivity() {
 
         voiceCall = VoiceCallBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         roomChat = RoomChatBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        // TV mode's clock stays readable while the title runs. The flag belongs to
+        // this window, so Android ignores it in the background and drops it on exit.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "app.watchparty/keep_awake",
+        ).setMethodCallHandler { call, result ->
+            val on = call.arguments as? Boolean
+            if (call.method != "set" || on == null) {
+                result.notImplemented()
+            } else {
+                val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                if (on) window.addFlags(flag) else window.clearFlags(flag)
+                result.success(null)
+            }
+        }
 
         getSystemService(ConnectivityManager::class.java)?.let { connectivity ->
             networkChanges = NetworkChanges(connectivity)

@@ -1,6 +1,6 @@
 # How a room works
 
-SyncRoom combines a Flutter client, a Cloudflare Worker, one Durable Object
+Yapcorn combines a Flutter client, a Cloudflare Worker, one Durable Object
 per party and D1. YouTube plays inside the app. Companion services use a
 shared room clock while each person watches in their own streaming app.
 Cloudflare Realtime carries the optional voice call.
@@ -219,6 +219,11 @@ playback changes invalidate the editor. A visible panel schedules its next
 refresh for a clock, countdown, Play cue or report-age change. Hidden panels
 and paused panels without reports need no periodic refresh.
 
+[TV mode](../app/lib/party/tv_mode.dart) adapts that panel when the viewer
+says a TV or laptop plays the title. The answer is a phone preference and is
+never sent to the server. Voice joins muted and is opened by holding a button,
+and a native channel keeps the screen on while the clock runs.
+
 Saving a service records a phone preference and joining requires no saved
 service or subscription check.
 
@@ -424,4 +429,4 @@ and [phone checklist](phone-test.md). The [roadmap](roadmap.md) tracks their
 acceptance evidence alongside unfinished product work. Video bubbles and Apple
 sign-in remain unimplemented.
 
-[SyncRoom](../README.md) · [Development](development.md) · [Deployment](deployment.md) · [Phone tests](phone-test.md)
+[Yapcorn](../README.md) · [Development](development.md) · [Deployment](deployment.md) · [Phone tests](phone-test.md)

@@ -210,6 +210,33 @@ jobs:
           python3 -B ../.github/scripts/test_check_android_telemetry.py
           python3 ../.github/scripts/check_android_telemetry.py
 
+  play:
+    name: Play release bundle (unsigned)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    needs: [app]
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v7
+      # Release lint needs JDK 21 or later (List.removeLast).
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      # Unsigned and never uploaded: this only proves the Play build works.
+      - name: Build the release App Bundle
+        run: |
+          unset WP_TEST_KEYSTORE WP_TEST_KEYSTORE_PASSWORD
+          flutter build appbundle --release \
+            --dart-define="API_BASE=$PHONE_WORKER" \
+            --dart-define="INVITE_BASE=$PHONE_WORKER"
+      - name: Check Google Play upload rules
+        run: python3 -B ../.github/scripts/check_play_bundle.py
+
   # macOS minutes cost 10x on private repos, so iOS builds only run when iOS
   # inputs change, on main, or on demand.
   ios:
@@ -271,7 +298,7 @@ jobs:
     name: CI passed
     runs-on: ubuntu-latest
     if: always()
-    needs: [changes, workflows, server, app, e2e, android, ios]
+    needs: [changes, workflows, server, app, e2e, android, play, ios]
     steps:
       - name: Require every job except a filtered iOS pull request build
         env:
@@ -280,7 +307,7 @@ jobs:
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           jq -e --arg event "$GITHUB_EVENT_NAME" '
             . as $jobs |
-            (keys == ["android", "app", "changes", "e2e", "ios", "server", "workflows"]) and
+            (keys == ["android", "app", "changes", "e2e", "ios", "play", "server", "workflows"]) and
             all(to_entries[];
               .value.result == "success" or
               (.key == "ios" and .value.result == "skipped" and

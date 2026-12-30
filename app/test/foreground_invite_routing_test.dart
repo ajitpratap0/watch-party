@@ -9,8 +9,8 @@ import 'package:watch_party/push/push_service.dart';
 
 import 'support/harness.dart';
 
-const inviteText = 'You’re invited to a watch party\nOpen SyncRoom to join.';
-const startedText = 'A watch party has started\nOpen SyncRoom to join.';
+const inviteText = 'You’re invited to a watch party\nOpen Yapcorn to join.';
+const startedText = 'A watch party has started\nOpen Yapcorn to join.';
 
 void main() {
   for (final type in ['invite', 'party_started', null]) {

@@ -111,7 +111,8 @@ void main() {
       expect(CompanionApp.forMediaId('nf:80100172')?.name, 'Netflix');
       expect(CompanionApp.forMediaId('pv:0QK1TABCDE')?.appId, 'prime');
       expect(CompanionApp.forMediaId('dQw4w9WgXcQ'), isNull);
-      expect(CompanionApp.forMediaId('zz:1'), isNull);
+      expect(CompanionApp.forMediaId('zz:1'), CompanionApp.unknown);
+      expect(isCompanionId('zz:1'), isTrue);
       expect(isCompanionId('hs:q-abc'), isTrue);
       expect(isCompanionId(null), isFalse);
     });
@@ -377,7 +378,7 @@ void main() {
       await tester.pump();
       await tester.pumpWidget(
         app(
-          await testPrefs(),
+          await testPrefs({'watch_place': 'phone'}),
           Scaffold(body: CompanionPanel(session: session)),
         ),
       );
@@ -863,7 +864,7 @@ void main() {
           await tester.pump();
           await tester.pumpWidget(
             app(
-              await testPrefs(),
+              await testPrefs({'watch_place': 'phone'}),
               Scaffold(body: CompanionPanel(session: session)),
             ),
           );
@@ -963,7 +964,7 @@ void main() {
             await tester.pump();
             await tester.pumpWidget(
               app(
-                await testPrefs(),
+                await testPrefs({'watch_place': 'phone'}),
                 Scaffold(
                   body: ListenableBuilder(
                     listenable: session,

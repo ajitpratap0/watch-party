@@ -1,4 +1,4 @@
-# Run SyncRoom locally
+# Run Yapcorn locally
 
 Start the Auth emulator and Worker, then run the app-client integration suite.
 The local database and test accounts stay on your computer. This workflow
