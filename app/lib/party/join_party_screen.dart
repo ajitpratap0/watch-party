@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/api_client.dart';
 import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
+import '../files/local_video.dart';
 import '../prefs/app_prefs.dart';
 import '../ui/glass.dart';
 import 'account_room_guard.dart';
@@ -20,6 +21,7 @@ class JoinPartyScreen extends StatefulWidget {
       final appId = party.appId;
       return appId == null ? null : StreamingApp.forRoom(appId);
     }
+    if (isFileId(mediaId)) return StreamingApp.file;
     final companion = CompanionApp.forMediaId(mediaId);
     return companion == null
         ? StreamingApp.youtube
@@ -226,6 +228,7 @@ class _RoomCard extends StatelessWidget {
     final compact = MediaQuery.sizeOf(context).height < 600;
     final description = switch (service?.playsInApp) {
       _ when service == StreamingApp.unknown => 'Update this app to open it from here. You can still join and follow the host’s countdown.',
+      _ when service == StreamingApp.file => 'Open your own copy of the video. The host controls playback for everyone.',
       true => 'Watch here. The host controls playback for everyone.',
       false =>
         'Open ${service!.name} separately. Press Play yourself when the host’s countdown ends.',
@@ -311,6 +314,8 @@ class _RoomCard extends StatelessWidget {
                 ? 'Waiting for the host’s selection'
                 : service == StreamingApp.unknown
                 ? 'Watching on a newer app'
+                : service == StreamingApp.file
+                ? 'Everyone plays their own copy'
                 : 'Watching on ${service.name}',
             subtitle: description,
           ),

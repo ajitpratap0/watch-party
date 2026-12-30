@@ -14,6 +14,7 @@ class StreamingApp {
     required this.blurb,
     this.playsInApp = false,
     this.shortName,
+    this.icon,
   });
 
   final String id;
@@ -30,6 +31,9 @@ class StreamingApp {
 
   /// Label for the create-room grid when [name] is too long.
   final String? shortName;
+
+  /// Shown on the badge instead of [initials].
+  final IconData? icon;
 
   static const youtube = StreamingApp(
     id: 'youtube',
@@ -90,6 +94,18 @@ class StreamingApp {
     blurb: 'Live football, cricket & originals',
   );
 
+  /// Everyone plays their own copy of a video file inside Yapcorn. Not a
+  /// service, so it isn't in [all].
+  static const file = StreamingApp(
+    id: 'file',
+    name: 'Your own video',
+    initials: '',
+    icon: Icons.video_file_rounded,
+    background: Color(0xFFFFD9E4),
+    foreground: Color(0xFF4A0E2A),
+    blurb: 'Everyone opens their own copy',
+  );
+
   /// A service this build doesn't know. Never offered, so not in [all].
   static const unknown = StreamingApp(
     id: 'unknown',
@@ -115,6 +131,7 @@ class StreamingApp {
   static StreamingApp forRoom(String id) => byId(id) ?? unknown;
 
   static StreamingApp? byId(String id) {
+    if (id == file.id) return file;
     for (final a in all) {
       if (a.id == id) return a;
     }

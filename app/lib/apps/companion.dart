@@ -189,5 +189,5 @@ class CompanionApp {
   }
 }
 
-/// True for ids that play in a streaming app rather than inside SyncRoom.
+/// True for ids YouTube doesn't play: streaming apps, and people's own files.
 bool isCompanionId(String? mediaId) => CompanionApp.forMediaId(mediaId) != null;
