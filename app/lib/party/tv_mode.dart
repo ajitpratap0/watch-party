@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../apps/companion.dart';
+import '../files/local_video.dart';
 import '../prefs/app_prefs.dart';
 import '../sync/protocol.dart';
 import '../theme/syncroom.dart';
@@ -16,13 +17,14 @@ import 'party_session.dart';
 /// push-to-talk so the TV's sound stays out of the call.
 
 /// True while the room's title (or the one it is waiting for) plays outside
-/// Yapcorn on this viewer's TV or laptop. YouTube always plays on the phone.
+/// Yapcorn on this viewer's TV or laptop. YouTube and people's own files
+/// always play on the phone.
 bool inTvMode(AppPrefs prefs, PartySession session) {
   if (prefs.watchPlace?.isBigScreen != true) return false;
   final mediaId = session.state.mediaId;
   return mediaId == null
       ? CompanionApp.forAppId(session.appId ?? '') != null
-      : isCompanionId(mediaId);
+      : isCompanionId(mediaId) && !isFileId(mediaId);
 }
 
 /// Past this point a running clock is more likely forgotten than watched.

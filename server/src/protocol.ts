@@ -16,7 +16,7 @@ import type { RoomOptions } from "./room-options";
 export const PROTOCOL_VERSION = 1;
 
 export interface PlaybackState {
-  /** YouTube video id (or companion-mode title id); null before anything is loaded. */
+  /** YouTube video id, companion-mode title id or file id (see `isFileId`); null before anything is loaded. */
   mediaId: string | null;
   playing: boolean;
   /** Seconds into the media at `refTime`. */
@@ -288,9 +288,16 @@ const optAt = (m: any): { at?: number } | null =>
   m.at === undefined ? {} : isNum(m.at) ? { at: m.at } : null;
 /** YouTube ids are 11 chars of [A-Za-z0-9_-]; companion ids are prefixed, e.g. "nf:80100172". */
 const MEDIA_ID = /^[A-Za-z0-9_:\-]{1,64}$/;
+/**
+ * Everyone opens their own copy of a video file, and the room only shares the
+ * timing: `file:<length in ms>-<token>`. The length lets a phone notice a
+ * different cut; nothing else in the id describes the file.
+ */
+const FILE_ID = /^file:[1-9]\d{0,8}-[a-z0-9]{1,16}$/;
+export const isFileId = (mediaId: string): boolean => FILE_ID.test(mediaId);
 const TRACK_NAME = /^[A-Za-z0-9_\-]{1,64}$/;
 const isMediaId = (x: unknown): x is string =>
-  isStr(x) && MEDIA_ID.test(x) && (!x.includes(":") || isValidCompanionId(x));
+  isStr(x) && MEDIA_ID.test(x) && (!x.includes(":") || isFileId(x) || isValidCompanionId(x));
 
 const isVersion = (x: unknown): x is number => isNum(x) && Number.isSafeInteger(x) && x >= 0;
 const isReportPos = (x: unknown): x is number => isNum(x) && x >= 0 && x <= MAX_REPORT_POS;
