@@ -426,7 +426,7 @@ void main() {
       find.byType(TextField),
       'https://youtu.be/dQw4w9WgXcQ',
     );
-    await tester.tap(find.text('Play for everyone'));
+    await tester.tap(find.text('Load for everyone'));
     await tester.pump();
     expect(client.sent.single, Outgoing.load('dQw4w9WgXcQ'));
     expect(find.text('Watch on YouTube'), findsOneWidget);
