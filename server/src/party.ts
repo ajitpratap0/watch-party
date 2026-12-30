@@ -22,6 +22,10 @@ import {
   type VoicePeer,
 } from "./protocol";
 import type { Env } from "./env";
+import {
+  HOLD_BURST, HOLD_MAX_MS, HOLD_PER_SEC, activeHold, canStartHold, holdDeadline, holdUsers,
+  pauseForHold, resumeFromHold, withoutWaiting, type Hold,
+} from "./hold";
 import { applyWatch, liveSignal, watchSnapshot, type WatchMember } from "./watch";
 import { Sfu, SfuError, parseSessionDescription, parseTracks } from "./sfu";
 import { presenceJoin, presenceLeave, presenceSafely } from "./presence";
@@ -43,6 +47,8 @@ interface ConnState {
   react?: Bucket;
   /** Companion-mode "I'm at" reports (see AT_BURST). */
   reports?: Bucket;
+  /** Ad holds this connection may still start (see HOLD_BURST). */
+  holds?: Bucket;
   watch?: WatchMember;
   voice?: { sessionId: string; track: string; muted: boolean };
 }
@@ -88,23 +94,29 @@ export class PartyRoom extends Server<Env> {
   /** When the host was first seen absent; null while the host is present. */
   private hostAwaySince: number | null = null;
   private meta: RoomMeta | null = null;
+  /** Phones the paused room is waiting for; stale once the state moves on. */
+  private hold: Hold | null = null;
 
   async onStart() {
-    const [state, host, hostAwaySince, meta] = await Promise.all([
+    const [state, host, hostAwaySince, meta, hold] = await Promise.all([
       this.ctx.storage.get<PlaybackState>("state"),
       this.ctx.storage.get<string>("host"),
       this.ctx.storage.get<number>("hostAwaySince"),
       this.ctx.storage.get<RoomMeta>("meta"),
+      this.ctx.storage.get<Hold>("hold"),
     ]);
     // States stored before `mediaTitle` existed lack it.
     this.state = state ? { ...state, mediaTitle: state.mediaTitle ?? null } : initialState(Date.now());
     this.host = host ?? null;
     this.hostAwaySince = hostAwaySince ?? null;
     this.meta = meta ?? null;
+    this.hold = hold ?? null;
   }
 
-  /** The single alarm covers both host succession and live signal expiry. */
+  /** The single alarm covers host succession, live signal expiry and ad holds. */
   async onAlarm() {
+    const now = Date.now();
+    await this.endHold((_, until) => until <= now);
     const hostChanged = this.refreshHost();
     if (hostChanged) this.broadcastMembers();
     this.syncWatch({ hostChanged });
@@ -157,6 +169,7 @@ export class PartyRoom extends Server<Env> {
     this.send(conn, {
       t: "welcome",
       watchTogether: this.watchTogether,
+      holds: true,
       ...this.options,
       v: PROTOCOL_VERSION,
       you: user,
@@ -166,6 +179,8 @@ export class PartyRoom extends Server<Env> {
       voice: this.voicePeers(),
       now,
     });
+    const hold = activeHold(this.hold, this.state);
+    if (hold) this.send(conn, { t: "hold", version: hold.version, from: holdUsers(hold) });
     this.broadcastMembers(conn.id);
     this.syncWatch({ joined: conn.id, hostChanged });
   }
@@ -186,6 +201,8 @@ export class PartyRoom extends Server<Env> {
     this.broadcastMembers(undefined, conn.id);
     this.syncWatch({ exclude: conn.id, change: last ? { from: user, signal: watch?.signal } : undefined, hostChanged });
     if ((conn.state as ConnState | null)?.voice) this.broadcastVoice(conn.id);
+    // Don't keep the room waiting for a phone that has gone.
+    this.ctx.waitUntil(this.endHold((id) => id === conn.id));
   }
 
   /**
@@ -363,12 +380,17 @@ export class PartyRoom extends Server<Env> {
         if (msg.op === "countdown" && msg.version !== undefined && msg.version !== this.state.version) {
           return this.send(conn, { t: "err", code: "bad_message", msg: "playback changed" });
         }
-        await this.setState(applyControl(this.state, msg, now), me.user.id);
+        const held = activeHold(this.hold, this.state);
+        const next = applyControl(this.state, msg, now);
+        // Moving the held position keeps the room waiting; anything else ends the hold.
+        if (held && (msg.op === "seek" || msg.op === "rate")) await this.setHold({ ...held, version: next.version });
+        await this.setState(next, me.user.id);
         return;
       }
 
       case "hb": {
-        if (!this.isHost(me.user.id)) return;
+        // A report sent just before the hold must not start the room again.
+        if (!this.isHost(me.user.id) || activeHold(this.hold, this.state)) return;
         const corrected = applyHeartbeat(this.state, msg, now);
         if (corrected) await this.setState(corrected, me.user.id);
         return;
@@ -408,6 +430,27 @@ export class PartyRoom extends Server<Env> {
         this.setWatchMember(result.from, result.member);
         const signal = result.member.signal ?? accounts.get(result.from)?.signal;
         this.syncWatch({ change: { from: result.from, signal } });
+        return;
+      }
+
+      case "hold": {
+        if (!msg.on) return this.endHold((id) => id === conn.id, msg, this.isHost(me.user.id));
+        if (msg.version !== this.state.version) return;
+        const held = activeHold(this.hold, this.state);
+        if (held?.waiting[conn.id] || (!held && !canStartHold(this.state, now))) return;
+        const [ok, holds] = takeToken(me.holds ?? { tokens: HOLD_BURST, at: now }, now, HOLD_BURST, HOLD_PER_SEC);
+        conn.setState({ ...me, holds });
+        if (!ok) return;
+        const next = held ? null : pauseForHold(this.state, msg.pos, now);
+        const until = now + HOLD_MAX_MS;
+        // Named before the pause, so phones never show it as the host's.
+        await this.setHold({
+          version: next?.version ?? this.state.version,
+          waiting: { ...held?.waiting, [conn.id]: { user: me.user.id, until } },
+        });
+        if (next) await this.setState(next, me.user.id);
+        const alarm = await this.ctx.storage.getAlarm();
+        if (alarm === null || alarm > until) await this.ctx.storage.setAlarm(until);
         return;
       }
 
@@ -467,6 +510,26 @@ export class PartyRoom extends Server<Env> {
     if (wasNetflix) this.syncWatch();
   }
 
+  private async setHold(hold: Hold) {
+    this.hold = hold;
+    this.broadcastMsg({ t: "hold", version: hold.version, from: holdUsers(hold) });
+    await this.ctx.storage.put("hold", hold);
+  }
+
+  /** Stop waiting for some phones; the room plays again after the last one. */
+  private async endHold(gone: (conn: string, until: number) => boolean, done?: { pos?: number; at?: number }, byHost = false) {
+    const held = activeHold(this.hold, this.state);
+    if (!held) return;
+    const left = withoutWaiting(held, gone);
+    const before = Object.keys(held.waiting).length;
+    const after = Object.keys(left.waiting).length;
+    if (after === before) return;
+    if (after > 0) return this.setHold(left);
+    this.hold = null;
+    await this.ctx.storage.delete("hold");
+    await this.setState(resumeFromHold(this.state, Date.now(), done, byHost), Object.values(held.waiting)[0].user);
+  }
+
   private get watchTogether(): boolean {
     return this.env.WATCH_TOGETHER !== "false";
   }
@@ -494,6 +557,8 @@ export class PartyRoom extends Server<Env> {
     const now = Date.now();
     const presentHost = this.host && accounts.has(this.host) ? this.host : null;
     let next = this.hostAwaySince === null ? Infinity : this.hostAwaySince + this.hostGraceMs;
+    const held = activeHold(this.hold, this.state);
+    if (held) next = Math.min(next, holdDeadline(held));
     // Restrict even empty clearing frames to viewers who could see the old
     // request. A bystander should learn nothing from the timing of these frames.
     const recipients = new Set<string>();

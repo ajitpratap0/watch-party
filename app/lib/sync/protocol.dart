@@ -174,6 +174,7 @@ sealed class ServerMessage {
           chatOn: j.containsKey('chatOn') ? j['chatOn'] == true : null,
           voiceOn: j.containsKey('voiceOn') ? j['voiceOn'] == true : null,
           watchTogether: j['watchTogether'] == true,
+          holds: j['holds'] == true,
           serverNow: (j['now'] as num).toInt(),
         );
       case 'pong':
@@ -207,6 +208,11 @@ sealed class ServerMessage {
         );
       case 'watch':
         return WatchSnapshot.fromJson(j);
+      case 'hold':
+        return RoomHold(
+          version: j['version'] as int,
+          from: (j['from'] as List).cast<String>().toList(growable: false),
+        );
       case 'at':
         return PositionReport(
           version: j.containsKey('version') ? j['version'] as int : null,
@@ -232,6 +238,7 @@ class Welcome extends ServerMessage {
     this.chatOn,
     this.voiceOn,
     this.watchTogether = false,
+    this.holds = false,
     required this.serverNow,
   });
   final Member you;
@@ -243,6 +250,9 @@ class Welcome extends ServerMessage {
   final bool? chatOn;
   final bool? voiceOn;
   final bool watchTogether;
+
+  /// The server can pause the room while someone sees an ad.
+  final bool holds;
   final int serverNow;
 }
 
@@ -364,6 +374,16 @@ class WatchSnapshot extends ServerMessage {
   }
 }
 
+/// Who the room is waiting for, usually because YouTube is showing them an
+/// ad. It only applies while the playback state has this [version].
+class RoomHold extends ServerMessage {
+  const RoomHold({required this.version, required this.from});
+  final int version;
+
+  /// User ids.
+  final List<String> from;
+}
+
 /// Companion mode: a member's self-reported position [pos] ("I'm at
 /// 12:34"), as of server time [at].
 class PositionReport extends ServerMessage {
@@ -458,6 +478,22 @@ abstract final class Outgoing {
     'id': ?id,
     'delayMs': ?delayMs,
     'pos': ?pos,
+  };
+
+  /// This phone is stuck on an ad near [pos]; ask the room to wait.
+  static Map<String, Object?> hold(int version, {double? pos}) => {
+    't': 'hold',
+    'on': true,
+    'version': version,
+    'pos': ?pos,
+  };
+
+  /// This phone's video is moving again.
+  static Map<String, Object?> holdDone({double? pos, int? at}) => {
+    't': 'hold',
+    'on': false,
+    'pos': ?pos,
+    'at': ?at,
   };
 
   static Map<String, Object?> rate(double rate) => {
