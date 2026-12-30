@@ -1,0 +1,7 @@
+<resources>
+    <string name="chat_room">Watch room</string>
+    <string name="chat_hint">Message the room</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_not_sent">Not sent. Try again or open the room.</string>
+    <string name="chat_closed">You’ve left this room. Open the app to rejoin.</string>
+</resources>
