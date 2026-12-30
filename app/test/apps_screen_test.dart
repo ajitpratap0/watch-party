@@ -17,6 +17,8 @@ void main() {
     addTearDown(tester.view.reset);
     final prefs = await testPrefs();
     await tester.pumpWidget(app(prefs, const Scaffold(body: AppsScreen())));
+    // Past the country row.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);

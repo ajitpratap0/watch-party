@@ -93,6 +93,86 @@ class StreamingApp {
     foreground: Color(0xFF3A2300),
     blurb: 'Live football, cricket & originals',
   );
+  static const disneyPlus = StreamingApp(
+    id: 'disneyplus',
+    name: 'Disney+',
+    initials: 'D+',
+    background: Color(0xFFA9C7FF),
+    foreground: Color(0xFF0B1E5B),
+    blurb: 'Disney, Pixar, Marvel and Star Wars',
+  );
+  static const hboMax = StreamingApp(
+    id: 'hbomax',
+    name: 'HBO Max',
+    initials: 'HB',
+    background: Color(0xFFD3C4FF),
+    foreground: Color(0xFF2A1066),
+    blurb: 'HBO series, films and specials',
+  );
+  static const willow = StreamingApp(
+    id: 'willow',
+    name: 'Willow',
+    initials: 'WL',
+    background: Color(0xFFB8E6A8),
+    foreground: Color(0xFF123B0A),
+    blurb: 'Live cricket in the US and Canada',
+  );
+  static const skyGo = StreamingApp(
+    id: 'skygo',
+    name: 'Sky Go',
+    initials: 'SG',
+    background: Color(0xFF9FDCF5),
+    foreground: Color(0xFF06324A),
+    blurb: 'Sky channels and live sport',
+  );
+  static const now = StreamingApp(
+    id: 'now',
+    name: 'NOW',
+    initials: 'NW',
+    background: Color(0xFF8CE3D6),
+    foreground: Color(0xFF06372F),
+    blurb: 'Sky shows and live sport passes',
+  );
+  static const kayo = StreamingApp(
+    id: 'kayo',
+    name: 'Kayo Sports',
+    initials: 'KS',
+    background: Color(0xFF9BEBB4),
+    foreground: Color(0xFF07391A),
+    blurb: 'Live cricket and other sport in Australia',
+  );
+  static const shahid = StreamingApp(
+    id: 'shahid',
+    name: 'Shahid',
+    initials: 'SH',
+    background: Color(0xFFA6E8E0),
+    foreground: Color(0xFF063A38),
+    blurb: 'Arabic series, films and live TV',
+  );
+  static const starzPlay = StreamingApp(
+    id: 'starzplay',
+    name: 'STARZPLAY',
+    initials: 'SZ',
+    background: Color(0xFFFFC5DE),
+    foreground: Color(0xFF560A30),
+    blurb: 'Series, films and live sport in the Gulf',
+  );
+  static const osnPlus = StreamingApp(
+    id: 'osnplus',
+    name: 'OSN+',
+    initials: 'O+',
+    background: Color(0xFFFFCFA3),
+    foreground: Color(0xFF4A2400),
+    blurb: 'HBO, Arabic and Turkish series',
+  );
+  static const cricbuzz = StreamingApp(
+    id: 'cricbuzz',
+    name: 'Cricbuzz',
+    initials: 'CB',
+    background: Color(0xFFA5E3C4),
+    foreground: Color(0xFF063826),
+    blurb: 'Live cricket in the Gulf',
+  );
 
   /// Everyone plays their own copy of a video file inside Yapcorn. Not a
   /// service, so it isn't in [all].
@@ -116,7 +196,7 @@ class StreamingApp {
     blurb: '',
   );
 
-  /// In the order the create-room grid shows them.
+  /// Every service. `AppRegion` decides which come first in each country.
   static const all = [
     jioHotstar,
     netflix,
@@ -125,6 +205,16 @@ class StreamingApp {
     appleTv,
     zee5,
     sonyLiv,
+    disneyPlus,
+    hboMax,
+    willow,
+    skyGo,
+    now,
+    kayo,
+    shahid,
+    starzPlay,
+    osnPlus,
+    cricbuzz,
   ];
 
   /// The app a room names, or [unknown] when a newer build added it.

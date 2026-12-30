@@ -250,11 +250,16 @@ Worker refuses to create a `file` room.
 
 ### Companion playback
 
-Netflix, Prime Video, JioHotstar, Apple TV, Zee5 and SonyLIV use the
+Every service except YouTube uses the
 [companion registry](../app/lib/apps/companion.dart), mirrored in
 [the Worker](../server/src/companion.ts). IDs contain a service prefix and a
 reference such as `nf:80100172`. Known title references can open a title URL.
 Other references use title search or the service home page.
+
+[App regions](../app/lib/apps/app_region.dart) decide which services are listed
+first, from the phone's country setting and clock or a choice on the Apps
+screen. The Worker rejects services it does not know, so deploy it before
+releasing an app build that adds one.
 
 Each person opens the service with their own account and presses play when
 the shared countdown ends. The default start is 3.5 seconds after server
