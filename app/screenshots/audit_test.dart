@@ -1,4 +1,6 @@
 // Renders every screen, sheet and dialog at 3x to $SHOTS (default /tmp/shots).
+// GUIDES=1 also prints accessibility misses (tap size, labels, contrast). Items cut
+// off by a scroll edge and disabled buttons show up too; ignore those.
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -546,6 +548,20 @@ void main() {
       } catch (e) {
         // ignore: avoid_print
         print('STEP FAILED $name: ${'$e'.split('\n').first}');
+      }
+      if (Platform.environment['GUIDES'] == '1') {
+        final handle = t.ensureSemantics();
+        await t.pump();
+        for (final (label, g) in <(String, AccessibilityGuideline)>[
+          ('tap size', androidTapTargetGuideline),
+          ('label', labeledTapTargetGuideline),
+          ('contrast', textContrastGuideline),
+        ]) {
+          final r = await g.evaluate(t);
+          // ignore: avoid_print
+          if (!r.passed) print('GUIDE $name | $label | ${r.reason}');
+        }
+        handle.dispose();
       }
       await t.runAsync(() async {
         final img =

@@ -74,18 +74,39 @@ void main() {
     for (final disclosure in [
       'off by default',
       'everyone on this device',
-      'Firebase',
-      'installation identifiers',
+      'Google Firebase',
+      'Sentry',
+      'random installation number',
       'app interactions',
-      'crash reports',
-      'device information',
-      'performance timing',
-      'restart',
+      'kind of crash',
+      'phone model',
+      'how long room requests take',
+      'Never chat, names or room codes',
       'reports already sent',
     ]) {
       expect(find.textContaining(disclosure), findsWidgets, reason: disclosure);
     }
     expect(requests, isEmpty);
+  });
+
+  testWidgets('leaves diagnostics out when there is nowhere to send them', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TelemetrySettings(
+            analytics: false,
+            diagnostics: null,
+            onChanged: ({required analytics, required diagnostics}) async =>
+                true,
+          ),
+        ),
+      ),
+    );
+    expect(find.text(usage), findsOneWidget);
+    expect(find.text(diagnostics), findsNothing);
+    expect(find.textContaining('Sentry'), findsNothing);
   });
 
   testWidgets('either choice can be changed without changing the other', (

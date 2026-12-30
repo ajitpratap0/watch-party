@@ -546,7 +546,7 @@ release ID, recipients, build assignments and download links private. To stop
 distribution, pause invitations, withdraw access and notify the group.
 Withdrawing a download leaves installed copies on devices.
 
-## Optional Firebase reporting
+## Optional reporting
 
 In an Android release, open **Profile → Optional sharing**.
 The choices are stored on the device and apply across account changes.
@@ -556,15 +556,23 @@ both off. Never require sharing as a condition of beta access.
 | Choice | What the app submits | What to check |
 |---|---|---|
 | Usage analytics | Attempts to create or look up a room. The two event names are `room_create_attempt` and `room_lookup_attempt`, without parameters. | These count attempts, including lookups that return no room. The SDK also records standard app events. Screen reporting and advertising consent stay off. |
-| Diagnostics | Crashlytics reports and Performance Monitoring. Flutter error callbacks pass a fixed category and the reporting site. The two manual traces are `room_create` and `room_lookup`. | Native reports can include device, build and stack details. Performance also measures lifecycle and rendering. Leave the automatic network plugin out because room paths contain codes. |
+| Diagnostics | Crashes, freezes and unhandled errors in the app and in Android code, app sessions, and two timings, `room_create` and `room_lookup`, all to Sentry. | A report holds the error type, code locations, phone model, Android and app version. Messages, breadcrumbs, requests, user details and the phone's own name are removed on the phone. Room addresses contain codes, so requests are never followed. |
 
-Firebase can associate reports with installation identifiers. Never add user
+Both services can group reports by a random installation number. Never add user
 IDs, exception text, response bodies, chat, URLs, titles, tokens or invitation
 codes to custom events, traces or errors. SDK-generated records need their
 own review on the [candidate](candidate-run.md#optional-sharing).
-Turning sharing off cannot retract reports already sent. Crashlytics may
-buffer reports locally while disabled. The app requests a discard before
-a new grant. Confirm the result after restart on a controlled build.
+Turning sharing off cannot retract reports already sent. It closes Sentry and
+deletes its unsent reports and installation number from the phone, and the
+same happens before a new grant. Confirm the result after restart on a
+controlled build.
+
+Sentry needs a client address at build time:
+`--dart-define=SENTRY_DSN=...`. It can submit reports but not read them. Without
+it the app runs normally and leaves the Diagnostics switch out. The filters are `SentryDiagnostics.scrub`
+for Dart and `DiagnosticsBridge.scrub` for Android; a new field stays out of
+Dart reports until it is added there. R8 shortens Java and Kotlin names in a release build:
+keep `build/app/outputs/mapping/release/mapping.txt` with each candidate to read them.
 
 Android backup rules exclude the consent DataStore and selected SDK
 preferences and report files. Recheck the paths after SDK updates. Test
@@ -583,8 +591,7 @@ a separate signed review. Use `FIREBASE_ANALYTICS_WITHOUT_ADID=true` for
 the iOS Swift package build, as in CI.
 
 See [Analytics collection](https://firebase.google.com/docs/analytics/configure-data-collection),
-[Crashlytics opt-in](https://firebase.google.com/docs/crashlytics/android/customize-crash-reports)
-and [Android Performance](https://firebase.google.com/docs/perf-mon/get-started-android).
+and [Sentry for Flutter](https://docs.sentry.io/platforms/dart/guides/flutter/).
 
 ## Install a test build
 
