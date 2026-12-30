@@ -1,0 +1,14 @@
+{
+  "android.permission.INTERNET": "Connect to rooms, chat, calls and YouTube.",
+  "android.permission.ACCESS_NETWORK_STATE": "Notice lost connections and reconnect.",
+  "android.permission.ACCESS_WIFI_STATE": "Used by the calling library to follow network changes.",
+  "android.permission.CHANGE_NETWORK_STATE": "Used by the calling library to pick a working network.",
+  "android.permission.RECORD_AUDIO": "Room calls. Asked only when someone joins voice.",
+  "android.permission.MODIFY_AUDIO_SETTINGS": "Route call audio to the speaker or headset.",
+  "android.permission.BLUETOOTH_CONNECT": "Use a Bluetooth headset in a call.",
+  "android.permission.POST_NOTIFICATIONS": "Invites from friends. Optional.",
+  "android.permission.WAKE_LOCK": "Used by Firebase Messaging to finish handling a notification.",
+  "com.google.android.c2dm.permission.RECEIVE": "Receive notifications through Firebase Messaging.",
+  "com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE": "Added by Firebase Analytics, which is off unless someone opts in.",
+  "app.watchparty.watch_party.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION": "Internal protection added by AndroidX."
+}
