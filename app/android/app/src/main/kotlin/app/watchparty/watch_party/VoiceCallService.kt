@@ -1,0 +1,201 @@
+package app.watchparty.watch_party
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+
+/**
+ * Keeps the microphone and the room connection alive while the viewer watches
+ * in another app. Android silences background capture without it. WebRTC stays
+ * in Flutter; this service only holds the process and shows the notification.
+ */
+class VoiceCallService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_MUTE, ACTION_LEAVE -> {
+                val bridge = bridge
+                if (bridge == null) stopSelf() else bridge.send(intent.action!!)
+            }
+            else -> startInForeground(VoiceNotice.from(intent))
+        }
+        // The call lives in the Flutter engine. A restarted process has none.
+        return START_NOT_STICKY
+    }
+
+    private fun startInForeground(notice: VoiceNotice) {
+        try {
+            val notification = notification(notice)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            current = this
+        } catch (e: RuntimeException) {
+            // Refused if the viewer left before this ran, or without microphone
+            // access. Voice continues in the foreground; resuming tries again.
+            Log.w("VoiceCallService", "not started (${e.javaClass.simpleName})")
+            stopSelf()
+        }
+    }
+
+    /** Android asks for a plain notify when only the text changes. */
+    private fun update(notice: VoiceNotice) {
+        getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(notice))
+    }
+
+    private fun notification(notice: VoiceNotice): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Voice chat", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "While you’re in voice, including in other apps"
+                    setShowBadge(false)
+                },
+            )
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this).setPriority(Notification.PRIORITY_LOW)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
+        val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
+            PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+        return builder
+            .setSmallIcon(R.drawable.ic_stat_voice)
+            .setContentTitle(notice.title)
+            .setContentText(notice.text)
+            .setContentIntent(open)
+            .setCategory(Notification.CATEGORY_CALL)
+            // Android otherwise folds chat and voice together, which hides Reply.
+            .setGroup(CHANNEL_ID)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            // Holds no names, room code or chat.
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(action(if (notice.muted) "Unmute" else "Mute", ACTION_MUTE))
+            .addAction(action("Leave voice", ACTION_LEAVE))
+            .build()
+    }
+
+    private fun action(label: String, name: String): Notification.Action {
+        val intent = Intent(this, VoiceCallService::class.java).setAction(name)
+        val pending = PendingIntent.getService(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat_voice), label, pending)
+            .build()
+    }
+
+    /** Swiping the app away ends its engine, so the call has ended too. */
+    override fun onTaskRemoved(rootIntent: Intent?) = stopSelf()
+
+    override fun onDestroy() {
+        if (current === this) current = null
+        super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_MUTE = "toggleMute"
+        const val ACTION_LEAVE = "leave"
+        private const val CHANNEL_ID = "voice_call"
+        private const val NOTIFICATION_ID = 4201
+
+        // Service and engine share the main thread of one process.
+        private var current: VoiceCallService? = null
+        private var bridge: VoiceCallBridge? = null
+
+        fun attach(value: VoiceCallBridge) {
+            bridge = value
+        }
+
+        fun detach(value: VoiceCallBridge) {
+            if (bridge === value) bridge = null
+        }
+
+        fun show(context: Context, notice: VoiceNotice): Boolean {
+            current?.let {
+                it.update(notice)
+                return true
+            }
+            return try {
+                // Not startForegroundService: a quick leave would then crash the
+                // app, and microphone services must start from the foreground anyway.
+                context.startService(notice.into(Intent(context, VoiceCallService::class.java))) != null
+            } catch (_: IllegalStateException) {
+                false
+            }
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, VoiceCallService::class.java))
+        }
+    }
+}
+
+data class VoiceNotice(val title: String, val text: String, val muted: Boolean) {
+    fun into(intent: Intent): Intent =
+        intent.putExtra("title", title).putExtra("text", text).putExtra("muted", muted)
+
+    companion object {
+        fun from(intent: Intent?) = VoiceNotice(
+            intent?.getStringExtra("title") ?: "Voice chat",
+            intent?.getStringExtra("text").orEmpty(),
+            intent?.getBooleanExtra("muted", false) ?: false,
+        )
+    }
+}
+
+/** Connects one Flutter engine to [VoiceCallService]. */
+class VoiceCallBridge(private val context: Context, messenger: BinaryMessenger) : MethodChannel.MethodCallHandler {
+    private val channel = MethodChannel(messenger, "app.watchparty/voice_call")
+
+    init {
+        channel.setMethodCallHandler(this)
+        VoiceCallService.attach(this)
+    }
+
+    fun send(action: String) = channel.invokeMethod(action, null)
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "show" -> result.success(
+                VoiceCallService.show(
+                    context,
+                    VoiceNotice(
+                        call.argument<String>("title").orEmpty(),
+                        call.argument<String>("text").orEmpty(),
+                        call.argument<Boolean>("muted") == true,
+                    ),
+                ),
+            )
+            "stop" -> {
+                VoiceCallService.stop(context)
+                result.success(null)
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    /** The engine owns the call, so its end also ends the service. */
+    fun dispose() {
+        channel.setMethodCallHandler(null)
+        VoiceCallService.detach(this)
+        VoiceCallService.stop(context)
+    }
+}

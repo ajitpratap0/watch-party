@@ -21,6 +21,8 @@ class MainActivity : FlutterActivity() {
     private var shareChannel: MethodChannel? = null
     private var networkChannel: EventChannel? = null
     private var networkChanges: NetworkChanges? = null
+    private var voiceCall: VoiceCallBridge? = null
+    private var roomChat: RoomChatBridge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Flutter plugins can inspect the launch intent during super.onCreate.
@@ -86,6 +88,8 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        voiceCall = VoiceCallBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        roomChat = RoomChatBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         // TV mode's clock stays readable while the title runs. The flag belongs to
         // this window, so Android ignores it in the background and drops it on exit.
         MethodChannel(
@@ -115,6 +119,10 @@ class MainActivity : FlutterActivity() {
         shareChannel?.setMethodCallHandler(null)
         shareChannel = null
         shares.setScope(null)
+        voiceCall?.dispose()
+        voiceCall = null
+        roomChat?.dispose()
+        roomChat = null
         networkChannel?.setStreamHandler(null)
         networkChanges?.onCancel(null)
         networkChannel = null
