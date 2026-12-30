@@ -10,6 +10,31 @@ const maxMembers = 8;
 /// after an `err` with code [ErrorCodes.roomFull].
 const roomFullCloseCode = 4002;
 
+/// Why the server closed a room to this account for good. Mirrors
+/// TURNED_AWAY_CLOSE_CODES: an `err` carries [code], then the socket closes.
+enum RoomClosure {
+  removed('removed', 4003),
+  ended('party_ended', 4004),
+  unavailable('unavailable', 4005);
+
+  const RoomClosure(this.code, this.closeCode);
+  final String code;
+  final int closeCode;
+
+  static RoomClosure? of({String? code, int? closeCode}) {
+    for (final c in values) {
+      if (c.code == code || c.closeCode == closeCode) return c;
+    }
+    return null;
+  }
+}
+
+/// A room lookup showed that connecting again can't help.
+class RoomClosedException implements Exception {
+  const RoomClosedException(this.reason);
+  final RoomClosure reason;
+}
+
 /// The reactions anyone can send (server REACTIONS); anything else is refused.
 const reactions = ['❤️', '😂', '😮', '😢', '🔥', '👏', '🎉', '👍'];
 
@@ -174,6 +199,10 @@ sealed class ServerMessage {
           chatOn: j.containsKey('chatOn') ? j['chatOn'] == true : null,
           voiceOn: j.containsKey('voiceOn') ? j['voiceOn'] == true : null,
           watchTogether: j['watchTogether'] == true,
+          creator: switch (j['creator']) {
+            final String id => id,
+            _ => null,
+          },
           serverNow: (j['now'] as num).toInt(),
         );
       case 'pong':
@@ -232,6 +261,7 @@ class Welcome extends ServerMessage {
     this.chatOn,
     this.voiceOn,
     this.watchTogether = false,
+    this.creator,
     required this.serverNow,
   });
   final Member you;
@@ -243,6 +273,9 @@ class Welcome extends ServerMessage {
   final bool? chatOn;
   final bool? voiceOn;
   final bool watchTogether;
+
+  /// Who made the room; null from an older server.
+  final String? creator;
   final int serverNow;
 }
 

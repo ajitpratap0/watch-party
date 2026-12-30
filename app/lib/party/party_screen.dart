@@ -19,6 +19,10 @@ import '../links/netflix_share_prompt.dart';
 import '../links/netflix_shares.dart';
 import '../prefs/app_prefs.dart';
 import '../push/push_service.dart';
+import '../safety/block_list.dart';
+import '../safety/people_sheet.dart';
+import '../safety/person_sheet.dart';
+import '../safety/room_closed_view.dart';
 import '../sync/drift_stats.dart';
 import '../sync/party_client.dart';
 import '../sync/protocol.dart';
@@ -213,6 +217,8 @@ class _PartyScreenState extends State<_ActiveRoom> {
   late YoutubePlayerController player;
   late PlayerSync sync;
   late final CloudflareVoice voice;
+  late final _blocks = BlockList(_screen.api);
+  Timer? _blocksRetry;
   late final VoiceAvailability _voiceAvailability;
   bool get _accountCurrent => mounted && widget.isCurrent();
   final _chatInput = TextEditingController();
@@ -274,12 +280,30 @@ class _PartyScreenState extends State<_ActiveRoom> {
     _voiceAvailability = VoiceAvailability(session, _screen.api.voiceEnabled)
       ..addListener(_onVoiceAvailability);
     session.addListener(_onSession);
+    _blocks.addListener(_onBlocks);
+    unawaited(_loadBlocks());
     _roomFeedback = session.client.messages.listen(_onRoomFeedback);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _checkHealth());
     // First time in a room: a good moment to ask for invite notifications.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_accountCurrent) PushScope.maybeOf(context)?.requestPermissionOnce();
     });
+  }
+
+  void _onBlocks() => session.hidePeople(_blocks.ids);
+
+  /// Blocked people's words must not appear because one request failed.
+  Future<void> _loadBlocks([int retrySeconds = 2]) async {
+    try {
+      await _blocks.load();
+    } catch (e) {
+      // 404: a server from before blocking existed.
+      if (!mounted || (e is ApiException && e.status == 404)) return;
+      _blocksRetry = Timer(
+        Duration(seconds: retrySeconds),
+        () => _loadBlocks(math.min(retrySeconds * 2, 60)),
+      );
+    }
   }
 
   YoutubePlayerController _newPlayer() =>
@@ -337,6 +361,8 @@ class _PartyScreenState extends State<_ActiveRoom> {
     unawaited(_roomFeedback?.cancel());
     _voiceAvailability.dispose();
     session.removeListener(_onSession);
+    _blocksRetry?.cancel();
+    _blocks.dispose();
     session.voice = null;
     sync.dispose();
     unawaited(voice.dispose());
@@ -512,7 +538,10 @@ class _PartyScreenState extends State<_ActiveRoom> {
           _pendingChat = null;
         }
       case ServerError():
-        if (message.code == ErrorCodes.roomFull) return;
+        if (message.code == ErrorCodes.roomFull ||
+            RoomClosure.of(code: message.code) != null) {
+          return;
+        }
         _chatUnknown(announce: false);
         final text = switch (message.code) {
           ErrorCodes.rateLimited =>
@@ -652,6 +681,47 @@ class _PartyScreenState extends State<_ActiveRoom> {
     );
   }
 
+  void _showPerson(Member person, [String? message]) {
+    if (!_accountCurrent || person.id == session.me?.id) return;
+    final sheet = _accountOverlay(
+      (_, _) => ListenableBuilder(
+        listenable: session,
+        builder: (_, _) => PersonSheet(
+          api: _screen.api,
+          blocks: _blocks,
+          person: person,
+          roomCode: _screen.code,
+          message: message,
+          canRemove: () => session.canRemove(person.id),
+        ),
+      ),
+    );
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => sheet,
+    );
+  }
+
+  void _showPeople() {
+    if (!_accountCurrent) return;
+    final sheet = _accountOverlay(
+      (_, _) => PeopleSheet(
+        api: _screen.api,
+        session: session,
+        blocks: _blocks,
+        onPerson: _showPerson,
+      ),
+    );
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => sheet,
+    );
+  }
+
   void _showRemote() {
     if (!_accountCurrent) return;
     final sheet = _accountOverlay((_, _) => _RemoteSheet(session: session));
@@ -704,6 +774,8 @@ class _PartyScreenState extends State<_ActiveRoom> {
       onStats: _showStats,
       onInvite: _showInvite,
       onPassRemote: _showRemote,
+      onPeople: _showPeople,
+      onMessageAction: (m) => _showPerson(m.from, m.text),
     );
   }
 }
@@ -729,6 +801,7 @@ class RoomView extends StatelessWidget {
     required this.onInvite,
     required this.onPassRemote,
     this.onReviewChat,
+    this.onPeople,
     this.onMessageAction,
     this.onChatViewportChanged,
     this.playerRecovery,
@@ -745,6 +818,9 @@ class RoomView extends StatelessWidget {
   final TextEditingController videoInput;
   final VoidCallback onSend;
   final VoidCallback? onReviewChat;
+
+  /// Opens the list of people with report, block, remove and end room.
+  final VoidCallback? onPeople;
   final ValueChanged<ChatMessage>? onMessageAction;
 
   /// Scroll and viewport changes are a cue to check visibility. A built
@@ -794,6 +870,9 @@ class RoomView extends StatelessWidget {
       listenable: session,
       builder: (context, _) {
         if (session.roomFull) return RoomFullView(title: title);
+        if (session.closure case final reason?) {
+          return RoomClosedView(reason: reason, title: title);
+        }
         // Scaffold removes the consumed keyboard inset from its body.
         final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
         return Scaffold(
@@ -1003,6 +1082,7 @@ class RoomView extends StatelessWidget {
                           health: health,
                           onStats: onStats,
                           onInvite: onInvite,
+                          onPeople: onPeople,
                         ),
                       ),
                     if (!session.ready)
@@ -1135,6 +1215,7 @@ class _RoomHeader extends StatelessWidget {
     required this.health,
     required this.onStats,
     required this.onInvite,
+    this.onPeople,
   });
   final String title;
   final StreamingApp app;
@@ -1142,6 +1223,7 @@ class _RoomHeader extends StatelessWidget {
   final ValueListenable<SyncHealth> health;
   final VoidCallback onStats;
   final VoidCallback onInvite;
+  final VoidCallback? onPeople;
 
   @override
   Widget build(BuildContext context) {
@@ -1190,6 +1272,12 @@ class _RoomHeader extends StatelessWidget {
               MediaQuery.sizeOf(context).width >= 370 &&
               MediaQuery.textScalerOf(context).scale(14) <= 20)
             _Crew(session: session),
+          if (onPeople != null)
+            IconButton(
+              icon: const Icon(Icons.shield_outlined),
+              tooltip: 'People and safety',
+              onPressed: onPeople,
+            ),
           IconButton(
             icon: const Icon(Icons.query_stats),
             tooltip: 'Sync stats',

@@ -16,6 +16,8 @@ Cloudflare Realtime carries the optional voice call.
 | Playback, host and room policy | The room's [Durable Object](../server/src/party.ts) | A snapshot in [PartySession](../app/lib/party/party_session.dart) |
 | Membership | Live party sockets, deduplicated by user ID | The latest welcome and member list |
 | Friends and device registrations | D1 through [friends](../server/src/friends.ts), [presence](../server/src/presence.ts) and [push](../server/src/push.ts) | Refreshed lists, invite targets and registration state |
+| Blocks and reports | D1 through [safety](../server/src/safety.ts) | The blocked list, used to hide chat, reactions and voice |
+| Account deletion | The Worker's [eraseAccount](../server/src/account.ts), then Firebase Auth | Nothing |
 | Clock offset and player drift | Each phone's [ClockSync](../app/lib/sync/clock.dart) and [PlayerSync](../app/lib/party/player_sync.dart) | Measurements and corrections for that device |
 | Voice session ownership | The room's Durable Object, with audio through [Realtime](../server/src/sfu.ts) | A peer connection, microphone track and subscribed remote tracks |
 | Saved services and remembered rooms | [Local preferences](../app/lib/prefs/app_prefs.dart) | Choices local to that installation |
@@ -77,6 +79,28 @@ requires a string. The create response still identifies the creator.
 The preview omits `createdAt` and `live`, and uses `Cache-Control: private, no-store`.
 The [compatibility tests](../app/test/party_preview_test.dart) cover both response formats.
 Only the Worker can ask the Durable Object for its internal snapshot.
+
+### Blocking, removing and ending
+
+| Action | Who can do it | Effect |
+| --- | --- | --- |
+| Block | Anyone, on anyone else | Ends the friendship. The blocked person can't add the blocker or enter rooms the blocker created. |
+| Remove | The creator, or the present remote holder except on the creator | Closes that account's sockets and voice, and refuses it until the room ends. |
+| End room | The creator | Closes the room for everyone. The code stops working for good. |
+
+In a room that someone else created, a block hides the blocked person's chat,
+reactions and voice on the blocker's phone. The server still sends them, and
+the blocked person still sees and hears the blocker. People blocked by a
+room's creator are told only that the room is unavailable.
+
+The server sends an `err` and then closes the socket with 4003 (`removed`),
+4004 (`party_ended`) or 4005 (`unavailable`). An app that knows these stops
+reconnecting. Older apps retry and are refused each time.
+[Server tests](../server/test/safety.test.ts) and [app tests](../app/test/safety_test.dart)
+cover these rules.
+
+Chat isn't stored, so a report carries the message text that the reporter's
+phone supplied. Treat it as a claim, not proof.
 
 ### Entering the room
 

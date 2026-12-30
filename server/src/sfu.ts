@@ -153,6 +153,13 @@ export class Sfu {
     return this.call<Record<string, unknown>>("PUT", `/sessions/${sessionId}/tracks/close`, body, true);
   }
 
+  /** Stop all media sent and received by a session, without its owner's help. */
+  async stopSession(sessionId: string) {
+    const { tracks } = await this.call<{ tracks?: unknown }>("GET", `/sessions/${sessionId}`);
+    const mids = Array.isArray(tracks) ? tracks.map((t) => t?.mid).filter((mid) => typeof mid === "string" && mid) : [];
+    if (mids.length) await this.closeTracks(sessionId, { tracks: mids.map((mid: string) => ({ mid })), force: true });
+  }
+
   /** STUN always; TURN too when a TURN key is configured. */
   async iceServers(): Promise<unknown[]> {
     const stun = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.cloudflare.com:53"] }];

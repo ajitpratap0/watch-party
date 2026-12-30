@@ -25,6 +25,9 @@ function linkChannel(env: Pick<Env, "WP_ANDROID_BETA">): keyof typeof APPS | und
   return env.WP_ANDROID_BETA === "true" ? "beta" : undefined;
 }
 
+/** The name people see on public pages. */
+export const appName = (env: Pick<Env, "WP_ANDROID_BETA">) => APPS[linkChannel(env) ?? "production"].name;
+
 /** Party codes: 8 chars, the server's alphabet (no 0/O, 1/I/L). */
 const CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 
@@ -97,7 +100,7 @@ interface Landing {
   noApp?: boolean;
 }
 
-const STYLE = `
+export const STYLE = `
 :root{color-scheme:dark;--bg:#0f0d1b;--card:rgba(255,255,255,.06);--ring:rgba(255,255,255,.12);--fg:#fff8ef;--muted:#bcb9d0;--accent:#ffb477;--lilac:#c6b6ff}
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}body{min-height:100dvh}
@@ -154,7 +157,7 @@ ${note}
 </html>`;
 }
 
-const HTML_HEADERS = {
+export const HTML_HEADERS = {
   "content-type": "text/html; charset=utf-8",
   "content-security-policy":
     "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",

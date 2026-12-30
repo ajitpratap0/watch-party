@@ -48,6 +48,11 @@ String? _inviteCode(String link) {
   }
 }
 
+String _lookupError(Object error) => switch (error) {
+  ApiException(status: 410) => 'That room has ended',
+  _ => 'Couldn’t reach SyncRoom. Check your connection.',
+};
+
 /// Ways into a room, shared by the home, friends and room screens.
 abstract final class RoomFlow {
   static Future<void> create(
@@ -81,7 +86,7 @@ abstract final class RoomFlow {
       party = await api.getParty(c);
     } catch (e) {
       if (!context.mounted || !current()) return null;
-      return 'Couldn’t reach SyncRoom. Check your connection.';
+      return _lookupError(e);
     }
     if (!context.mounted || !current()) return null;
     if (party == null) return 'No room with that code';
@@ -192,8 +197,8 @@ class _CodeSheetState extends State<_CodeSheet> {
     try {
       party = await widget.api.getParty(c);
       if (party == null) error = 'No room with that code';
-    } catch (_) {
-      error = 'Couldn’t reach SyncRoom. Check your connection.';
+    } catch (e) {
+      error = _lookupError(e);
     }
     if (!mounted ||
         request != _request ||

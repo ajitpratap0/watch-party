@@ -12,6 +12,8 @@ import '../build_config.dart';
 import '../sync/drift.dart';
 import '../prefs/app_prefs.dart';
 import '../push/push_service.dart';
+import '../safety/blocked_people_screen.dart';
+import '../safety/person_sheet.dart' show confirmSafety;
 import '../telemetry/telemetry.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
@@ -77,6 +79,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Future<void> _deleteAccount(User user) async {
+    final prefs = PrefsScope.of(context);
+    final auth = widget.auth;
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await confirmSafety(
+      context,
+      title: 'Delete your account?',
+      body:
+          'Your name, friends, blocked people and the rooms you created are '
+          'deleted now, and those rooms end for everyone in them. '
+          'This can’t be undone.\n\n'
+          'Reports about you or by you are kept for a limited time, as the '
+          'Privacy Policy explains.'
+          '${user.isAnonymous ? '' : '\n\nGoogle will ask you to confirm it’s you.'}',
+      action: 'Delete account',
+    );
+    if (!ok || !mounted) return;
+    bool? removed;
+    await _run(() async {
+      try {
+        removed = await auth.deleteAccount(widget.api.deleteAccount);
+      } finally {
+        final current = auth.user;
+        if (current != null) await prefs.bindAccount(current.uid);
+      }
+    });
+    if (removed == null) return;
+    if (messenger.mounted) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            removed! ? 'Your account is deleted.' : 'Your SyncRoom data is deleted, but the sign-in record couldn’t be removed.',
+          ),
+        ),
+      );
+    }
+    if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  void _showBlocked() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => BlockedPeopleScreen(api: widget.api),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -102,6 +151,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           onEdit: user == null ? null : () => _editName(user),
           onLinkGoogle: () => _run(widget.auth.signInWithGoogle),
           onSignOut: user == null ? null : _signOut,
+          onBlocked: user == null ? null : _showBlocked,
+          onDelete: user == null ? null : () => _deleteAccount(user),
           errorColor: scheme.error,
           theme: theme,
         );
@@ -124,6 +175,8 @@ class ProfileView extends StatelessWidget {
     required this.onSignOut,
     required this.theme,
     required this.errorColor,
+    this.onBlocked,
+    this.onDelete,
     this.busy = false,
     this.error,
   });
@@ -134,6 +187,8 @@ class ProfileView extends StatelessWidget {
   final VoidCallback? onEdit;
   final VoidCallback onLinkGoogle;
   final VoidCallback? onSignOut;
+  final VoidCallback? onBlocked;
+  final VoidCallback? onDelete;
   final ThemeData theme;
   final Color errorColor;
   final bool busy;
@@ -273,6 +328,15 @@ class ProfileView extends StatelessWidget {
                       ),
                   ],
                   const SizedBox(height: SyncRoom.section),
+                  const SectionHeader('Privacy & safety'),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.block_rounded),
+                    title: const Text('Blocked people'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: busy ? null : onBlocked,
+                  ),
+                  const SizedBox(height: SyncRoom.section),
                   GlassCard(
                     radius: SyncRoom.radiusXl,
                     color: scheme.surfaceContainerLowest.withValues(alpha: 0.6),
@@ -291,6 +355,15 @@ class ProfileView extends StatelessWidget {
                         ),
                       ],
                     ),
+                  ),
+                  const SizedBox(height: SyncRoom.gutterSm),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: scheme.error,
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: busy ? null : onDelete,
+                    child: const Text('Delete account'),
                   ),
                 ],
               ),

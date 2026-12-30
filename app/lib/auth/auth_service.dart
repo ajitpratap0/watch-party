@@ -52,6 +52,17 @@ class AuthService {
     if (!googleAvailable) {
       throw UnsupportedError('Continue as a guest in the Android beta.');
     }
+    final credential = await _googleCredential();
+    // A guest who signs in with Google keeps their uid (and parties).
+    final current = _auth.currentUser;
+    if (current != null && current.isAnonymous) {
+      await current.linkWithCredential(credential);
+    } else {
+      await _auth.signInWithCredential(credential);
+    }
+  }
+
+  Future<OAuthCredential> _googleCredential() async {
     final google = GoogleSignIn.instance;
     if (!_googleReady) {
       await google.initialize(
@@ -62,19 +73,47 @@ class AuthService {
     final account = await google.authenticate();
     final idToken = account.authentication.idToken;
     if (idToken == null) throw StateError('Google returned no ID token');
-    final credential = GoogleAuthProvider.credential(idToken: idToken);
-    // A guest who signs in with Google keeps their uid (and parties).
-    final current = _auth.currentUser;
-    if (current != null && current.isAnonymous) {
-      await current.linkWithCredential(credential);
-    } else {
-      await _auth.signInWithCredential(credential);
-    }
+    return GoogleAuthProvider.credential(idToken: idToken);
   }
 
   /// Runs before sign-out while the ID token still works (push unregister).
   /// Failures don't block signing out.
   Future<void> Function()? beforeSignOut;
+
+  /// Deletes the account: [eraseData] clears the server, then Firebase drops
+  /// the sign-in record. Google users confirm who they are first, because
+  /// Firebase refuses to delete an account that signed in a while ago.
+  ///
+  /// Throws while nothing has been deleted, or when [eraseData] fails.
+  /// Returns false if the data is gone but Firebase kept the sign-in record.
+  Future<bool> deleteAccount(Future<void> Function() eraseData) async {
+    final user = _auth.currentUser;
+    if (user == null) throw StateError('not signed in');
+    if (!user.isAnonymous) {
+      await user.reauthenticateWithCredential(await _googleCredential());
+    }
+    await eraseData();
+    try {
+      await beforeSignOut?.call();
+    } catch (_) {}
+    var removed = true;
+    try {
+      await user.delete();
+    } catch (_) {
+      removed = false;
+      // An old guest session can be refused. Take the name off what is left.
+      try {
+        await user.updateDisplayName(null);
+      } catch (_) {}
+    }
+    if (_googleReady) {
+      try {
+        await GoogleSignIn.instance.disconnect();
+      } catch (_) {}
+    }
+    await _auth.signOut();
+    return removed;
+  }
 
   Future<void> signOut() async {
     try {
