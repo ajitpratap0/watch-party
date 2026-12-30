@@ -298,6 +298,17 @@ older server with neither service nor media shows a waiting message. The
 [room options tests](../server/test/room-options.test.ts) and
 [companion switch tests](../app/test/companion_switch_test.dart) cover these cases.
 
+On Android, a viewer can let the room follow Netflix, JioHotstar or SonyLIV.
+[MediaSync](../app/android/app/src/main/kotlin/app/watchparty/watch_party/MediaSync.kt)
+reads and controls that one app's media session. Android requires notification
+access for this, so the manifest declares a listener that receives no
+notification types. [AutoSync](../app/lib/party/auto_sync.dart) decides what to
+do. The host's app drives the existing pause, play and seek operations and
+guests' apps obey them, so the wire protocol is unchanged. Nothing changes a
+viewer's position without a tap. The rules for ads, early landings and
+Netflix resuming after a paused jump come from a phone trial on 30 December
+2026 (POCO X4 Pro 5G, Android 13).
+
 ### Room chat
 
 [RoomChat](../app/lib/party/room_chat.dart) keeps the last 200 messages in

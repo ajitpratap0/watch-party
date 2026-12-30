@@ -92,6 +92,8 @@ mode. Each viewer needs access to the title through their own service.
 Saving a service under **Apps** makes it easy to find on that phone. The
 service handles sign-in, subscription and playback. SyncRoom provides a
 shared clock. Each viewer presses play, pauses and seeks in their own app.
+On Android, [the room can do this for you](#let-the-room-follow-your-app) in
+Netflix, JioHotstar and SonyLIV.
 
 ### Watch together on Netflix
 
@@ -174,6 +176,32 @@ ask the host for a pause.
    their own app when the countdown ends.
 3. Make corrections in the streaming app. If the group takes a break,
    pause the room clock and your individual players, then count down again.
+
+### Let the room follow your app
+
+On Android 8.1 or newer, tap **Follow my Netflix** in the room. JioHotstar
+and SonyLIV work the same way. Each person chooses for their own phone.
+
+1. Read the note and tap **Continue**. Android opens **Notification access**.
+   Turn it on for this app and come back to the room. If the switch is grey
+   on a build installed outside Google Play, open the app’s **App info**
+   page, tap **⋮ → Allow restricted settings** and try again.
+2. Open the title and pause at the starting time. The host starts the
+   countdown and every phone that’s following presses play at the same moment.
+3. Watch. If the host pauses, resumes or skips in the streaming app, the room
+   does the same. A guest’s own pause affects only that guest.
+4. If your phone drifts by more than three seconds, you get a notification.
+   In Netflix and JioHotstar, tap **Jump to the room** to catch up. Your
+   picture may pause for a few seconds while it lines up.
+
+Leaving a streaming app usually pauses it, so a host who opens SyncRoom to
+chat pauses the room too. During an ad the room waits and compares nothing.
+On live TV the room shares pause and play but not times.
+
+SyncRoom checks only play, pause and time in these three apps. It doesn’t
+read your notifications or the title. A guest’s position is shared with the
+room. Tap **Stop following** at any time, or turn off notification access
+in Android settings. Phones that don’t follow can still use the manual steps.
 
 ### Compare positions with the room
 
