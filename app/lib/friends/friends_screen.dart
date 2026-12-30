@@ -135,8 +135,8 @@ class FriendsScreen extends StatefulWidget {
 
   static String inviteText(String from, {String? code}) =>
       '${from.trim().isEmpty ? 'I' : from.trim()} '
-      'want${from.trim().isEmpty ? '' : 's'} to watch with you on SyncRoom. '
-      '${code == null ? 'Tap Join with code and enter the room code I send you.' : 'In SyncRoom, open Friends → Add friend and enter my friend code: $code'}';
+      'want${from.trim().isEmpty ? '' : 's'} to watch with you on Yapcorn. '
+      '${code == null ? 'Tap Join with code and enter the room code I send you.' : 'In Yapcorn, open Friends → Add friend and enter my friend code: $code'}';
 
   @override
   State<FriendsScreen> createState() => _FriendsScreenState();

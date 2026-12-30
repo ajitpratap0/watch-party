@@ -112,6 +112,21 @@ describe("remove from room", () => {
     expect(owners).toEqual(["sfu:hosts"]);
     h.ws.close();
   });
+
+  it("stops waiting for the ad on a removed person's phone", async () => {
+    const code = await newParty(host);
+    const h = await enter(code, host);
+    const b = await enter(code, bob);
+    h.send({ t: "ctl", op: "load", mediaId: "dQw4w9WgXcQ" });
+    h.send({ t: "ctl", op: "play" });
+    let state = (await b.next("state")).state;
+    while (!state.playing) state = (await b.next("state")).state;
+    b.send({ t: "hold", on: true, version: state.version });
+    while ((await h.next("state")).state.version <= state.version);
+    await post(`/api/parties/${code}/remove`, host, { userId: bob });
+    expect((await h.next("state")).state.playing).toBe(true);
+    h.ws.close();
+  });
 });
 
 describe("end room", () => {

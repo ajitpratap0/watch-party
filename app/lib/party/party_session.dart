@@ -125,6 +125,31 @@ class PartySession extends ChangeNotifier {
     _requests.clear();
   }
 
+  // Ad holds: the server pauses the room while someone's YouTube shows an ad.
+  bool _canHold = false;
+  RoomHold? _hold;
+
+  /// This connection's server can hold the room.
+  bool get canHold => ready && _canHold;
+
+  /// User ids the paused room is waiting for; empty when it isn't on hold.
+  List<String> get heldFor {
+    final hold = _hold;
+    return hold != null && hold.version == state.version && !state.playing
+        ? hold.from
+        : const [];
+  }
+
+  bool get held => heldFor.isNotEmpty;
+
+  void askToHold({double? position}) {
+    if (canHold) sendRaw(Outgoing.hold(state.version, pos: position));
+  }
+
+  void holdDone({double? position}) {
+    if (canHold) sendRaw(Outgoing.holdDone(pos: position, at: _at));
+  }
+
   bool get _hostPresent => members.any((member) => member.id == hostId);
 
   void _pruneWatch() {
@@ -251,6 +276,8 @@ class PartySession extends ChangeNotifier {
       case Welcome():
         _welcomed = true;
         _watchEnabled = m.watchTogether;
+        _canHold = m.holds;
+        _hold = null;
         _clearWatch();
         if (me != null && me!.id != m.you.id) {
           positionReports.clear();
@@ -309,6 +336,8 @@ class PartySession extends ChangeNotifier {
                 request,
         ];
         _pruneWatch();
+      case RoomHold():
+        _hold = m;
       case PositionReport():
         if (m.version != null && m.version != state.version) return;
         positionReports[m.from] = m;

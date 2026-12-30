@@ -66,6 +66,8 @@ class _Player implements YoutubePlayerController {
   @override
   YoutubePlayerValue get value => YoutubePlayerValue();
   @override
+  Stream<YoutubeVideoState> get videoStateStream => const Stream.empty();
+  @override
   Stream<YoutubePlayerValue> get stream => const Stream.empty();
   @override
   Future<void> close() async {}

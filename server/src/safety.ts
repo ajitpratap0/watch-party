@@ -16,7 +16,9 @@ const USER_ID = /^[A-Za-z0-9_-]{1,128}$/;
 export const MAX_BLOCKS = 500;
 export const MAX_REPORTS_PER_DAY = 20;
 export const MAX_REPORT_DETAILS = 1000;
-export const REPORT_RETENTION_MS = 180 * 86_400_000;
+/** Also shown on /privacy and /delete-account. */
+export const REPORT_RETENTION_DAYS = 180;
+export const REPORT_RETENTION_MS = REPORT_RETENTION_DAYS * 86_400_000;
 export const REPORT_REASONS = ["harassment", "hate", "sexual", "child_safety", "violence", "spam", "other"] as const;
 
 /** SQL condition: the creator of `party` has blocked the user bound at `param`. */

@@ -6,6 +6,7 @@ import type { Env } from "./env";
 import { AuthError, isLocalRequest, verifyEmulatorIdToken, verifyFirebaseIdToken, type FirebaseUser } from "./firebase";
 import { ensureFriendCode, friends } from "./friends";
 import { links } from "./links";
+import { policy } from "./policy";
 import { PartyRoom, USER_HEADER, type VoiceOp } from "./party";
 import { devices, inviteFriends, inviteUrl, notifyFriendsOfStart } from "./push";
 import type { Member } from "./protocol";
@@ -26,6 +27,8 @@ app.get("/api/voice", (c) => c.json({ enabled: Boolean(c.env.REALTIME_APP_ID && 
 // Invite links: App Links / Universal Links files and /j/:code landing pages.
 app.route("/", links);
 app.route("/", accountPages);
+// Public privacy, terms and child safety pages (off until their owner is configured).
+app.route("/", policy);
 
 const MAX_NAME = 40;
 const cleanName = (n: unknown) => (typeof n === "string" ? n.trim().slice(0, MAX_NAME) : "");

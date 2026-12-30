@@ -292,6 +292,16 @@ class _CompanionPanelState extends State<CompanionPanel>
         room.state.mediaTitle == initial.mediaTitle;
 
     if (!sameTitle()) return;
+    if (app == CompanionApp.unknown) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Update this app to open the title from here. Ask the host where to watch.',
+          ),
+        ),
+      );
+      return;
+    }
     final store = _storeFor(app, Theme.of(context).platform);
     final title = initial.mediaTitle;
     final query = app.appId == 'netflix' && title != null
@@ -515,7 +525,7 @@ class _CompanionPanelState extends State<CompanionPanel>
       _tick?.cancel();
       return const SizedBox.shrink();
     }
-    final badge = StreamingApp.byId(app.appId) ?? StreamingApp.youtube;
+    final badge = StreamingApp.forRoom(app.appId);
     final room = state.expectedPosition(now);
     final remaining = calibrated ? state.countdownRemaining(now) : 0;
     // A sheet or a trip out of the app can hide the cue. A returning viewer

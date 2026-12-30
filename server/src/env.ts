@@ -1,7 +1,5 @@
 // Bindings and vars come from `wrangler types` (worker-configuration.d.ts).
 export type Env = Cloudflare.Env & {
-  /** Public contact address shown on /delete-account. */
-  SUPPORT_EMAIL?: string;
   /** Firebase project id; ID tokens must be issued for it. */
   FIREBASE_PROJECT_ID: string;
   /** Set (e.g. "127.0.0.1:9099") only in local dev / CI to accept Auth emulator tokens on localhost. */
@@ -24,6 +22,10 @@ export type Env = Cloudflare.Env & {
   ANDROID_BETA_CERT_SHA256?: string;
   /** Production Android signing cert SHA-256 fingerprints (comma-separated) for assetlinks.json. */
   ANDROID_CERT_SHA256?: string;
+  /** Name shown as the owner of /privacy, /terms and /child-safety. The pages answer 503 until this and SUPPORT_EMAIL are set. */
+  POLICY_PUBLISHER?: string;
+  /** Public contact address on the policy pages and /delete-account. */
+  SUPPORT_EMAIL?: string;
   /** Apple developer team id for apple-app-site-association. */
   APPLE_TEAM_ID?: string;
   /**

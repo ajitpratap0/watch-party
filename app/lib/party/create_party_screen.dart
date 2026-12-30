@@ -855,7 +855,7 @@ class _ServiceChoice extends StatelessWidget {
                                 if (app.playsInApp) ...[
                                   const SizedBox(height: 2),
                                   Text(
-                                    'Plays here in SyncRoom',
+                                    'Plays here in Yapcorn',
                                     style: theme.textTheme.bodyMedium?.copyWith(
                                       color: colors.onSurfaceVariant,
                                     ),

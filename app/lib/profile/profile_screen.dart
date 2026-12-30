@@ -462,10 +462,10 @@ class _NotificationSettingsState extends State<_NotificationSettings>
       scrollable: true,
       content: Text(
         defaultTargetPlatform == TargetPlatform.android
-            ? 'Open your phone’s Settings → Apps → Watch Party → Notifications. '
+            ? 'Open your phone’s Settings → Apps → Yapcorn → Notifications. '
                   'Your phone may call this App notifications. '
                   'Return here to refresh the permission status.'
-            : 'Open Settings → Notifications → Watch Party to change permission. '
+            : 'Open Settings → Notifications → Yapcorn to change permission. '
                   'Return here to refresh the permission status.',
       ),
       actions: [

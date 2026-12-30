@@ -4,7 +4,7 @@ import { getServerByName } from "partyserver";
 import type { Env } from "./env";
 import { HTML_HEADERS, STYLE, appName, escapeHtml } from "./links";
 import type { PartyRoom } from "./party";
-import { REPORT_RETENTION_MS } from "./safety";
+import { REPORT_RETENTION_DAYS, REPORT_RETENTION_MS } from "./safety";
 
 /** Rooms wiped per request, well inside the Worker's subrequest limit. */
 const ROOMS_PER_PASS = 400;
@@ -99,7 +99,7 @@ ${request}
 </ul>
 <h2>What is kept</h2>
 <ul>
-<li>Reports about you, with your name and any reported message, for up to ${REPORT_RETENTION_MS / 86_400_000} days so that abuse can be handled. Reports you made stay for the same time without your account attached.</li>
+<li>Reports about you, with your name and any reported message, for up to ${REPORT_RETENTION_DAYS} days so that abuse can be handled. Reports you made stay for the same time without your account attached.</li>
 <li>Your random account ID for up to two days, so an old sign-in can’t bring the account back. It can also remain in a room someone else created, without your name, until that room ends.</li>
 </ul>
 </main>

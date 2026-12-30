@@ -6,7 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import '../sync/protocol.dart' show ReactionReceived;
 import '../sync/protocol.dart' as protocol show reactions;
 
-/// Reactions rise through side lanes above the caption area. With reduce motion on,
+/// Reactions rise through side lanes. Never place this over a YouTube player:
+/// YouTube forbids drawing anything on top of it. With reduce motion on,
 /// reactions appear in place and fade, without moving.
 ///
 /// Purely decorative: it ignores touches and is hidden from screen readers.
@@ -16,6 +17,7 @@ class ReactionOverlay extends StatefulWidget {
     required this.reactions,
     this.duration = const Duration(milliseconds: 1600),
     this.maxVisible = 24,
+    this.laneWidth,
   }) : assert(maxVisible > 0);
 
   final Stream<ReactionReceived> reactions;
@@ -26,18 +28,21 @@ class ReactionOverlay extends StatefulWidget {
   /// Most emoji on screen at once; the oldest go first in a flood.
   final int maxVisible;
 
+  /// Keeps every emoji within this distance of the left or right edge.
+  final double? laneWidth;
+
   @override
   State<ReactionOverlay> createState() => ReactionOverlayState();
 }
 
 class _Floater {
-  _Floater(this.id, this.emoji, this.controller, this.x, this.phase);
+  _Floater(this.id, this.emoji, this.controller, this.lane, this.phase);
   final int id;
   final String emoji;
   final AnimationController controller;
 
-  /// Side lane, 0..1 of the width.
-  final double x;
+  /// Place within the side lane, 0..1. Odd ids go left, even ids right.
+  final double lane;
 
   /// Sway offset, so neighbours don't move in lockstep.
   final double phase;
@@ -104,7 +109,7 @@ class ReactionOverlayState extends State<ReactionOverlay>
       _nextId++,
       r.emoji,
       controller,
-      (_nextId.isEven ? 0.03 : 0.87) + _random.nextDouble() * 0.10,
+      _random.nextDouble(),
       _random.nextDouble() * math.pi * 2,
     );
     setState(() => _floaters.add(f));
@@ -113,6 +118,20 @@ class ReactionOverlayState extends State<ReactionOverlay>
       controller.dispose();
       setState(() {});
     });
+  }
+
+  static const _emojiSpace = 32.0;
+  static const _sway = 4.0;
+
+  double _left(_Floater f, double width) {
+    final right = f.id.isEven;
+    final space = math.max(0.0, width - _emojiSpace);
+    if (widget.laneWidth case final double lane) {
+      final inset =
+          _sway + f.lane * math.max(0.0, lane - _emojiSpace - 2 * _sway);
+      return right ? space - inset : inset;
+    }
+    return space * ((right ? 0.87 : 0.03) + f.lane * 0.10);
   }
 
   @override
@@ -126,7 +145,7 @@ class ReactionOverlayState extends State<ReactionOverlay>
               for (final f in _floaters)
                 Positioned(
                   key: ValueKey(f.id),
-                  left: math.max(0, box.maxWidth - 32) * f.x,
+                  left: _left(f, box.maxWidth),
                   bottom: box.maxHeight * .35,
                   child: AnimatedBuilder(
                     animation: f.controller,
@@ -157,7 +176,7 @@ class ReactionOverlayState extends State<ReactionOverlay>
     final travel = math.min(80.0, math.max(0.0, box.maxHeight * .6 - 32));
     return Transform.translate(
       offset: Offset(
-        math.sin(t * math.pi * 2 + f.phase) * 4,
+        math.sin(t * math.pi * 2 + f.phase) * _sway,
         -Curves.easeOutCubic.transform(t) * travel,
       ),
       child: faded,

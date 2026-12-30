@@ -94,7 +94,7 @@ class FriendsRepository extends ChangeNotifier {
     } on ApiException catch (e) {
       return (ok: false, message: errorMessage(e));
     } catch (_) {
-      return (ok: false, message: 'Couldn’t reach SyncRoom. Try again.');
+      return (ok: false, message: 'Couldn’t reach Yapcorn. Try again.');
     }
   }
 
@@ -115,7 +115,7 @@ class FriendsRepository extends ChangeNotifier {
       // Someone else got there first (they cancelled, or it was accepted).
       return e.status == 404 ? 'That’s changed already' : errorMessage(e);
     } catch (_) {
-      return 'Couldn’t reach SyncRoom. Try again.';
+      return 'Couldn’t reach Yapcorn. Try again.';
     }
   }
 

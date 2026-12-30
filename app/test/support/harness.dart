@@ -69,6 +69,10 @@ class FakeSession extends PartySession {
       !roomFull &&
       closure == null;
 
+  List<String> waitingFor = const [];
+  @override
+  List<String> get heldFor => waitingFor;
+
   void show({
     required List<Member> members,
     required Member me,
