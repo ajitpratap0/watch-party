@@ -174,6 +174,13 @@ class CloudflareVoice implements VoiceService {
 
   static const trackName = 'mic';
 
+  /// Called once the microphone is captured, before publication finishes.
+  /// Android can only keep it for the background from this point.
+  VoidCallback? onCapture;
+
+  /// The viewer has joined and not left, including while reconnecting.
+  bool get wantsVoice => _wantsVoice;
+
   // The WebView owns playback focus. A second GAIN request on first mic
   // capture pauses the host video and propagates the pause to the room.
   // Retain WebRTC's communication routing and speaker/Bluetooth policy.
@@ -435,6 +442,7 @@ class CloudflareVoice implements VoiceService {
       }
       final track = _mic!.getAudioTracks().first;
       track.enabled = !muted.value;
+      onCapture?.call();
       final tx = await pc.addTransceiver(
         track: track,
         kind: RTCRtpMediaType.RTCRtpMediaTypeAudio,

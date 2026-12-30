@@ -38,6 +38,18 @@ class MainActivityManifestTest {
         assertEquals("/j/", path.android("pathPrefix"))
     }
 
+    @Test fun voiceKeepsAPrivateMicrophoneServiceWithItsPermissions() {
+        val manifest = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File("src/main/AndroidManifest.xml")).documentElement
+        val service = manifest.elements("service").single { it.android("name") == ".VoiceCallService" }
+        assertEquals("false", service.android("exported"))
+        assertEquals("microphone", service.android("foregroundServiceType"))
+        val permissions = manifest.elements("uses-permission").map { it.android("name") }
+        for (name in listOf("RECORD_AUDIO", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MICROPHONE")) {
+            assertTrue(name, "android.permission.$name" in permissions)
+        }
+    }
+
     private fun Element.android(name: String) = getAttribute("android:$name")
     private fun Element.elements(tag: String): List<Element> {
         val nodes = getElementsByTagName(tag)

@@ -108,6 +108,10 @@ for older attempts to expire. Record denials separately from join times.
 | ☐ | Count “1, 2, 3” together | Mouth-to-ear delay feels like a phone call |
 | ☐ | Mute and unmute | Other people see the state change |
 | ☐ | Switch Wi-Fi to mobile data while speaking | Audible speech returns within 5 s |
+| ☐ | Join voice, open Netflix and play for 10 minutes | Both sides keep hearing each other, and the film keeps playing. The voice notification stays. |
+| ☐ | From Netflix, use Mute and Leave voice in the notification | The other phone sees each change. Leaving clears the microphone indicator. |
+| ☐ | Switch Wi-Fi to mobile data while in Netflix | Voice reconnects without opening the app |
+| ☐ | Swipe the app away while in voice | The notification and microphone indicator disappear |
 | ☐ | Leave voice during a network change | No automatic rejoin or lingering microphone indicator |
 | ☐ | Cancel while connection is pending, then join again | Capture stops, **Join voice** returns and a later join works |
 

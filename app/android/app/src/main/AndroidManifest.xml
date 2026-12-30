@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <!-- Keep voice running while watching in another app. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <!-- Party invite notifications (FCM). Android 13+ asks at runtime; the app
          asks after you've been in a room, never on launch. -->
@@ -83,6 +86,10 @@
             <!-- Links are handled by the app_links package, not Flutter's router. -->
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity>
+        <service
+            android:name=".VoiceCallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"/>
         <!-- FCM: notifications without their own channel go to the "Party invites"
              channel, which MainActivity creates. The id matches ANDROID_CHANNEL_ID
              in server/src/fcm.ts. -->

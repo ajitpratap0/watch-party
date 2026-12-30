@@ -25,6 +25,7 @@ import '../sync/protocol.dart';
 import '../sync/sync_report.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
+import '../voice/background_voice.dart';
 import '../voice/voice_service.dart';
 import 'account_room_guard.dart';
 import 'companion_room.dart';
@@ -213,6 +214,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
   late YoutubePlayerController player;
   late PlayerSync sync;
   late final CloudflareVoice voice;
+  late final BackgroundVoice _backgroundVoice;
   late final VoiceAvailability _voiceAvailability;
   bool get _accountCurrent => mounted && widget.isCurrent();
   final _chatInput = TextEditingController();
@@ -265,6 +267,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
       announce: session.sendRaw,
     );
     session.voice = voice;
+    _backgroundVoice = BackgroundVoice(voice);
     _lifecycle = AppLifecycleListener(onResume: _probe);
     _pathSubscription = (_screen.networkChanges ?? _pathChanges).listen(
       (_) => _probe(),
@@ -338,6 +341,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
     _voiceAvailability.dispose();
     session.removeListener(_onSession);
     session.voice = null;
+    _backgroundVoice.dispose();
     sync.dispose();
     unawaited(voice.dispose());
     session.dispose();
