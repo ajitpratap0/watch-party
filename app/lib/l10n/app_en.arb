@@ -1,0 +1,11 @@
+{
+  "@@locale": "en",
+  "tabHome": "Home",
+  "tabFriends": "Friends",
+  "tabApps": "Apps",
+  "watchingCount": "{count, plural, =1{1 watching} other{{count} watching}}",
+  "@watchingCount": {
+    "description": "How many people are in a room.",
+    "placeholders": {"count": {"type": "int"}}
+  }
+}

@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:watch_party/l10n/app_text.dart';
 import 'package:watch_party/api/api_client.dart';
 import 'package:watch_party/party/party_session.dart';
 import 'package:watch_party/prefs/app_prefs.dart';
@@ -46,6 +47,8 @@ Widget app(AppPrefs prefs, Widget child) => PrefsScope(
   prefs: prefs,
   child: MaterialApp(
     debugShowCheckedModeBanner: false,
+    localizationsDelegates: AppText.localizationsDelegates,
+    supportedLocales: AppText.supportedLocales,
     theme: SyncRoom.dark(),
     home: child,
   ),

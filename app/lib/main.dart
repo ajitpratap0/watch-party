@@ -21,6 +21,7 @@ import 'apps/app_region.dart';
 import 'auth/auth_service.dart';
 import 'build_config.dart';
 import 'firebase_options.dart';
+import 'l10n/app_text.dart';
 import 'links/invite_links.dart';
 import 'links/netflix_shares.dart';
 import 'prefs/app_prefs.dart';
@@ -204,6 +205,8 @@ class WatchPartyApp extends StatelessWidget {
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         title: 'Yapcorn',
+        localizationsDelegates: AppText.localizationsDelegates,
+        supportedLocales: AppText.supportedLocales,
         navigatorObservers: [
           if (inviteLinks case final links?) links.navigatorObserver,
         ],
