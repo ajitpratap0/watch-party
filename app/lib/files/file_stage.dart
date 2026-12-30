@@ -165,10 +165,15 @@ class FileStage extends StatefulWidget {
     required this.mediaId,
     required this.playerHeight,
     this.typing = false,
+    this.tight = false,
   });
   final PartySession session;
   final String mediaId;
   final double playerHeight;
+
+  /// Nothing fits below the controls: notices take their room from the
+  /// picture instead, so they are seen without scrolling.
+  final bool tight;
 
   /// The keyboard is up: keep the picture, give up everything below it.
   final bool typing;
@@ -504,6 +509,7 @@ class _FileStageState extends State<FileStage> {
         ],
       );
     }
+    final notices = widget.typing ? const <Widget>[] : _notices();
     return KeepAwake(
       enabled: session.state.playing,
       child: Column(
@@ -512,9 +518,29 @@ class _FileStageState extends State<FileStage> {
           SizedBox(
             height: widget.playerHeight,
             width: double.infinity,
-            child: _Picture(player: player, onTap: _enterFullscreen),
+            child: Column(
+              children: [
+                Expanded(
+                  child: _Picture(player: player, onTap: _enterFullscreen),
+                ),
+                if (widget.tight)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: widget.playerHeight / 2,
+                    ),
+                    child: SingleChildScrollView(
+                      primary: false,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: notices,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-          if (!widget.typing) ...[_controls(), ..._notices()],
+          if (!widget.typing) _controls(),
+          if (!widget.tight) ...notices,
         ],
       ),
     );

@@ -302,6 +302,31 @@ void main() {
     await leave(tester);
   });
 
+  testWidgets('sideways, a warning and the controls both fit', (tester) async {
+    const size = Size(844, 390);
+    await room(
+      tester,
+      mediaId: fresh(7380000),
+      host: 'me',
+      size: size,
+      player: FakeFilePlayer.new,
+    );
+    final open = find.text('Open your copy');
+    await tester.ensureVisible(open);
+    await tester.tap(open);
+    await settle(tester);
+    for (final seen in [
+      find.textContaining('shorter than the host'),
+      find.byType(Slider),
+    ]) {
+      final box = tester.getRect(seen);
+      expect(box.top, greaterThanOrEqualTo(0));
+      expect(box.bottom, lessThanOrEqualTo(size.height));
+    }
+    expect(find.textContaining('Ria to open').hitTestable(), findsOneWidget);
+    await leave(tester);
+  });
+
   for (final size in const [Size(320, 640), Size(844, 390), Size(820, 1180)]) {
     for (final host in ['me', 'ria']) {
       testWidgets('fits $size as ${host == 'me' ? 'host' : 'guest'}', (

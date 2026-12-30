@@ -926,6 +926,9 @@ class RoomView extends StatelessWidget {
                       ? math.max(120.0, box.maxHeight - 164)
                       : box.maxHeight * (wide ? .74 : .42),
                 );
+                // Under those buttons there is no room left for a notice.
+                final tightFile =
+                    fileControls && playerHeight + 164 + 60 > box.maxHeight;
                 final roomVoice = session.me != null && session.voiceOn
                     ? voice
                     : null;
@@ -1121,6 +1124,7 @@ class RoomView extends StatelessWidget {
                               ? 'Waiting for the host to pick a title'
                               : 'Waiting for a title on ${roomApp.name}',
                           playerHeight: playerHeight,
+                          tightFile: tightFile,
                         ),
                       ),
                       ExcludeSemantics(
@@ -1795,6 +1799,7 @@ class _RoomMedia extends StatefulWidget {
     required this.app,
     required this.waitingText,
     required this.playerHeight,
+    this.tightFile = false,
   });
 
   final PartySession session;
@@ -1810,6 +1815,7 @@ class _RoomMedia extends StatefulWidget {
   final StreamingApp app;
   final String waitingText;
   final double playerHeight;
+  final bool tightFile;
 
   @override
   State<_RoomMedia> createState() => _RoomMediaState();
@@ -1862,6 +1868,7 @@ class _RoomMediaState extends State<_RoomMedia> {
           session: widget.session,
           mediaId: fileId,
           playerHeight: widget.playerHeight,
+          tight: widget.tightFile,
           typing: widget.typing,
         )
       else if (!widget.showPlayer && !widget.companion && !widget.typing)
