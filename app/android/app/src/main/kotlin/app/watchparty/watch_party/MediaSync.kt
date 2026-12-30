@@ -206,7 +206,11 @@ class MediaSync(private val context: Context, messenger: BinaryMessenger) :
         val manager = notifications ?: return
         if (text == null) return manager.cancel(WARNING_ID)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Out of sync", NotificationManager.IMPORTANCE_LOW).apply {
+            // High so it appears over the film with its button; silent so it
+            // never talks over it.
+            NotificationChannel(CHANNEL, "Out of sync", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(null, null)
+                enableVibration(false)
                 description = "When your streaming app drifts away from the room"
             },
         )

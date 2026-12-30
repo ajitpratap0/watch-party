@@ -38,8 +38,9 @@ enum AutoSyncStatus {
 /// Keeps one phone's streaming app and the room together.
 ///
 /// The host's app leads: pausing, resuming or skipping in it moves the room.
-/// Everyone's app follows the room's pause and play. Nobody's app is ever
-/// moved to another position without a tap.
+/// An ad on the host's phone pauses the room until it ends. Everyone's app
+/// follows the room's pause and play. Nobody's app is ever moved to another
+/// position without a tap.
 class AutoSync extends ChangeNotifier {
   AutoSync(this.session, this.media, this.app, {this.onAccessLost}) {
     _mediaId = session.state.mediaId;
@@ -68,6 +69,12 @@ class AutoSync extends ChangeNotifier {
   static const _overshoot = 3.0;
   static const _landing = Duration(milliseconds: 1500);
 
+  /// JioHotstar kept the ad's own clock for 1.7 seconds after an ad ended.
+  static const _afterAd = Duration(seconds: 4);
+
+  /// How long an ad must last before the host's room waits for it.
+  static const _adStart = Duration(milliseconds: 1500);
+
   /// The apps whose picture followed a jump in the phone trial.
   static const _jumpApps = {'netflix', 'jiohotstar'};
 
@@ -82,6 +89,23 @@ class AutoSync extends ChangeNotifier {
   Timer? _commandExpiry;
   Timer? _recheck;
   Timer? _jumpWait;
+  Timer? _adWait;
+  Timer? _adEnded;
+
+  /// This ad has already been offered a hold, whatever came of it.
+  bool _adSeen = false;
+
+  /// The room version our hold was asked at; its answer is the next one.
+  int? _holdAsked;
+
+  /// The room paused or played during an ad, so the app still has to.
+  bool _commandOwed = false;
+
+  /// The paused room state our hold made. Any other change ends the hold.
+  int? _holdVersion;
+
+  /// Where the app last sat paused, to tell a skip from pressing play.
+  double? _pausedAt;
   bool _jumping = false;
   bool _disposed = false;
 
@@ -109,6 +133,7 @@ class AutoSync extends ChangeNotifier {
   ({double position, int at})? _anchor;
   int _stalls = 0;
   bool _warned = false;
+  double? _warnedOff;
   int _reportedAt = 0;
 
   AutoSyncStatus _status = AutoSyncStatus.waiting;
@@ -158,9 +183,13 @@ class AutoSync extends ChangeNotifier {
       _mediaId = s.mediaId;
       _started = false;
       _steady = null;
+      _pausedAt = null;
       _anchor = null;
       _stalls = 0;
     }
+    _holdVersion = !s.playing && _holdAsked == s.version - 1 ? s.version : null;
+    _holdAsked = null;
+    _commandOwed = false;
     _due?.cancel();
     _offSince = null;
     _playOwed = false;
@@ -193,7 +222,11 @@ class AutoSync extends ChangeNotifier {
 
   void _command(bool play) {
     if (_jumping) return;
-    if (!session.ready || _reading.state == MediaState.none || _reading.ad) {
+    // SonyLIV at 0:00 looks the same before a title starts and behind an ad.
+    final playingAd = _reading.ad && _reading.state != MediaState.paused;
+    if (!session.ready || _reading.state == MediaState.none) return;
+    if (playingAd) {
+      _commandOwed = true;
       return;
     }
     if (_reading.settled && (_reading.state == MediaState.playing) == play) {
@@ -216,6 +249,13 @@ class AutoSync extends ChangeNotifier {
   // --- the streaming app changed -------------------------------------------
   void _onReading(MediaReading next) {
     if (_disposed) return;
+    if (next.ad) {
+      _adEnded?.cancel();
+      _adEnded = null;
+    } else if (_reading.ad && next.state != MediaState.none) {
+      _adEnded?.cancel();
+      _adEnded = Timer(_afterAd, _resumeAfterAd);
+    }
     _reading = next;
     if (next.state == MediaState.none) {
       // Closing the app isn't a pause for everyone, but playing again after
@@ -224,6 +264,9 @@ class AutoSync extends ChangeNotifier {
       _change?.cancel();
     }
     _watchForLive(next);
+    if (next.settled && next.state == MediaState.paused) {
+      _pausedAt = next.position;
+    }
     if (_jumping) return; // jump() settles the play state when it's done
     if (next.settled) {
       final playing = next.state == MediaState.playing;
@@ -240,10 +283,71 @@ class AutoSync extends ChangeNotifier {
       } else {
         _unresponsive = false;
         _change?.cancel();
+        final from = _pausedAt, to = next.position;
+        if (playing &&
+            app.appId == 'netflix' &&
+            _live &&
+            _started &&
+            !session.state.playing &&
+            from != null &&
+            to != null &&
+            (to - from).abs() > 2) {
+          // Netflix plays after any skip. The viewer skipped; the room is
+          // still paused.
+          _command(false);
+          _check();
+          return;
+        }
         _change = Timer(_settle, () => _changed(playing));
       }
     } else {
       _change?.cancel();
+    }
+    _check();
+  }
+
+  /// The host is watching an ad: pause the room until the title is back.
+  void _holdForAd() {
+    final wanted =
+        _live &&
+        session.isHost &&
+        _started &&
+        _reading.ad &&
+        _running(session.state);
+    if (!_reading.ad && _reading.state != MediaState.none) _adSeen = false;
+    if (!wanted || _adSeen) {
+      _adWait?.cancel();
+      return;
+    }
+    if (_adWait?.isActive == true) return;
+    final since = session.state.expectedPosition(session.serverNow());
+    _adWait = Timer(_adStart, () {
+      if (!_live || !session.isHost || !_reading.ad) return;
+      if (!_running(session.state) || since > maxReportPosition) return;
+      _adSeen = true;
+      _holdAsked = session.state.version;
+      session.pause(since);
+    });
+  }
+
+  /// The title is back. Settle whatever the ad put off.
+  void _resumeAfterAd() {
+    _adEnded = null;
+    if (_disposed) return;
+    if (_reading.state == MediaState.buffering) {
+      _adEnded = Timer(const Duration(seconds: 1), _resumeAfterAd);
+      return;
+    }
+    final held = _holdVersion == session.state.version;
+    final owed = _commandOwed && !held;
+    _holdVersion = null;
+    _commandOwed = false;
+    if (_live && _reading.settled) {
+      // The room moved during the ad: follow it. Otherwise the host leads,
+      // which is also what ends a hold.
+      owed
+          ? _command(session.state.playing)
+          : _changed(_reading.state == MediaState.playing);
     }
     _check();
   }
@@ -272,7 +376,11 @@ class AutoSync extends ChangeNotifier {
       return;
     }
     _steady = playing;
-    if (_live && session.isHost && _started && _due?.isActive != true) {
+    if (_live &&
+        session.isHost &&
+        _started &&
+        _adEnded == null &&
+        _due?.isActive != true) {
       final here = _here ?? session.state.expectedPosition(session.serverNow());
       if (playing != session.state.playing && here <= maxReportPosition) {
         playing ? session.play(here) : session.pause(here);
@@ -289,6 +397,7 @@ class AutoSync extends ChangeNotifier {
     final before = (_status, _drift?.round(), _unresponsive, canJump);
     _drift = null;
     _status = _compare();
+    _holdForAd();
     _lead();
     _warn();
     _share();
@@ -300,7 +409,11 @@ class AutoSync extends ChangeNotifier {
   AutoSyncStatus _compare() {
     if (_reading.state == MediaState.none) return AutoSyncStatus.waiting;
     if (_jumping) return AutoSyncStatus.jumping;
-    if (!_live || !_reading.settled) return AutoSyncStatus.holding;
+    // The session announces a change just before [_onRoom] acts on it.
+    final told = session.state.playing == _lastPlaying;
+    if (!_live || !told || !_reading.settled || _adEnded != null) {
+      return AutoSyncStatus.holding;
+    }
     if (!_started) return AutoSyncStatus.ready;
     if ((_reading.state == MediaState.playing) != session.state.playing) {
       return _expected != null || _change?.isActive == true
@@ -338,14 +451,32 @@ class AutoSync extends ChangeNotifier {
     if (here != null && here <= maxReportPosition) session.seek(here);
   }
 
+  /// Warn a guest over the streaming app. Say it again only when it has
+  /// changed enough to matter, so a dismissed warning stays dismissed.
   void _warn() {
     final off = _drift;
-    final warn =
-        !session.isHost && _status == AutoSyncStatus.drifted && off != null;
-    if (!warn && !_warned) return;
-    _warned = warn;
+    final stray =
+        _status == AutoSyncStatus.mismatch &&
+        !session.state.playing &&
+        _reading.state == MediaState.playing;
+    final drifted = _status == AutoSyncStatus.drifted && off != null;
+    if (session.isHost || !(stray || drifted)) {
+      if (!_warned) return;
+      _warned = false;
+      _warnedOff = null;
+      unawaited(media.warn(null));
+      return;
+    }
+    final amount = drifted ? off : 0.0;
+    final last = _warnedOff;
+    if (_warned && last != null && (amount - last).abs() < 5) return;
+    _warned = true;
+    _warnedOff = amount;
     unawaited(
-      media.warn(warn ? describeDrift(off) : null, canJump: warn && canJump),
+      media.warn(
+        drifted ? describeDrift(off) : 'The room is paused',
+        canJump: canJump,
+      ),
     );
   }
 
@@ -425,6 +556,8 @@ class AutoSync extends ChangeNotifier {
     _commandExpiry?.cancel();
     _recheck?.cancel();
     _jumpWait?.cancel();
+    _adWait?.cancel();
+    _adEnded?.cancel();
     session.removeListener(_check);
     for (final sub in _subs) {
       unawaited(sub.cancel());

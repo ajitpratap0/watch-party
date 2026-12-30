@@ -292,6 +292,36 @@ void main() {
       expect(p.socket.ops, ['at', 'at']);
     }, playing: true);
 
+    _run('starts a title that sits at zero', (p) {
+      p.app(MediaState.paused, pos: 0, ad: true);
+      p.room(p.state(playing: true, version: 2, pos: 0, startsIn: 1000));
+      p.wait(1100);
+      expect(p.media.calls, ['play']);
+      p.app(MediaState.playing, pos: 0);
+      p.wait(4100);
+      expect(p.sync.status, AutoSyncStatus.inSync);
+    });
+
+    _run('follows a pause it missed during an ad', (p) {
+      p.app(MediaState.playing);
+      p.app(MediaState.playing, pos: 4, ad: true, canSeek: false);
+      p.room(p.state(playing: false, version: 2));
+      p.wait(5000);
+      expect(p.media.calls, isEmpty);
+      p.app(MediaState.playing);
+      p.wait(4100);
+      expect(p.media.calls, ['pause']);
+    }, playing: true);
+
+    _run('says once that the room is paused while the app plays', (p) {
+      p.app(MediaState.playing);
+      p.room(p.state(playing: false, version: 2));
+      p.app(MediaState.paused);
+      p.app(MediaState.playing);
+      p.wait(20000);
+      expect(p.media.warnings, ['The room is paused']);
+    }, playing: true);
+
     _run('stays quiet during an ad', (p) {
       p.app(MediaState.playing, pos: 4, ad: true, canSeek: false);
       p.room(p.state(playing: false, version: 2));
@@ -393,6 +423,75 @@ void main() {
         p.wait(20000);
         expect(p.socket.sent, hasLength(1));
         expect(p.media.warnings, isEmpty);
+      },
+      host: true,
+      playing: true,
+    );
+
+    _run(
+      'an ad holds the room, and its clock never moves it',
+      (p) {
+        p.app(MediaState.playing);
+        p.wait(5000);
+        p.app(MediaState.none, pos: null); // reopened the title
+        p.app(MediaState.playing, pos: 0, ad: true, canSeek: false);
+        p.wait(1600);
+        expect(p.socket.sent.single['op'], 'pause');
+        expect(p.socket.sent.single['pos'], closeTo(65, .1));
+        p.room(p.state(playing: false, version: 2, pos: 65));
+        p.wait(20000);
+        expect(p.media.calls, isEmpty);
+        p.app(MediaState.playing, pos: 21); // the ad's clock, for a moment
+        p.wait(1700);
+        p.app(MediaState.playing, pos: 65);
+        p.wait(2200);
+        expect(p.socket.sent, hasLength(1));
+        p.wait(200);
+        expect(p.socket.sent.last['op'], 'play');
+        expect(p.socket.sent.last['pos'], closeTo(67.3, .2));
+        p.room(p.state(playing: true, version: 3, pos: 67.3));
+        p.wait(20000);
+        expect(p.socket.sent, hasLength(2));
+        expect(p.media.calls, isEmpty);
+      },
+      host: true,
+      playing: true,
+    );
+
+    _run(
+      'the host can overrule an ad hold',
+      (p) {
+        p.app(MediaState.playing);
+        p.app(MediaState.playing, pos: 0, ad: true, canSeek: false);
+        p.wait(1600);
+        p.room(p.state(playing: false, version: 2));
+        p.room(p.state(playing: true, version: 3));
+        p.wait(20000);
+        expect(p.socket.sent, hasLength(1));
+      },
+      host: true,
+      playing: true,
+    );
+
+    _run(
+      'skipping while Netflix is paused keeps the room paused',
+      (p) {
+        p.app(MediaState.playing);
+        p.room(p.state(playing: false, version: 2));
+        p.app(MediaState.paused);
+        p.media.calls.clear();
+        p.app(MediaState.buffering, pos: 90);
+        p.app(MediaState.playing, pos: 90);
+        expect(p.media.calls, ['pause']);
+        p.wait(300);
+        p.app(MediaState.paused, pos: 90.3);
+        p.wait(5000);
+        expect(p.socket.ops, ['seek']);
+        expect(p.socket.sent.single['pos'], closeTo(90.3, .01));
+        p.room(p.state(playing: false, version: 3, pos: 90.3));
+        p.app(MediaState.playing, pos: 90.3); // pressing play still works
+        p.wait(900);
+        expect(p.socket.sent.last['op'], 'play');
       },
       host: true,
       playing: true,

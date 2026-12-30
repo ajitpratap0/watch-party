@@ -194,13 +194,16 @@ and SonyLIV work the same way. Each person chooses for their own phone.
    countdown and every phone that’s following presses play at the same moment.
 3. Watch. If the host pauses, resumes or skips in the streaming app, the room
    does the same. A guest’s own pause affects only that guest.
-4. If your phone drifts by more than three seconds, you get a notification.
+4. If your phone drifts by more than three seconds, or keeps playing while
+   the room is paused, you get a silent notification over the picture.
    In Netflix and JioHotstar, tap **Jump to the room** to catch up. Your
    picture may pause for a few seconds while it lines up.
 
 Leaving a streaming app usually pauses it, so a host who opens Yapcorn to
-chat pauses the room too. During an ad the room waits and compares nothing.
-On live TV the room shares pause and play but not times.
+chat pauses the room too. If an ad plays on the host’s phone, the room
+pauses and starts again a few seconds after the ad ends. An ad on a guest’s
+phone doesn’t stop the room. On live TV the room shares pause and play but
+not times.
 
 Yapcorn checks only play, pause and time in these three apps. It doesn’t
 read your notifications or the title. A guest’s position is shared with the
