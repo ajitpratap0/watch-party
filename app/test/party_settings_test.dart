@@ -128,11 +128,11 @@ void main() {
   for (final (appId, mediaId, expected) in [
     ('netflix', null, 'Netflix'),
     ('youtube', null, 'YouTube'),
-    ('unsupported', null, null),
+    ('unsupported', null, 'a newer app'),
     (null, null, null),
     ('netflix', 'dQw4w9WgXcQ', 'YouTube'),
     ('youtube', 'nf:80100172', 'Netflix'),
-    ('netflix', 'unknown:movie', null),
+    ('netflix', 'unknown:movie', 'a newer app'),
   ]) {
     testWidgets('preview resolves $appId / $mediaId as $expected', (
       tester,

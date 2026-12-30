@@ -833,14 +833,21 @@ class RoomView extends StatelessWidget {
                 final companion = service != null;
                 // The host may have switched services since the preview.
                 final roomApp = switch (service) {
-                  CompanionApp(:final appId) => StreamingApp.byId(appId) ?? app,
+                  CompanionApp(:final appId) => StreamingApp.forRoom(appId),
                   null when mediaId != null => StreamingApp.youtube,
-                  null => StreamingApp.byId(session.appId ?? '') ?? app,
+                  null => switch (session.appId) {
+                    final appId? => StreamingApp.forRoom(appId),
+                    null => app,
+                  },
                 };
                 final pending = mediaId == null
                     ? CompanionApp.forAppId(roomApp.id)
                     : null;
-                final waiting = pending != null;
+                final unknownApp = roomApp == StreamingApp.unknown;
+                // A host here can still paste a YouTube link instead.
+                final waiting =
+                    pending != null ||
+                    mediaId == null && unknownApp && !session.isHost;
                 final covered = fullscreen && !companion && !waiting;
                 final submit = pending == null
                     ? () => _submitVideo(context)
@@ -976,7 +983,9 @@ class RoomView extends StatelessWidget {
                           companion: companion,
                           typing: typing,
                           waitingText: waiting && !session.isHost
-                              ? 'Waiting for a title on ${roomApp.name}'
+                              ? unknownApp
+                                    ? 'Waiting for the host to pick a title'
+                                    : 'Waiting for a title on ${roomApp.name}'
                               : null,
                           playerHeight: playerHeight,
                         ),
