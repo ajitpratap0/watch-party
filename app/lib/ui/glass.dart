@@ -540,11 +540,15 @@ class PrimaryPill extends StatelessWidget {
     required this.onPressed,
     this.icon,
     this.busy = false,
+    this.large = false,
   });
   final String label;
   final VoidCallback? onPressed;
   final IconData? icon;
   final bool busy;
+
+  /// For the one thing on screen to hit in a hurry.
+  final bool large;
 
   @override
   Widget build(BuildContext context) {
@@ -553,7 +557,8 @@ class PrimaryPill extends StatelessWidget {
       style: FilledButton.styleFrom(
         backgroundColor: s.primary,
         foregroundColor: s.onPrimary,
-        minimumSize: const Size(0, 52),
+        minimumSize: Size(0, large ? 88 : 52),
+        textStyle: large ? Theme.of(context).textTheme.titleLarge : null,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         backgroundBuilder: (context, states, child) => Ink(
           decoration: BoxDecoration(
@@ -972,4 +977,77 @@ abstract final class Layout {
   /// Two columns of content fit side by side.
   static bool twoPane(double width, BuildContext context) =>
       width >= 640 && MediaQuery.textScalerOf(context).scale(14) <= 21;
+}
+
+/// Equal secondary actions on one row, or fewer to a row when text is large.
+class ActionTiles extends StatelessWidget {
+  const ActionTiles(this.children, {super.key});
+  final List<ActionTile> children;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+      final fit = ((bounds.maxWidth + 8) / (82 * scale + 8)).floor();
+      final columns = fit.clamp(1, children.length);
+      final width = (bounds.maxWidth - 8 * (columns - 1)) / columns;
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final child in children) SizedBox(width: width, child: child),
+        ],
+      );
+    },
+  );
+}
+
+class ActionTile extends StatelessWidget {
+  const ActionTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final color = onTap == null ? s.outline : s.onSurface;
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      child: Material(
+        color: s.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 64),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 20, color: color),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(color: color),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
