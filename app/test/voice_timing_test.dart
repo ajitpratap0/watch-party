@@ -82,6 +82,8 @@ void main() {
   Completer<void>? requestingSession;
   var failOffer = false;
   var completeGathering = true;
+  String? gatheredCandidate;
+  RoomSignal? roomSignal;
   var failSession = false;
   var sessionRequests = 0;
   final publishes = <Map<String, dynamic>>[];
@@ -148,6 +150,8 @@ void main() {
     requestingSession = null;
     failOffer = false;
     completeGathering = true;
+    gatheredCandidate = null;
+    roomSignal = null;
     failSession = false;
     sessionRequests = 0;
     peers = 0;
@@ -228,6 +232,20 @@ void main() {
             'videoTracks': <Object>[],
           };
         case 'setLocalDescription':
+          if (gatheredCandidate case final candidate?) {
+            await messenger.handlePlatformMessage(
+              'FlutterWebRTC/peerConnectionEventtiming-$peers',
+              const StandardMethodCodec().encodeSuccessEnvelope({
+                'event': 'onCandidate',
+                'candidate': {
+                  'candidate': candidate,
+                  'sdpMid': '0',
+                  'sdpMLineIndex': 0,
+                },
+              }),
+              (_) {},
+            );
+          }
           if (!completeGathering) return null;
           await messenger.handlePlatformMessage(
             'FlutterWebRTC/peerConnectionEventtiming-$peers',
@@ -431,6 +449,7 @@ void main() {
       ),
       code: 'ROOM',
       announce: announcements.add,
+      roomSignal: (op, body) => roomSignal?.call(op, body),
     );
   });
   tearDown(() async {
@@ -460,6 +479,95 @@ void main() {
       expect(voice.lastJoinMs, isNotNull);
     },
   );
+
+  for (final (type, enough) in [
+    ('srflx', true),
+    ('relay', true),
+    ('host', false),
+  ]) {
+    test('a $type address is enough to send the offer: $enough', () async {
+      supportsPublish = true;
+      completeGathering = false;
+      gatheredCandidate =
+          'candidate:1 1 udp 1 203.0.113.5 5000 typ $type generation 0';
+      await voice.join();
+      await event('connected');
+      expect(voice.lastJoinTimings!.iceGatheringTimedOut, !enough);
+    });
+  }
+
+  test('prepared settings leave one request after the tap', () async {
+    supportsPublish = true;
+    await voice.prepare();
+    await voice.prepare();
+    expect(requests, ['ice']);
+    expect(nativeCalls, isEmpty);
+    await voice.join();
+    expect(requests, ['ice', 'publish']);
+    // A failed attempt asks for fresh settings next time.
+    await voice.leave();
+    publishStatus = 503;
+    await expectLater(voice.join(), throwsA(isA<ApiException>()));
+    publishStatus = 200;
+    requests.clear();
+    await voice.join();
+    expect(requests, ['ice', 'publish']);
+  });
+
+  test('a failed preparation is asked for again on joining', () async {
+    supportsPublish = true;
+    failIce = true;
+    await voice.prepare();
+    failIce = false;
+    await voice.join();
+    expect(requests, ['ice', 'ice', 'publish']);
+    expect(voice.status.value, VoiceStatus.live);
+  });
+
+  test('signalling uses the room socket and no HTTP', () async {
+    final calls = <String>[];
+    roomSignal = (op, body) async {
+      calls.add(op);
+      return op == 'ice'
+          ? {'iceServers': <Object>[], 'supportsPublish': true}
+          : {
+              'sessionId': 'over-socket',
+              'sessionDescription': {'type': 'answer', 'sdp': 'test-answer'},
+            };
+    };
+    await voice.join();
+    expect(calls, ['ice', 'publish']);
+    expect(requests, isEmpty);
+    expect(announcements.single, containsPair('sessionId', 'over-socket'));
+  });
+
+  test('a socket lost while publishing falls back to HTTP', () async {
+    supportsPublish = true;
+    roomSignal = (op, body) =>
+        op == 'publish' ? Future.error(const VoiceSocketLost()) : null;
+    await voice.join();
+    expect(requests, ['ice', 'publish']);
+    expect(voice.status.value, VoiceStatus.live);
+  });
+
+  test('a socket lost after leaving does not publish again', () async {
+    supportsPublish = true;
+    final asked = Completer<void>();
+    final answer = Completer<Map<String, dynamic>>();
+    roomSignal = (op, body) {
+      if (op != 'publish') return null;
+      asked.complete();
+      return answer.future;
+    };
+    final joining = voice.join();
+    await asked.future;
+    final leaving = voice.leave();
+    answer.completeError(const VoiceSocketLost());
+    await expectLater(joining, throwsA(isA<VoiceSocketLost>()));
+    await leaving;
+    expect(requests, ['ice']);
+    expect(voice.status.value, VoiceStatus.off);
+  });
 
   for (final completes in [true, false]) {
     test(

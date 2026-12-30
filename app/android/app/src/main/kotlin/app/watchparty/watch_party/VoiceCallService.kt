@@ -103,8 +103,13 @@ class VoiceCallService : Service() {
             .build()
     }
 
-    /** Swiping the app away ends its engine, so the call has ended too. */
-    override fun onTaskRemoved(rootIntent: Intent?) = stopSelf()
+    /**
+     * Swiping the app away ends its engine, so the call has ended too. A closed
+     * chat bubble is also a removed task, and must leave the call running.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (rootIntent?.component?.className == MainActivity::class.java.name) stopSelf()
+    }
 
     override fun onDestroy() {
         if (current === this) current = null

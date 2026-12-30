@@ -42,6 +42,7 @@ import 'netflix_episode_sheet.dart';
 import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
 import 'fullscreen_reactions.dart';
 import 'hold_banner.dart';
+import 'match_panel.dart';
 import 'party_session.dart';
 import 'reaction_overlay.dart';
 import 'room_chat.dart';
@@ -282,6 +283,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
       api: _screen.api,
       code: _screen.code,
       announce: session.sendRaw,
+      roomSignal: session.voiceCall,
     );
     session.voice = voice;
     _backgroundVoice = BackgroundVoice(voice);
@@ -402,6 +404,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
   }
 
   void _onVoiceAvailability() {
+    if (_voiceAvailability.available) unawaited(voice.prepare());
     if (mounted) setState(() {});
   }
 
@@ -1150,6 +1153,7 @@ class RoomView extends StatelessWidget {
                             if (session.isHost &&
                                 mediaId != null &&
                                 !file &&
+                                !session.isMatch &&
                                 roomApp != StreamingApp.netflix)
                               hostField,
                             if (!chatOn && compactMedia) actions,
@@ -1537,7 +1541,7 @@ class _SyncStatus extends StatelessWidget {
           : 'Share a title to start';
       color = s.onSurfaceVariant;
     } else if (!app.playsInApp) {
-      label = 'Watch together';
+      label = session.isMatch ? 'Live match' : 'Watch together';
       color = s.onSurfaceVariant;
     } else if (!session.clockReady) {
       label = 'Matching clocks…';
@@ -1859,7 +1863,12 @@ class _RoomMediaState extends State<_RoomMedia> {
           key: const ValueKey('companion-stage'),
           offstage: widget.typing,
           child: _card(
-            CompanionPanel(session: widget.session, visible: !widget.typing),
+            widget.session.isMatch
+                ? MatchPanel(session: widget.session)
+                : CompanionPanel(
+                    session: widget.session,
+                    visible: !widget.typing,
+                  ),
           ),
         ),
       if (widget.fileId case final fileId?)
