@@ -16,7 +16,7 @@ import 'party_session.dart';
 /// push-to-talk so the TV's sound stays out of the call.
 
 /// True while the room's title (or the one it is waiting for) plays outside
-/// SyncRoom on this viewer's TV or laptop. YouTube always plays on the phone.
+/// Yapcorn on this viewer's TV or laptop. YouTube always plays on the phone.
 bool inTvMode(AppPrefs prefs, PartySession session) {
   if (prefs.watchPlace?.isBigScreen != true) return false;
   final mediaId = session.state.mediaId;

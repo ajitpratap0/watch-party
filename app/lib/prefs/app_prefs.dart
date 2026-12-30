@@ -13,7 +13,7 @@ class RecentRoom {
   final String title;
 }
 
-/// Where this person watches titles that play outside SyncRoom.
+/// Where this person watches titles that play outside Yapcorn.
 enum WatchPlace {
   phone('This phone', Icons.smartphone_rounded),
   tv('TV', Icons.tv_rounded),

@@ -177,7 +177,7 @@ ask the host for a pause.
 
 ### Watch on a TV or laptop
 
-The first time a room opens a title from another service, SyncRoom asks
+The first time a room opens a title from another service, Yapcorn asks
 **Where are you watching?** Choose **This phone**, **TV** or **Laptop**. The
 answer stays on this phone. Change it with **On a TV or laptop?**, or with
 the screen icon beside the title.
@@ -192,7 +192,7 @@ With **TV** or **Laptop**, this phone becomes the room:
   **Hold to talk** while you speak. The regular mute button leaves the
   microphone on until you tap again.
 
-SyncRoom doesn’t control or read the TV. Play and pause there yourself.
+Yapcorn doesn’t control or read the TV. Play and pause there yourself.
 YouTube rooms play on the phone and don’t ask.
 
 ### Compare positions with the room
