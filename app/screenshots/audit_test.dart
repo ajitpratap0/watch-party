@@ -384,6 +384,52 @@ void main() {
         },
       ],
     ),
+    'auto_dialog': (base['room_companion']!, [tapText('Follow my Netflix')]),
+    'auto_no_access': (
+      base['room_companion']!,
+      [
+        (t) async => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('app.watchparty/media_sync'),
+          (_) async => false,
+        ),
+        tapText('Follow my Netflix'),
+        tapText('Continue'),
+        (t) async {
+          ScaffoldMessenger.of(t.element(find.byType(RoomView)))
+              .removeCurrentSnackBar();
+          await t.pump(const Duration(milliseconds: 500));
+        },
+      ],
+    ),
+    for (final (name, pos) in [('auto_on', 0), ('auto_drift', -9)])
+      name: (
+        base['room_companion']!,
+        [
+          (t) async {
+            final m = t.binding.defaultBinaryMessenger;
+            m.setMockMethodCallHandler(
+              const MethodChannel('app.watchparty/media_sync'),
+              (_) async => true,
+            );
+            m.setMockStreamHandler(
+              const EventChannel('app.watchparty/media_sync_changes'),
+              MockStreamHandler.inline(
+                onListen: (_, sink) => sink.success({
+                  'state': 'playing',
+                  'pos': 2538.0 + pos,
+                  'at': DateTime.now().millisecondsSinceEpoch,
+                  'speed': 1.0,
+                  'canSeek': true,
+                  'ad': false,
+                }),
+              ),
+            );
+          },
+          if (pos != 0) room(host: 'u1', state: nf(playing: true, pos: 2538)),
+          tapText('Follow my Netflix'),
+          tapText('Continue'),
+        ],
+      ),
     'room_full': (
       () async => app(
         await testPrefs(),

@@ -329,7 +329,8 @@ void main() {
           Scaffold(
             body: ValueListenableBuilder<PartySession>(
               valueListenable: current,
-              builder: (_, room, _) => CompanionPanel(session: room),
+              builder: (_, room, _) =>
+                  SingleChildScrollView(child: CompanionPanel(session: room)),
             ),
           ),
         ),

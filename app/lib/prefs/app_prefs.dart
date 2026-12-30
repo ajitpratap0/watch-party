@@ -37,6 +37,7 @@ class AppPrefs extends ChangeNotifier {
         .where((id) => StreamingApp.byId(id) != null)
         .toSet();
     _joinMuted = _store.getBool(_kJoinMuted) ?? false;
+    _autoSync = _store.getBool(_kAutoSync) ?? false;
     _watchPlace = WatchPlace.values
         .where((p) => p.name == _store.getString(_kWatchPlace))
         .firstOrNull;
@@ -47,6 +48,7 @@ class AppPrefs extends ChangeNotifier {
 
   static const _kLinked = 'linked_apps';
   static const _kJoinMuted = 'join_muted';
+  static const _kAutoSync = 'auto_sync';
   static const _kWatchPlace = 'watch_place';
   static const _kRecentCodes = 'recent_room_codes';
   static const _kRecentTitles = 'recent_room_titles';
@@ -57,6 +59,7 @@ class AppPrefs extends ChangeNotifier {
   final PendingCreation pendingCreation;
   late Set<String> _linked;
   late bool _joinMuted;
+  late bool _autoSync;
   WatchPlace? _watchPlace;
   List<RecentRoom> _recent = [];
   bool _accountBound = false;
@@ -182,6 +185,15 @@ class AppPrefs extends ChangeNotifier {
     _joinMuted = v;
     notifyListeners();
     await _store.setBool(_kJoinMuted, v);
+  }
+
+  /// Let the room follow and control streaming apps on this phone. Android
+  /// notification access is asked for separately and can be withdrawn anytime.
+  bool get autoSync => _autoSync;
+  Future<void> setAutoSync(bool v) async {
+    _autoSync = v;
+    notifyListeners();
+    await _store.setBool(_kAutoSync, v);
   }
 
   /// The last answer to "Where are you watching?", null until asked.

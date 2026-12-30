@@ -74,7 +74,13 @@ void main() {
     expect(find.textContaining('Check the episode'), findsOneWidget);
     expect(editor.validate(), isNull);
     await tester.pump();
-    expect(find.text('Add what you’re watching on Netflix.'), findsOneWidget);
+    final missing = find.text('Add what you’re watching on Netflix.');
+    expect(missing, findsOneWidget);
+    // Beside the box to fill in, not under the optional ones.
+    expect(
+      tester.getTopLeft(missing).dy,
+      lessThan(tester.getTopLeft(find.text('Episode (optional)')).dy),
+    );
     await edit(tester, 'title', 'Dark');
     final result = editor.validate()!;
     expect(result.title, 'Dark');

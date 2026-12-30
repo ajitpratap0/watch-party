@@ -448,4 +448,38 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  for (final place in [WatchPlace.tv, WatchPlace.laptop]) {
+    for (final host in [false, true]) {
+      testWidgets('${place.name} keeps ${host ? 'host' : 'guest'} controls', (
+        tester,
+      ) async {
+        await mount(tester, host: host);
+        await prefs.setWatchPlace(place);
+        await tester.pump();
+        Future<void> tap(String label) async {
+          await tester.ensureVisible(find.text(label));
+          await tester.tap(find.text(label));
+          await tester.pump();
+        }
+
+        if (host) {
+          await tap('+10');
+          await tap('15s to switch');
+          await tap('+10'); // The longer countdown stays chosen.
+          await tap('Start from 12:20');
+          expect(room.sent, ['start 740.0 15000']);
+        } else {
+          await tap('I need a minute');
+          expect(room.sent, ['wait']);
+          room.watchReadiness = {'a': 'wait'};
+          room.update();
+          await tester.pump();
+          await tap('I’m ready at 12:00');
+          expect(room.sent, ['wait', 'ready']);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+  }
 }

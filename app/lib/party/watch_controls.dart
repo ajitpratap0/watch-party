@@ -46,6 +46,8 @@ class WatchControls extends StatefulWidget {
     required this.canAct,
     required this.beginControl,
     required this.manual,
+    required this.delay,
+    required this.onDelay,
   });
 
   final PartySession session;
@@ -55,12 +57,15 @@ class WatchControls extends StatefulWidget {
   final bool Function() beginControl;
   final bool manual;
 
+  /// Countdown length. The panel holds it, because a new time is a new key.
+  final int delay;
+  final ValueChanged<int> onDelay;
+
   @override
   State<WatchControls> createState() => _WatchControlsState();
 }
 
 class _WatchControlsState extends State<WatchControls> {
-  int _delay = countdownMs;
   Set<String>? _confirm;
   Timer? _retry;
   (String?, String?)? _pending;
@@ -217,7 +222,7 @@ class _WatchControlsState extends State<WatchControls> {
     final waiters = waiting();
     if (!setEquals(_confirm, waiters)) _confirm = null;
     final confirmation = _confirm;
-    final delay = _delay;
+    final delay = widget.delay;
     final position = widget.position;
     // An already running clock can advance beyond the manual input limit.
     // It can still be paused at any time using the server's current position.
@@ -226,7 +231,7 @@ class _WatchControlsState extends State<WatchControls> {
       if (!canStart ||
           !current() ||
           _pending != null ||
-          delay != _delay ||
+          delay != widget.delay ||
           !identical(confirmation, _confirm) ||
           (!state.playing && position != widget.position)) {
         return;
@@ -270,7 +275,7 @@ class _WatchControlsState extends State<WatchControls> {
       onSelected: !enabled
           ? null
           : (_) {
-              if (current()) setState(() => _delay = ms);
+              if (current()) widget.onDelay(ms);
             },
     );
 

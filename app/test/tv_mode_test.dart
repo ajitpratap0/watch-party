@@ -1,11 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/apps/companion.dart';
 import 'package:watch_party/apps/streaming_apps.dart';
+import 'package:watch_party/party/auto_sync_card.dart';
 import 'package:watch_party/party/companion_room.dart';
 import 'package:watch_party/party/party_screen.dart';
 import 'package:watch_party/party/sync_health.dart';
 import 'package:watch_party/party/tv_mode.dart';
 import 'package:watch_party/prefs/app_prefs.dart';
+import 'package:watch_party/sync/media_sync.dart';
 import 'package:watch_party/sync/protocol.dart';
 import 'package:watch_party/voice/voice_service.dart';
 
@@ -28,6 +31,15 @@ class _Session extends FakeSession {
   int serverNow() => 0;
   @override
   void reportPosition(double pos) => sent.add(pos);
+}
+
+class _Media implements MediaSync {
+  @override
+  bool supports(CompanionApp app) => true;
+  @override
+  Future<bool> hasAccess() async => false;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 const _host = Member(id: 'host', name: 'Maya');
@@ -123,6 +135,31 @@ void main() {
     await close(tester);
     session.voice = null;
     await tester.runAsync(voice.dispose);
+  });
+
+  testWidgets('a TV viewer isn’t asked to follow the app on this phone', (
+    tester,
+  ) async {
+    for (final mediaId in ['nf:80100172', 'jh:q-1']) {
+      show(_state(mediaId: mediaId));
+      final prefs = await testPrefs({'watch_place': 'phone'});
+      await tester.pumpWidget(
+        app(
+          prefs,
+          Scaffold(
+            body: SingleChildScrollView(
+              child: CompanionPanel(session: session, media: _Media()),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(AutoSyncCard), findsOne);
+      await prefs.setWatchPlace(WatchPlace.tv);
+      await tester.pump();
+      expect(find.byType(AutoSyncCard), findsNothing);
+    }
+    await close(tester);
   });
 
   testWidgets('one tap says where the TV is', (tester) async {

@@ -7,10 +7,12 @@ import 'package:url_launcher/url_launcher.dart';
 import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
 import '../prefs/app_prefs.dart';
+import '../sync/media_sync.dart';
 import '../sync/protocol.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import 'account_room_guard.dart';
+import 'auto_sync_card.dart';
 import 'companion_time.dart';
 import 'companion_time_dialog.dart';
 import 'netflix_episode_sheet.dart';
@@ -112,9 +114,11 @@ class CompanionPanel extends StatefulWidget {
     required this.session,
     this.openUrl = _openExternal,
     this.visible = true,
+    this.media = const AndroidMediaSync(),
   });
   final PartySession session;
   final UrlOpener openUrl;
+  final MediaSync media;
   final bool visible;
 
   @override
@@ -143,6 +147,9 @@ class _CompanionPanelState extends State<CompanionPanel>
   /// The stepper reads as the room clock plus this many seconds: the
   /// viewer nudges it until it matches their app, and that is the offset.
   double _delta = 0;
+
+  /// The host's chosen countdown, kept while they step the time.
+  int _delay = countdownMs;
 
   /// The state version of the countdown we watched, for the "Go!" beat.
   int? _countdownVersion;
@@ -526,6 +533,7 @@ class _CompanionPanelState extends State<CompanionPanel>
     if (_previousState == null ||
         !sameCompanionPosition(_previousState!, state, now)) {
       _delta = 0;
+      _delay = countdownMs;
       _countdownVersion = null;
     }
     _previousState = state;
@@ -561,7 +569,8 @@ class _CompanionPanelState extends State<CompanionPanel>
     final screen = place == WatchPlace.laptop ? 'your laptop' : 'your TV';
     final player = tv ? screen : app.name;
     final playIn = tv ? 'on $screen' : 'in ${app.name}';
-    final adjust = !netflix || _manual || tv;
+    final manual = _manual;
+    final adjust = !netflix || manual || tv;
     final adjustment = _delta;
     final canAct = _positionReady(source, state);
     final canControl = canAct && source.isHost && _pendingControl == null;
@@ -978,9 +987,12 @@ class _CompanionPanelState extends State<CompanionPanel>
               return adjust ? _mine(live) : live;
             },
             manual: adjust,
+            delay: _delay,
+            onDelay: (ms) => setState(() => _delay = ms),
             canAct: () =>
                 _positionReady(source, state) &&
-                _manual == adjust &&
+                _manual == manual &&
+                _prefs.watchPlace == place &&
                 _delta == adjustment &&
                 source.clockReady &&
                 _pendingControl == null,
@@ -1059,6 +1071,16 @@ class _CompanionPanelState extends State<CompanionPanel>
           else
             _Tiles(tiles),
         ],
+        // On a TV or laptop, this phone's own app isn't what they're watching.
+        // The key keeps it following while the rows around it come and go.
+        if (!tv && widget.media.supports(app))
+          AutoSyncCard(
+            key: const ValueKey('auto-sync'),
+            session: source,
+            media: widget.media,
+            app: app,
+            offer: !counting,
+          ),
         if (reports.isNotEmpty && !counting) ...[
           gap,
           Wrap(

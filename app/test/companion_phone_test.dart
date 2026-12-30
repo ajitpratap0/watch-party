@@ -163,7 +163,11 @@ void main() {
       await tester.pumpWidget(
         app(
           await testPrefs(),
-          Scaffold(body: CompanionPanel(session: session)),
+          Scaffold(
+            body: SingleChildScrollView(
+              child: CompanionPanel(session: session),
+            ),
+          ),
         ),
       );
       await tester.tap(find.text('My time'));

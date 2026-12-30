@@ -438,6 +438,7 @@ and local state. Do not rely on a production account or room code in staging.
 | API and invite origin | `https://watch-party-beta.watchparty-f3678.workers.dev` |
 | Worker and D1 database | Both named `watch-party-beta`, using [`server/wrangler.beta.json`](../server/wrangler.beta.json) |
 | Worker variables | `WP_ANDROID_BETA="true"`, `FIREBASE_PROJECT_ID="watch-party-beta-f3678"`, `NOTIFY_FRIENDS_ON_START="false"` |
+| Android App Links | `ANDROID_BETA_CERT_SHA256` set to the beta signing certificate fingerprint |
 
 For staging Worker operations, explicitly select `--config wrangler.beta.json`
 from `server/`. Check the D1 binding and migration target against the beta
@@ -456,11 +457,11 @@ download does not restrict API access to named testers. Use synthetic data.
 
 Keep Google sign-in, push and voice unconfigured. The beta release disables
 FCM auto-initialization and skips push registration and permission prompts.
-Leave
-`ANDROID_BETA_CERT_SHA256` unset. The [beta link handler](../server/src/links.ts)
-then returns an empty Android association list and never uses the production
-fingerprints. It publishes no iOS app association. A browser landing page and
-manual room code remain available. Neither proves verified App Links.
+The staging configuration pins the public beta signing certificate fingerprint
+in `ANDROID_BETA_CERT_SHA256`. The [beta link handler](../server/src/links.ts)
+uses only this fingerprint for the beta package and publishes no iOS app
+association. The browser landing page and manual room code remain available.
+Neither proves verified App Links.
 
 ### Build the unsigned staging APK
 
@@ -528,9 +529,11 @@ the registered Firebase app ID, the launcher and staging HTTPS `/j/` filter
 on `app.watchparty.watch_party.MainActivity`, reporting defaults and backup
 exclusions. Record the signed **file** SHA-256 separately. Signing changes it.
 
-Before distribution, verify the compiled Dart origins again. A future approved
-App Links setup needs the dedicated fingerprint in `ANDROID_BETA_CERT_SHA256`
-on staging and a matching beta package in the staging `/.well-known/assetlinks.json`.
+Before distribution, verify the compiled Dart origins again. Confirm the staging
+`/.well-known/assetlinks.json` lists only `app.watchparty.watch_party.beta`
+with the signed APK’s certificate SHA-256 (ignore case and colon separators).
+Verify Android reports the staging domain as verified and opens a staging
+invite in the beta app without manual link overrides.
 Check installation, compatible upgrades, guest sign-in and link routing on
 controlled Android phones. Complete the [Android entry checklist](roadmap.md#private-android-beta-entry)
 and record unresolved checks, including unavailable push and voice.

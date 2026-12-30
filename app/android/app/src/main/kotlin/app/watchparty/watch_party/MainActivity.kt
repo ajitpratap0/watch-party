@@ -21,6 +21,7 @@ class MainActivity : FlutterActivity() {
     private var shareChannel: MethodChannel? = null
     private var networkChannel: EventChannel? = null
     private var networkChanges: NetworkChanges? = null
+    private var mediaSync: MediaSync? = null
     private var voiceCall: VoiceCallBridge? = null
     private var roomChat: RoomChatBridge? = null
 
@@ -113,6 +114,9 @@ class MainActivity : FlutterActivity() {
                 "app.watchparty/network_changes",
             ).also { it.setStreamHandler(networkChanges) }
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            mediaSync = MediaSync(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -127,6 +131,8 @@ class MainActivity : FlutterActivity() {
         networkChanges?.onCancel(null)
         networkChannel = null
         networkChanges = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) mediaSync?.dispose()
+        mediaSync = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

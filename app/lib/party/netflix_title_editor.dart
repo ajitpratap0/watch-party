@@ -166,6 +166,12 @@ class NetflixTitleEditor extends StatelessWidget {
         final link = draft._link.text.trim();
         final ref = _netflix.refFromLink(link);
         final labelError = draft._labelError;
+        // Under the box that needs the change.
+        final title = draft._title.text.trim();
+        final onTitle =
+            title.isEmpty ||
+            draft._episode.text.trim().isEmpty ||
+            NetflixTitleController._url.hasMatch(title);
         const gap = SizedBox(height: 18);
         final episode = field(
           'episode',
@@ -195,6 +201,7 @@ class NetflixTitleEditor extends StatelessWidget {
                 Icons.movie_outlined,
                 capitalize: true,
               ),
+              if (labelError != null && onTitle) error(labelError),
               gap,
               // Two short answers share a line when their labels fit it.
               if (bounds.maxWidth >= 320 * scale)
@@ -211,9 +218,9 @@ class NetflixTitleEditor extends StatelessWidget {
                 gap,
                 time,
               ],
-              if (labelError != null)
-                error(labelError)
-              else if (draft._title.text.trim().isNotEmpty &&
+              if (labelError != null) ...[
+                if (!onTitle) error(labelError),
+              ] else if (draft._title.text.trim().isNotEmpty &&
                   draft._episode.text.trim().isNotEmpty)
                 HelperText(draft._label),
               if (labelError == null &&
