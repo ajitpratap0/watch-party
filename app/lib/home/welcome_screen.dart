@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/api_client.dart';
 import '../auth/account_feedback.dart';
 import '../auth/auth_service.dart';
+import '../safety/terms_notice.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import 'cinema_banner.dart';
@@ -127,7 +128,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                             large ? 'Guests can join with a code or invite.' : 'Watch YouTube here or count down to Play in your streaming apps. Guests can join with a code or invite.',
                             style: muted,
                           ),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 10),
+                          TermsNotice(style: muted),
+                          const SizedBox(height: 10),
                           if (AuthService.googleAvailable)
                             PrimaryPill(
                               icon: Icons.account_circle_outlined,

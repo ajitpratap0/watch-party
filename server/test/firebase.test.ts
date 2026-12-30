@@ -25,8 +25,8 @@ beforeAll(async () => {
 
 describe("verifyFirebaseIdToken", () => {
   it("accepts a valid token and maps the user", async () => {
-    const u = await verifyFirebaseIdToken(await sign(), PROJECT, keys);
-    expect(u).toEqual({ uid: "uid-1", name: "Asha", picture: null, email: null, provider: "google.com" });
+    const u = await verifyFirebaseIdToken(await sign({ auth_time: 1_700_000_000 }), PROJECT, keys);
+    expect(u).toEqual({ uid: "uid-1", name: "Asha", picture: null, email: null, provider: "google.com", authTime: 1_700_000_000_000 });
   });
 
   it.each([

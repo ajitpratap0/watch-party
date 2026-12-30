@@ -22,6 +22,8 @@ export interface FirebaseUser {
   email: string | null;
   /** "anonymous", "google.com", "apple.com", ... */
   provider: string;
+  /** When this person last signed in (ms since epoch). Refreshed tokens keep it. */
+  authTime: number;
 }
 
 export class AuthError extends Error {}
@@ -34,6 +36,7 @@ function toUser(p: Record<string, unknown>): FirebaseUser {
     picture: typeof p.picture === "string" ? p.picture : null,
     email: typeof p.email === "string" ? p.email : null,
     provider: fb.sign_in_provider ?? "unknown",
+    authTime: typeof p.auth_time === "number" ? p.auth_time * 1000 : 0,
   };
 }
 

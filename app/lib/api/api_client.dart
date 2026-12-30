@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../build_config.dart';
 import '../friends/friend_models.dart';
+import '../sync/protocol.dart' show Member, RoomClosedException, RoomClosure;
 import '../telemetry/telemetry.dart';
 
 /// Server base URL. Override with --dart-define=API_BASE=https://...
@@ -203,6 +204,69 @@ class ApiClient {
         userIds.length;
   }
 
+  Future<List<Member>> blockedPeople() async {
+    final res = await _send('GET', '/api/blocks');
+    if (res.statusCode != 200) throw ApiException(res.statusCode, res.body);
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    return [
+      for (final m in body['blocked'] as List)
+        Member.fromJson(m as Map<String, dynamic>),
+    ];
+  }
+
+  /// [roomCode]: a shared room. If it's yours, they are turned away at once.
+  Future<void> blockPerson(String userId, {String? roomCode}) => _change(
+    'PUT',
+    '/api/blocks/${Uri.encodeComponent(userId)}',
+    {'partyId': ?roomCode},
+  );
+
+  Future<void> unblockPerson(String userId) =>
+      _change('DELETE', '/api/blocks/${Uri.encodeComponent(userId)}');
+
+  /// [message]: the reported chat text. The server doesn't keep chat itself.
+  Future<void> report(
+    String userId, {
+    required String reason,
+    String? details,
+    String? roomCode,
+    String? message,
+  }) => _change('POST', '/api/reports', {
+    'userId': userId,
+    'reason': reason,
+    'details': ?details,
+    'partyId': ?roomCode,
+    'message': ?message,
+  });
+
+  Future<void> removeFromRoom(String code, String userId) => _change(
+    'POST',
+    '/api/parties/${code.toUpperCase()}/remove',
+    {'userId': userId},
+  );
+
+  /// Ends a room this account created, for everyone and for good.
+  Future<void> endRoom(String code) =>
+      _change('POST', '/api/parties/${code.toUpperCase()}/end');
+
+  /// Erases this account's server data. Repeating it after a failure is safe.
+  Future<void> deleteAccount() async {
+    // 202 means one more pass, for an account with hundreds of rooms.
+    while (await _change('DELETE', '/api/me') == 202) {}
+  }
+
+  Future<int> _change(
+    String method,
+    String path, [
+    Map<String, Object?>? body,
+  ]) async {
+    final res = await _send(method, path, body);
+    if (res.statusCode ~/ 100 != 2) {
+      throw ApiException(res.statusCode, res.body);
+    }
+    return res.statusCode;
+  }
+
   /// Whether the server has voice set up (Cloudflare Realtime credentials).
   Future<bool> voiceEnabled() async {
     final res = await _send('GET', '/api/voice');
@@ -239,6 +303,12 @@ class ApiClient {
   Future<Uri> partySocketUri(String code) async {
     final party = code.toUpperCase();
     final res = await _send('POST', '/api/parties/$party/ticket');
+    if (res.statusCode == 410) {
+      throw const RoomClosedException(RoomClosure.ended);
+    }
+    if (res.statusCode == 404) {
+      throw const RoomClosedException(RoomClosure.unavailable);
+    }
     if (res.statusCode != 201) throw ApiException(res.statusCode, res.body);
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     return base.replace(

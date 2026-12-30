@@ -71,6 +71,10 @@ class PartyClient {
   /// client then stops reconnecting and stays [ConnectionStatus.closed].
   bool get roomFull => _roomFull;
   bool _roomFull = false;
+
+  /// Set once the server closed the room to us; the client stops for good.
+  RoomClosure? get closure => _closure;
+  RoomClosure? _closure;
   Stream<ConnectionStatus> get status => _status.stream;
   ConnectionStatus get currentStatus => _current;
 
@@ -196,7 +200,7 @@ class PartyClient {
   }
 
   Future<void> _open() async {
-    if (_closed || _roomFull) return;
+    if (_closed || _roomFull || _closure != null) return;
     _retryTimer = null;
     final generation = ++_generation;
     _setStatus(
@@ -226,7 +230,10 @@ class PartyClient {
       // the connection unavailable. A paused listener still owns stream errors.
       _sub!.pause();
       await _setup(channel.ready);
-    } catch (_) {
+    } catch (e) {
+      if (_isCurrent(generation) && e is RoomClosedException) {
+        _closure = e.reason;
+      }
       _onDisconnect(generation);
       return;
     }
@@ -276,7 +283,10 @@ class PartyClient {
       _welcomeTimer?.cancel();
       _attempt = 0;
     }
-    if (msg is ServerError && msg.code == ErrorCodes.roomFull) _roomFull = true;
+    if (msg is ServerError) {
+      if (msg.code == ErrorCodes.roomFull) _roomFull = true;
+      _closure ??= RoomClosure.of(code: msg.code);
+    }
     if (msg is Pong) {
       if (msg.clientSent > _maxClockMs) {
         final probe = _probe;
@@ -298,12 +308,14 @@ class PartyClient {
       );
     }
     if (!_messages.isClosed) _messages.add(msg);
-    if (_roomFull) _onDisconnect(generation);
+    if (_roomFull || _closure != null) _onDisconnect(generation);
   }
 
   void _onDisconnect(int generation) {
     if (!_isCurrent(generation)) return;
-    if (_channel?.closeCode == roomFullCloseCode) _roomFull = true;
+    final closeCode = _channel?.closeCode;
+    if (closeCode == roomFullCloseCode) _roomFull = true;
+    if (closeCode != null) _closure ??= RoomClosure.of(closeCode: closeCode);
     _generation++;
     _stopTimers();
     clock.reset();
@@ -312,7 +324,7 @@ class PartyClient {
     _channel = null;
     _sub = null;
     unawaited(_release(channel, sub));
-    if (_roomFull) {
+    if (_roomFull || _closure != null) {
       // Retrying can't help until someone leaves; let the user decide.
       _setStatus(ConnectionStatus.closed);
       return;

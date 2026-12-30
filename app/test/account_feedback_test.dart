@@ -138,6 +138,7 @@ void main() {
       await tester.pumpWidget(
         app(await testPrefs(), WelcomeScreen(auth: auth, api: fakeApi())),
       );
+      await tester.ensureVisible(find.text('Continue with Google'));
       await tester.tap(find.text('Continue with Google'));
       await tester.pumpAndSettle();
       expect(find.textContaining('private internal detail'), findsNothing);
