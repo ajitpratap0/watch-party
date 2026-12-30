@@ -102,6 +102,7 @@ class _MatchPanelState extends State<MatchPanel> {
     final line = session.lineUp;
     if (line != null) {
       _lastOver = line.over;
+      _editing = false;
       _expiry = Timer(
         Duration(milliseconds: line.until - session.serverNow() + 1),
         () => setState(() {}),
@@ -127,10 +128,7 @@ class _MatchPanelState extends State<MatchPanel> {
     _send?.cancel();
     _picked = null;
     session.tapLineUp();
-    setState(() {
-      _tapped = line.id;
-      _editing = false;
-    });
+    setState(() => _tapped = line.id);
   }
 
   Future<void> _open(CompanionApp app) async {
@@ -250,7 +248,19 @@ class _MatchPanelState extends State<MatchPanel> {
                           gap,
                         ],
                         ..._delay(theme),
-                        ..._more(app, place),
+                        if (place?.isBigScreen != true &&
+                            app != CompanionApp.unknown) ...[
+                          gap,
+                          Center(
+                            child: GlassPillButton(
+                              icon: Icons.open_in_new_rounded,
+                              label: 'Open ${app.name}',
+                              onPressed: session.ready
+                                  ? () => _open(app)
+                                  : null,
+                            ),
+                          ),
+                        ],
                       ],
               ),
             ),
@@ -258,35 +268,6 @@ class _MatchPanelState extends State<MatchPanel> {
         ),
       ),
     );
-  }
-
-  /// "Change" and "Open", side by side when they fit.
-  List<Widget> _more(CompanionApp app, WatchPlace? place) {
-    final buttons = [
-      if (session.myDelay != null || _picked != null)
-        GlassPillButton(
-          icon: _editing ? Icons.check_rounded : Icons.tune_rounded,
-          label: _editing ? 'Done' : 'Change delay',
-          onPressed: () => setState(() => _editing = !_editing),
-        ),
-      if (place?.isBigScreen != true && app != CompanionApp.unknown)
-        GlassPillButton(
-          icon: Icons.open_in_new_rounded,
-          label: 'Open ${app.name}',
-          onPressed: session.ready ? () => _open(app) : null,
-        ),
-    ];
-    return [
-      if (buttons.isNotEmpty) ...[
-        const SizedBox(height: 14),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          runSpacing: 8,
-          children: buttons,
-        ),
-      ],
-    ];
   }
 
   List<Widget> _delay(ThemeData theme) {
@@ -303,19 +284,38 @@ class _MatchPanelState extends State<MatchPanel> {
       color: s.onSurfaceVariant,
     );
     return [
-      Text(
-        'Your screen',
-        textAlign: TextAlign.center,
-        style: theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant),
-      ),
-      Semantics(
-        liveRegion: true,
-        child: Text(
-          delayLabel(mine),
-          key: const ValueKey('my-delay'),
-          textAlign: TextAlign.center,
-          style: theme.textTheme.headlineMedium,
-        ),
+      Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 8,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Your screen',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: s.onSurfaceVariant,
+                ),
+              ),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  delayLabel(mine),
+                  key: const ValueKey('my-delay'),
+                  style: theme.textTheme.headlineMedium,
+                ),
+              ),
+            ],
+          ),
+          if (mine != null)
+            GlassPillButton(
+              icon: _editing ? Icons.check_rounded : Icons.tune_rounded,
+              label: _editing ? 'Done' : 'Change',
+              onPressed: () => setState(() => _editing = !_editing),
+            ),
+        ],
       ),
       const SizedBox(height: 4),
       Text(
@@ -324,17 +324,11 @@ class _MatchPanelState extends State<MatchPanel> {
             : wait > 0
             ? 'Chat and reactions from people ahead of you can wait up to $wait seconds.'
             : 'Nobody here is ahead of you, so chat shows at once.',
-        textAlign: TextAlign.center,
         style: quiet,
       ),
       // Once it's set, the space belongs to the chat.
       if (editing) ...[
         const SizedBox(height: 14),
-        TimeSteps(
-          onStep: session.ready ? _step : (_) {},
-          semantics: 'your delay',
-        ),
-        const SizedBox(height: 10),
         PrimaryPill(
           label: 'Line up screens',
           icon: Icons.sports_cricket_rounded,
@@ -342,13 +336,17 @@ class _MatchPanelState extends State<MatchPanel> {
               ? () => _startLineUp(context)
               : null,
         ),
+        const SizedBox(height: 10),
+        TimeSteps(
+          onStep: session.ready ? _step : (_) {},
+          semantics: 'your delay',
+        ),
       ],
       if (others.isEmpty && editing)
         const HelperText('You can line up once a friend joins.'),
       if (others.isNotEmpty) ...[
         const SizedBox(height: 14),
         Wrap(
-          alignment: WrapAlignment.center,
           spacing: 8,
           runSpacing: 8,
           children: [
@@ -433,6 +431,9 @@ class _MatchPanelState extends State<MatchPanel> {
   }
 
   Future<void> _startLineUp(BuildContext context) async {
+    // Closing the sheet gives focus back to the chat box, and its keyboard
+    // would cover the button everyone is about to tap.
+    FocusManager.instance.primaryFocus?.unfocus();
     final prefs = PrefsScope.of(context);
     final generation = prefs.accountGeneration;
     final source = session;
@@ -448,6 +449,103 @@ class _MatchPanelState extends State<MatchPanel> {
       ),
     );
     if (over != null && mounted && source == session) source.startLineUp(over);
+  }
+}
+
+/// The line-up's button while the keyboard hides [MatchPanel]. It sits above
+/// the message box, so a friend's line-up doesn't cost anyone their draft.
+class LineUpBar extends StatefulWidget {
+  const LineUpBar({super.key, required this.session});
+  final PartySession session;
+
+  @override
+  State<LineUpBar> createState() => _LineUpBarState();
+}
+
+class _LineUpBarState extends State<LineUpBar> {
+  String? _tapped;
+  Timer? _expiry;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.addListener(_changed);
+    _changed();
+  }
+
+  @override
+  void didUpdateWidget(LineUpBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session == widget.session) return;
+    oldWidget.session.removeListener(_changed);
+    widget.session.addListener(_changed);
+    _changed();
+  }
+
+  @override
+  void dispose() {
+    widget.session.removeListener(_changed);
+    _expiry?.cancel();
+    super.dispose();
+  }
+
+  void _changed() {
+    final session = widget.session;
+    final line = session.lineUp;
+    _expiry?.cancel();
+    if (line != null) {
+      _expiry = Timer(
+        Duration(milliseconds: line.until - session.serverNow() + 1),
+        () => setState(() {}),
+      );
+    }
+    // A tap lost with the connection can be made again.
+    if (!session.ready) _tapped = null;
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final line = session.lineUp;
+    if (line == null ||
+        line.id == _tapped ||
+        line.tapped.contains(session.me?.id)) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    return TextFieldTapRegion(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 12, 0),
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  'Over ${line.over}, first ball',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            FilledButton(
+              key: const ValueKey('line-up-bar-tap'),
+              style: FilledButton.styleFrom(minimumSize: const Size(140, 52)),
+              onPressed: session.ready
+                  ? () {
+                      session.tapLineUp();
+                      setState(() => _tapped = line.id);
+                    }
+                  : null,
+              child: const Text('It’s bowled'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
