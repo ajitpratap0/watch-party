@@ -70,7 +70,7 @@ ${table(
   [
     ["Account ID, display name and, with Google sign-in, your email address and profile photo", "To sign you in and show friends who you are. Guests get an account ID and choose a name.", "Until you delete your account"],
     ["Rooms you create: code, name, chosen service and time", "To open the room and let people join", "Until you delete your account"],
-    ["What the room is playing: title or video, position, who holds the remote", "To keep everyone at the same moment", "The latest state is kept with the room"],
+    ["What the room is playing: title or video, position, who holds the remote. For your own video file: the name you give it and its length. The file itself stays on your phone.", "To keep everyone at the same moment", "The latest state is kept with the room"],
     ["<strong>Off unless you turn it on, Android only:</strong> play state, position, playback speed and whether skipping is allowed, read from Netflix, JioHotstar or SonyLIV", "To keep that app in step with the room", "Checked on your phone while you follow. If you host, your play state and position become the room’s. If you’re a guest, your position is sent to the room about every 10 seconds and is not saved on our server."],
     ["Friends, friend code, the room you are in now and when you were last in one", "To show friends when you are watching. Accepted friends can see this.", "Until you remove the friend or delete your account"],
     ["Chat messages and reactions", "To deliver them to people in the room", "Not saved on our server when delivered, unless someone reports a message. Phones in the room show recent messages until they leave."],
