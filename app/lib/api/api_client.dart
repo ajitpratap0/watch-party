@@ -260,7 +260,15 @@ class ApiClient {
     String path, [
     Map<String, Object?>? body,
   ]) async {
-    final res = await _send(method, path, body);
+    http.Response res;
+    try {
+      res = await _send(method, path, body);
+    } on http.ClientException {
+      // The server can close an idle connection just as it is reused. PUT and
+      // DELETE are safe to repeat even if the first one did arrive.
+      if (method == 'POST') rethrow;
+      res = await _send(method, path, body);
+    }
     if (res.statusCode ~/ 100 != 2) {
       throw ApiException(res.statusCode, res.body);
     }
