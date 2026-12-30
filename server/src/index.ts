@@ -7,9 +7,9 @@ import { AuthError, isLocalRequest, verifyEmulatorIdToken, verifyFirebaseIdToken
 import { ensureFriendCode, friends } from "./friends";
 import { links } from "./links";
 import { policy } from "./policy";
-import { PartyRoom, USER_HEADER, type VoiceOp } from "./party";
+import { PartyRoom, USER_HEADER } from "./party";
 import { devices, inviteFriends, inviteUrl, notifyFriendsOfStart } from "./push";
-import type { Member } from "./protocol";
+import { MAX_VOICE_BODY, VOICE_OPS, type Member, type VoiceOp } from "./protocol";
 import { parseRoomCreate } from "./room-options";
 import { blockedByCreator, blocks, endRoom, removeFromRoom, reports } from "./safety";
 
@@ -93,8 +93,6 @@ app.delete("/api/me", async (c) => {
   return c.body(null, (await eraseAccount(c.env, user.uid)) ? 204 : 202);
 });
 
-const VOICE_OPS = new Set(["ice", "session", "publish", "tracks", "renegotiate", "close"]);
-
 /** Verify every voice request without writing a profile. The party enforces membership. */
 app.post("/api/parties/:id/voice/:op", async (c) => {
   const started = performance.now();
@@ -103,13 +101,13 @@ app.post("/api/parties/:id/voice/:op", async (c) => {
   if (!user) return c.json({ error: "unauthenticated" }, 401);
   const id = c.req.param("id").toUpperCase();
   const op = c.req.param("op");
-  if (!VOICE_OPS.has(op)) return c.json({ error: "unknown_op" }, 404);
+  if (!(VOICE_OPS as readonly string[]).includes(op)) return c.json({ error: "unknown_op" }, 404);
   const lookupStarted = performance.now();
   const exists = await c.env.DB.prepare("SELECT 1 FROM party WHERE id = ?").bind(id).first();
   const lookedUp = performance.now();
   if (!exists) return c.json({ error: "not_found" }, 404);
   const body = await c.req.text();
-  if (body.length > 100_000) return c.json({ error: "too_large" }, 413);
+  if (body.length > MAX_VOICE_BODY) return c.json({ error: "too_large" }, 413);
   const roomStarted = performance.now();
   const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
   const res = await room.voice(user.uid, op as VoiceOp, body);

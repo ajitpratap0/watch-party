@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../prefs/app_prefs.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
+import 'app_region.dart';
 import 'streaming_apps.dart';
 
 /// Streaming apps saved as preferences on this phone.
@@ -24,10 +25,11 @@ class _AppsScreenState extends State<AppsScreen> {
     final prefs = PrefsScope.of(context);
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final linked = StreamingApp.all.where(prefs.isLinked).toList();
-    final available = StreamingApp.all
-        .where((a) => !prefs.isLinked(a))
-        .toList();
+    final linked = prefs.linkedApps;
+    final region = prefs.region;
+    final unsaved = region.allApps.where((a) => !prefs.isLinked(a));
+    final available = unsaved.where(region.apps.contains).toList();
+    final elsewhere = unsaved.where((a) => !region.apps.contains(a)).toList();
     final note = theme.textTheme.bodyMedium?.copyWith(
       color: s.onSurfaceVariant,
     );
@@ -43,28 +45,49 @@ class _AppsScreenState extends State<AppsScreen> {
         ),
       ],
     );
-    final more = available.isEmpty
-        ? null
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SectionHeader('More apps to save'),
-              GroupCard(
-                children: [
-                  for (final app in available)
-                    _AppRow(key: _rows[app], app: app, saved: false),
-                ],
+    final more = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GroupCard(
+          children: [
+            ListRow(
+              leading: const IconTile(Icons.public_rounded),
+              title: 'Show apps for',
+              subtitle: region.label,
+              trailing: Icon(
+                Icons.chevron_right_rounded,
+                color: s.onSurfaceVariant,
               ),
-              const SizedBox(height: SyncRoom.gutterMd),
-              Text(
-                'Save a shortcut on this phone without connecting a streaming account. Each person needs their own subscription where required.',
-                style: note?.copyWith(fontSize: 13, height: 1.4),
-              ),
-            ],
-          );
+              onTap: () => showAppRegionSheet(context),
+            ),
+          ],
+        ),
+        const SizedBox(height: SyncRoom.section),
+        for (final (title, apps) in [
+          ('More apps to save', available),
+          ('Popular in other countries', elsewhere),
+        ])
+          if (apps.isNotEmpty) ...[
+            SectionHeader(title),
+            GroupCard(
+              children: [
+                for (final app in apps)
+                  _AppRow(key: _rows[app], app: app, saved: false),
+              ],
+            ),
+            if (apps == available && elsewhere.isNotEmpty)
+              const SizedBox(height: SyncRoom.section),
+          ],
+        const SizedBox(height: SyncRoom.gutterMd),
+        Text(
+          'Save a shortcut on this phone without connecting a streaming account. Each person needs their own subscription where required.',
+          style: note?.copyWith(fontSize: 13, height: 1.4),
+        ),
+      ],
+    );
     return LayoutBuilder(
       builder: (context, box) {
-        final wide = Layout.twoPane(box.maxWidth, context) && more != null;
+        final wide = Layout.twoPane(box.maxWidth, context);
         final margin = Layout.rail(context)
             ? SyncRoom.gutterXl
             : SyncRoom.pageMargin;
@@ -87,10 +110,8 @@ class _AppsScreenState extends State<AppsScreen> {
               )
             else ...[
               saved,
-              if (more != null) ...[
-                const SizedBox(height: SyncRoom.section),
-                more,
-              ],
+              const SizedBox(height: SyncRoom.section),
+              more,
             ],
             const SizedBox(height: SyncRoom.gutterLg),
             Text(
@@ -178,4 +199,46 @@ class _AppRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Picks the country whose apps are listed first.
+Future<void> showAppRegionSheet(BuildContext context) {
+  final prefs = PrefsScope.of(context);
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (context) => SheetBody(
+      children: [
+        const SheetHeader(
+          'Show apps for',
+          note: 'Apps used there are listed first. You can still pick any app.',
+        ),
+        const SizedBox(height: 16),
+        GroupCard(
+          children: [
+            for (final region in AppRegion.values)
+              MergeSemantics(
+                child: Semantics(
+                  selected: region == prefs.region,
+                  child: ListRow(
+                    title: region.label,
+                    trailing: region == prefs.region
+                        ? Icon(
+                            Icons.check_rounded,
+                            color: Theme.of(context).colorScheme.primary,
+                          )
+                        : null,
+                    onTap: () {
+                      prefs.setRegion(region);
+                      Navigator.of(context).pop();
+                    },
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
 }

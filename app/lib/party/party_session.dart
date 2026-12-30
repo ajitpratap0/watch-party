@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../api/api_client.dart';
+import '../apps/companion.dart';
 import '../sync/party_client.dart';
 import '../sync/protocol.dart';
 import '../voice/voice_service.dart';
 import 'room_chat.dart';
+import 'spoiler_guard.dart';
 
 /// A viewer's manual offset survives play/pause at the same position.
 /// Heartbeats can also rebase the clock without changing the position.
@@ -43,6 +47,7 @@ class PartySession extends ChangeNotifier {
           _welcomed = false;
           _clearWatch();
           _clockReadyNotified = false;
+          _dropVoiceCalls();
         }
         if (client.roomFull) roomFull = true;
         _close(client.closure);
@@ -150,6 +155,71 @@ class PartySession extends ChangeNotifier {
     if (canHold) sendRaw(Outgoing.holdDone(pos: position, at: _at));
   }
 
+  // Live matches: every screen has its own delay, so there is no room clock.
+  bool _canMatch = false;
+  MatchUpdate _match = const MatchUpdate();
+  late final _guard = SpoilerGuard(now: serverNow, release: _release);
+
+  /// The room is on a live match and its server can keep people's delays.
+  bool get isMatch => _canMatch && isLiveMatch(state.mediaId);
+
+  /// Seconds behind the earliest screen, by user id. Missing means not set.
+  Map<String, double> get matchDelays => isMatch ? _match.delays : const {};
+  double? get myDelay => matchDelays[me?.id];
+
+  LineUp? get lineUp {
+    final line = _match.line;
+    return isMatch && line != null && line.until > serverNow() ? line : null;
+  }
+
+  /// How long the slowest wait for chat or a reaction can be right now.
+  double get longestWait => [
+    for (final m in members)
+      if (m.id != me?.id) spoilerWait(myDelay, matchDelays[m.id]),
+  ].fold(0, (a, b) => a > b ? a : b);
+
+  void setMyDelay(double? seconds) {
+    if (!ready || !isMatch) return;
+    sendRaw(Outgoing.matchDelay(seconds));
+  }
+
+  void startLineUp(int over) {
+    if (ready && isMatch) sendRaw(Outgoing.lineUp(over));
+  }
+
+  void tapLineUp() {
+    if (lineUp case final line? when ready) {
+      sendRaw(Outgoing.lineUpTap(line.id, _at));
+    }
+  }
+
+  void stopLineUp() {
+    if (lineUp case final line? when ready) {
+      sendRaw(Outgoing.lineUpStop(line.id));
+    }
+  }
+
+  void _guarded(ServerMessage message, String from) => from == me?.id
+      ? _release(message)
+      : _guard.add(message, from, matchDelays[from]);
+
+  void _release(ServerMessage message) {
+    if (!_active) return;
+    switch (message) {
+      case ChatReceived(message: final m):
+        // Shown when it lands here, so a held message is still the newest.
+        final late = serverNow();
+        roomChat.add(
+          isMatch && m.from.id != me?.id && late - m.at >= 2000
+              ? ChatMessage(id: m.id, from: m.from, text: m.text, at: late)
+              : m,
+        );
+      case final ReactionReceived reaction:
+        _reactions.add(reaction);
+      default:
+    }
+  }
+
   bool get _hostPresent => members.any((member) => member.id == hostId);
 
   void _pruneWatch() {
@@ -180,6 +250,37 @@ class PartySession extends ChangeNotifier {
 
   /// Phones publishing their mic right now.
   List<VoicePeer> voicePeers = const [];
+
+  // Voice signalling over this socket: no new connection, sign-in check or
+  // room lookup, which together cost about half a second per call.
+  bool _voiceCalls = false;
+  int _voiceCallId = 0;
+  final _pendingCalls = <int, Completer<Map<String, dynamic>>>{};
+
+  /// Null when this socket can't be trusted to answer; use HTTP instead.
+  /// Fails with [VoiceSocketLost] if the socket drops before the answer.
+  Future<Map<String, dynamic>>? voiceCall(
+    String op,
+    Map<String, Object?> body,
+  ) {
+    if (!ready || !_voiceCalls || !client.responsive) return null;
+    final id = ++_voiceCallId;
+    final reply = _pendingCalls[id] = Completer();
+    sendRaw(Outgoing.voiceCall(id, op, body));
+    return reply.future
+        .timeout(voiceCallTimeout, onTimeout: () => throw ApiTimeoutException())
+        .whenComplete(() => _pendingCalls.remove(id));
+  }
+
+  static const voiceCallTimeout = Duration(seconds: 8);
+
+  void _dropVoiceCalls() {
+    final lost = [..._pendingCalls.values];
+    _pendingCalls.clear();
+    for (final call in lost) {
+      call.completeError(const VoiceSocketLost());
+    }
+  }
 
   /// Set by the screen once voice is wired up.
   CloudflareVoice? voice;
@@ -222,6 +323,7 @@ class PartySession extends ChangeNotifier {
     if (_disposed || setEquals(ids, _hidden)) return;
     _hidden = Set.of(ids);
     roomChat.removeFrom(_hidden);
+    _guard.removeFrom(_hidden);
     if (voiceOn) voice?.updatePeers(_audible);
     notifyListeners();
   }
@@ -243,8 +345,8 @@ class PartySession extends ChangeNotifier {
       (me?.id == creatorId || isHost);
 
   /// Reactions from everyone in the room, as they arrive.
-  Stream<ReactionReceived> get reactions =>
-      client.reactions.where((r) => !_hidden.contains(r.from));
+  Stream<ReactionReceived> get reactions => _reactions.stream;
+  final _reactions = StreamController<ReactionReceived>.broadcast();
 
   final _stateChanges = StreamController<PlaybackState>.broadcast();
 
@@ -277,6 +379,8 @@ class PartySession extends ChangeNotifier {
         _welcomed = true;
         _watchEnabled = m.watchTogether;
         _canHold = m.holds;
+        _voiceCalls = m.voiceCalls;
+        _canMatch = m.matches;
         _hold = null;
         _clearWatch();
         if (me != null && me!.id != m.you.id) {
@@ -291,7 +395,10 @@ class PartySession extends ChangeNotifier {
         _appId = m.appId ?? _appId;
         _chatOn = m.chatOn ?? _chatOn;
         _voiceOn = m.voiceOn ?? _voiceOn;
-        if (!chatOn) roomChat.clear();
+        if (!chatOn) {
+          roomChat.clear();
+          _guard.clear();
+        }
         if (voiceOn) {
           voicePeers = m.voice;
           voice?.updatePeers(_audible);
@@ -312,14 +419,27 @@ class PartySession extends ChangeNotifier {
         _prunePositionReports();
       case ChatReceived():
         if (!chatOn || _hidden.contains(m.message.from.id)) return;
-        roomChat.add(m.message);
+        _guarded(m, m.message.from.id);
         return;
       case ReactionReceived():
-        return; // shown by the room's overlay, straight off [reactions]
+        // Shown by the room's overlay, off [reactions].
+        if (!_hidden.contains(m.from)) _guarded(m, m.from);
+        return;
+      case MatchUpdate():
+        _match = m;
+        _guard.mine = myDelay;
       case VoiceUpdate():
         if (!voiceOn) return;
         voicePeers = m.peers;
         voice?.updatePeers(_audible);
+      case VoiceReply(:final id, :final status, :final body):
+        final call = _pendingCalls.remove(id);
+        if (status < 300) {
+          call?.complete(body);
+        } else {
+          call?.completeError(ApiException(status, jsonEncode(body)));
+        }
+        return;
       case ServerError():
         lastError = m.message;
         if (m.code == ErrorCodes.roomFull) roomFull = true;
@@ -368,6 +488,7 @@ class PartySession extends ChangeNotifier {
     }
     state = s;
     lastChangeBy = by;
+    if (!isLiveMatch(s.mediaId)) _guard.mine = null;
     _stateChanges.add(s);
   }
 
@@ -498,12 +619,15 @@ class PartySession extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _dropVoiceCalls();
     _clearWatch();
     status = ConnectionStatus.closed;
     for (final s in _subs) {
       s.cancel();
     }
     _stateChanges.close();
+    _guard.clear();
+    _reactions.close();
     roomChat.dispose();
     client.close();
     super.dispose();

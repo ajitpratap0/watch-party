@@ -3,6 +3,7 @@ import 'dart:ui' show Tristate;
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/apps/app_region.dart';
 import 'package:watch_party/apps/streaming_apps.dart';
 import 'package:watch_party/party/create_party_screen.dart';
 import 'package:watch_party/ui/glass.dart';
@@ -74,7 +75,7 @@ void main() {
       addTearDown(tester.view.reset);
       await mount(tester);
 
-      for (final service in StreamingApp.all) {
+      for (final service in AppRegion.india.apps) {
         final matches = serviceNodes(tester)
             .where((node) => node.getSemanticsData().label == service.name);
         expect(matches, hasLength(1), reason: service.name);
@@ -129,7 +130,7 @@ void main() {
       await tester.ensureVisible(find.text('Where will you watch?'));
       await tester.pumpAndSettle();
       expectSelected(tester, 'Netflix');
-      expect(serviceNodes(tester), hasLength(StreamingApp.all.length));
+      expect(serviceNodes(tester), hasLength(AppRegion.india.apps.length));
       for (final node in serviceNodes(tester)) {
         expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
       }
@@ -165,7 +166,7 @@ void main() {
         await Scrollable.ensureVisible(tester.element(lockCue), alignment: .5);
         await tester.pumpAndSettle();
         expect(lockCue.hitTestable(), findsOneWidget);
-        for (final service in StreamingApp.all) {
+        for (final service in AppRegion.india.apps) {
           final choice = find.text(service.name);
           await tester.ensureVisible(choice);
           await tester.pumpAndSettle();

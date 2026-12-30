@@ -59,10 +59,17 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   late final NetflixTitleController _netflix;
   late final bool _sharedDraft;
   bool _showPicker = true;
+  bool _allApps = false;
   final _showTitles = <StreamingApp, TextEditingController>{};
   TextEditingController get _showTitle =>
       _showTitles.putIfAbsent(_app, TextEditingController.new);
   late final TextEditingController _name;
+
+  /// A live match on a companion app: no countdown, and chat waits for the
+  /// slower screens.
+  bool _liveMatch = false;
+  bool get _live => _liveMatch && _companion != null && !_isNetflix;
+  bool get _isNetflix => _app == StreamingApp.netflix;
   bool _voice = true;
   bool _chat = true;
   PartyInfo? _party;
@@ -284,14 +291,20 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       final showTitle = _showTitle.text.trim();
       if (showTitle.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Add what you’re watching on ${_app.name}.')),
+          SnackBar(
+            content: Text(
+              _live
+                  ? 'Add the match you’re watching.'
+                  : 'Add what you’re watching on ${_app.name}.',
+            ),
+          ),
         );
         return;
       }
-      videoId = companion.mediaIdFor(
-        link: _link.text,
-        nowMs: DateTime.now().millisecondsSinceEpoch,
-      );
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      videoId = _live
+          ? companion.liveIdFor(nowMs: nowMs)
+          : companion.mediaIdFor(link: _link.text, nowMs: nowMs);
       title = showTitle.length > maxTitleLength
           ? showTitle.substring(0, maxTitleLength)
           : showTitle;
@@ -474,6 +487,15 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       onPick: _settingsLocked ? null : () => _pick(app),
     );
 
+    final prefs = PrefsScope.of(context);
+    final all = prefs.region.allApps;
+    final shown = _allApps
+        ? all
+        : [
+            ...prefs.suggestedApps,
+            // A restored or pre-selected app must stay visible.
+            if (!prefs.suggestedApps.contains(_app)) _app,
+          ];
     if (!_showPicker) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -520,7 +542,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
           spacing: 10,
           runSpacing: 10,
           children: [
-            for (final app in StreamingApp.all)
+            for (final app in shown)
               if (!app.playsInApp)
                 SizedBox(
                   width: cardWidth,
@@ -528,6 +550,17 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                 ),
           ],
         ),
+        if (!_settingsLocked && shown.length < all.length) ...[
+          const SizedBox(height: 6),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _allApps = true),
+              icon: const Icon(Icons.expand_more_rounded),
+              label: const Text('More apps'),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -555,19 +588,33 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
             nextAfterLink: !_settingsLocked,
           )
         else if (companion != null) ...[
+          GroupCard(
+            children: [
+              ToggleRow(
+                icon: Icons.sports_cricket_rounded,
+                title: 'Live match',
+                subtitle: 'Chat waits for slower screens',
+                value: _liveMatch,
+                onChanged: _busy
+                    ? null
+                    : (on) => setState(() => _liveMatch = on),
+              ),
+            ],
+          ),
+          gap,
           GlassField(
             key: ValueKey('title-${_app.id}'),
             controller: _showTitle,
             enabled: !_busy,
-            label: 'What are you watching?',
-            hint: 'e.g. Panchayat S3 E1',
-            icon: Icons.movie_outlined,
+            label: _live ? 'Which match?' : 'What are you watching?',
+            hint: _live ? 'e.g. Mumbai v Chennai' : 'e.g. Panchayat S3 E1',
+            icon: _live ? Icons.stadium_outlined : Icons.movie_outlined,
             textInputAction: TextInputAction.next,
             textCapitalization: TextCapitalization.sentences,
           ),
-          gap,
+          if (!_live) gap,
         ],
-        if (_app != StreamingApp.netflix)
+        if (!_isNetflix && !_live)
           GlassField(
             key: ValueKey('link-${_app.id}'),
             controller: _link,
