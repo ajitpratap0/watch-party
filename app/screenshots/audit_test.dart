@@ -9,6 +9,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/party/party_screen.dart';
 import 'package:watch_party/party/room_full_view.dart';
 import 'package:watch_party/party/create_party_screen.dart';
+import 'package:watch_party/safety/block_list.dart';
+import 'package:watch_party/safety/blocked_people_screen.dart';
+import 'package:watch_party/safety/people_sheet.dart';
+import 'package:watch_party/safety/person_sheet.dart';
+import 'package:watch_party/safety/report_sheet.dart';
+import 'package:watch_party/safety/room_closed_view.dart';
 import 'package:watch_party/shell/app_shell.dart';
 import 'package:watch_party/sync/protocol.dart';
 import 'package:watch_party/voice/voice_service.dart';
@@ -78,6 +84,8 @@ void main() {
     'GET /api/friends': sampleFriends(),
     'GET /api/voice': {'enabled': true},
   });
+  final blocks = BlockList(api);
+  const aarav = Member(id: 'u2', name: 'Aarav');
   Step room({
     String? host,
     PlaybackState? state,
@@ -285,6 +293,94 @@ void main() {
           t.widget<RoomView>(find.byType(RoomView)).voice!.status.value =
               VoiceStatus.off;
           await t.pump();
+        },
+      ],
+    ),
+    'sheet_safety': (
+      base['room_companion']!,
+      [
+        sheet((s) {
+          s.creatorId = s.me!.id;
+          return PeopleSheet(
+            api: api,
+            session: s,
+            blocks: blocks,
+            onPerson: (_) {},
+          );
+        }),
+      ],
+    ),
+    'sheet_person': (
+      base['room_companion']!,
+      [
+        sheet(
+          (_) => PersonSheet(
+            api: api,
+            blocks: blocks,
+            person: aarav,
+            roomCode: 'K7Q2MXAB',
+            message: 'Snacks ready',
+            canRemove: () => true,
+          ),
+        ),
+      ],
+    ),
+    'sheet_report': (
+      base['room_companion']!,
+      [
+        sheet(
+          (_) => ReportSheet(
+            api: api,
+            person: aarav,
+            roomCode: 'K7Q2MXAB',
+            message: 'Snacks ready',
+          ),
+        ),
+      ],
+    ),
+    'blocked': (
+      () async => app(
+        await testPrefs(),
+        BlockedPeopleScreen(
+          api: fakeApi({
+            'GET /api/blocks': {
+              'blocked': [
+                {'id': 'u8', 'name': 'Rohan', 'image': null},
+                {'id': 'u9', 'name': 'Dev', 'image': null},
+              ],
+            },
+          }),
+        ),
+      ),
+      [],
+    ),
+    'blocked_empty': (
+      () async => app(
+        await testPrefs(),
+        BlockedPeopleScreen(
+          api: fakeApi({
+            'GET /api/blocks': {'blocked': <Object>[]},
+          }),
+        ),
+      ),
+      [],
+    ),
+    'room_ended': (
+      () async => app(
+        await testPrefs(),
+        const RoomClosedView(
+          reason: RoomClosure.ended,
+          title: 'Friday Movie Night',
+        ),
+      ),
+      [],
+    ),
+    'profile_bottom': (
+      base['profile']!,
+      [
+        (t) async {
+          await t.drag(find.byType(Scrollable).first, const Offset(0, -2000));
+          await t.pump(const Duration(milliseconds: 800));
         },
       ],
     ),

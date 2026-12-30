@@ -155,6 +155,7 @@ Map<String, Future<Widget> Function()> figmaScreens() {
         onResync: () {},
         onStats: () {},
         onInvite: () {},
+        onPeople: () {},
         onPassRemote: () {},
       ),
     );
@@ -189,6 +190,8 @@ Map<String, Future<Widget> Function()> figmaScreens() {
             onEdit: () {},
             onLinkGoogle: () {},
             onSignOut: () {},
+            onBlocked: () {},
+            onDelete: () {},
             theme: Theme.of(context),
             errorColor: Colors.red,
           ),

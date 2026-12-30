@@ -18,6 +18,8 @@ String? accountFeedback(Object error) {
       case 'credential-already-in-use':
       case 'account-exists-with-different-credential':
         return 'That Google account is already linked to another account.';
+      case 'user-mismatch':
+        return 'Choose the Google account you’re signed in with.';
       case 'requires-recent-login':
         return 'Please sign in again to continue.';
     }

@@ -7,6 +7,9 @@ import '../api/api_client.dart';
 import '../party/account_room_guard.dart';
 import '../party/room_flow.dart';
 import '../prefs/app_prefs.dart';
+import '../safety/block_list.dart';
+import '../safety/person_sheet.dart';
+import '../sync/protocol.dart' show Member;
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import '../ui/kernel.dart';
@@ -349,6 +352,12 @@ class _FriendsScreenState extends State<FriendsScreen>
                     semanticsLabel: 'Accept friend request from ${r.name}',
                     onPressed: () => _run(_repo.accept(r.id)),
                   ),
+                  _QuietIcon(
+                    icon: Icons.shield_outlined,
+                    label: 'Block or report ${r.name}',
+                    tooltip: 'Block or report',
+                    onPressed: () => _safety(r.id, r.name),
+                  ),
                 ],
               ),
           ],
@@ -529,6 +538,30 @@ class _FriendsScreenState extends State<FriendsScreen>
     await _forgetShortcut(context, prefs, room, generation);
   }
 
+  Future<void> _safety(String id, String name) async {
+    final prefs = PrefsScope.of(context);
+    final generation = prefs.accountGeneration;
+    final blocks = BlockList(widget.api);
+    var changed = false;
+    blocks.addListener(() => changed = true);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => AccountRoomGuard(
+        prefs: prefs,
+        generation: generation,
+        builder: (_, _) => PersonSheet(
+          api: widget.api,
+          blocks: blocks,
+          person: Member(id: id, name: name),
+        ),
+      ),
+    );
+    blocks.dispose();
+    if (changed && mounted) await _repo.refresh(force: true);
+  }
+
   Future<void> _confirmRemove(Friend f) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -540,6 +573,13 @@ class _FriendsScreenState extends State<FriendsScreen>
           'with their code.',
         ),
         actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context, false);
+              unawaited(_safety(f.id, f.name));
+            },
+            child: const Text('Block or report'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Keep'),

@@ -594,6 +594,35 @@ class PrimaryPill extends StatelessWidget {
   }
 }
 
+/// Full-width button for something that can't be undone.
+class DangerButton extends StatelessWidget {
+  const DangerButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+  });
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return TextButton.icon(
+      style: TextButton.styleFrom(
+        foregroundColor: s.error,
+        backgroundColor: s.error.withValues(alpha: .1),
+        minimumSize: const Size(0, 52),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      ),
+      onPressed: onPressed,
+      icon: icon == null ? null : Icon(icon, size: 20),
+      label: Text(label, textAlign: TextAlign.center),
+    );
+  }
+}
+
 /// Keep labels visible when an example or an existing value fills the field.
 class GlassField extends StatelessWidget {
   const GlassField({

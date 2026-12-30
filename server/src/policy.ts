@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "./env";
 import { APP_NAME, escapeHtml } from "./links";
+import { REPORT_RETENTION_DAYS } from "./safety";
 
 /**
  * Public policy pages linked from the app and the Play Store listing:
@@ -76,7 +77,7 @@ ${table(
     ["Notification token for your phone", "To deliver invites, if you allow notifications", "Until you sign out, delete your account or the token expires"],
     ["Short logs of invites sent and calls joined", "To prevent spam and overuse", "Kept only to apply short limits, then cleared as the service is used"],
     ["Technical request logs, which can include your IP address and phone type", "To keep the service working and secure", "Up to 7 days"],
-    ["Reports you send: who and what you reported, the room, your reason and any message text or details", "To review abuse and keep people safe", "180 days"],
+    ["Reports you send: who and what you reported, the room, your reason and any message text or details", "To review abuse and keep people safe", `${REPORT_RETENTION_DAYS} days`],
     ["Usage events, crash reports and performance timings", "To fix problems and improve the app. <strong>Off unless you turn them on</strong> in Profile → Optional sharing.", "As set by Google Firebase"],
   ],
 )}
@@ -85,7 +86,7 @@ ${table(
 <h2>When you delete your account</h2>
 <p>Delete your account in the app, or see <a href="/delete-account">how to ask without the app</a>. Guests can do this too. Your name, picture, friends, notification token, invites, rooms and sign-in record are deleted at once. We keep only:</p>
 <ul>
-<li>reports about you, including your name and any reported message, for 180 days from the report, so that deleting an account can’t hide abuse</li>
+<li>reports about you, including your name and any reported message, for ${REPORT_RETENTION_DAYS} days from the report, so that deleting an account can’t hide abuse</li>
 <li>reports you made, for the same time, without your account ID</li>
 <li>your random account ID for up to two days, so an old sign-in can’t bring the profile back</li>
 <li>that same ID, without your name, in a room someone else created, until that room ends</li>
