@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../api/api_client.dart';
 import '../apps/companion.dart';
 import '../sync/party_client.dart';
 import '../sync/protocol.dart';
@@ -45,6 +47,7 @@ class PartySession extends ChangeNotifier {
           _welcomed = false;
           _clearWatch();
           _clockReadyNotified = false;
+          _dropVoiceCalls();
         }
         if (client.roomFull) roomFull = true;
         _close(client.closure);
@@ -248,6 +251,37 @@ class PartySession extends ChangeNotifier {
   /// Phones publishing their mic right now.
   List<VoicePeer> voicePeers = const [];
 
+  // Voice signalling over this socket: no new connection, sign-in check or
+  // room lookup, which together cost about half a second per call.
+  bool _voiceCalls = false;
+  int _voiceCallId = 0;
+  final _pendingCalls = <int, Completer<Map<String, dynamic>>>{};
+
+  /// Null when this socket can't be trusted to answer; use HTTP instead.
+  /// Fails with [VoiceSocketLost] if the socket drops before the answer.
+  Future<Map<String, dynamic>>? voiceCall(
+    String op,
+    Map<String, Object?> body,
+  ) {
+    if (!ready || !_voiceCalls || !client.responsive) return null;
+    final id = ++_voiceCallId;
+    final reply = _pendingCalls[id] = Completer();
+    sendRaw(Outgoing.voiceCall(id, op, body));
+    return reply.future
+        .timeout(voiceCallTimeout, onTimeout: () => throw ApiTimeoutException())
+        .whenComplete(() => _pendingCalls.remove(id));
+  }
+
+  static const voiceCallTimeout = Duration(seconds: 8);
+
+  void _dropVoiceCalls() {
+    final lost = [..._pendingCalls.values];
+    _pendingCalls.clear();
+    for (final call in lost) {
+      call.completeError(const VoiceSocketLost());
+    }
+  }
+
   /// Set by the screen once voice is wired up.
   CloudflareVoice? voice;
   PlaybackState state = PlaybackState.empty;
@@ -345,6 +379,7 @@ class PartySession extends ChangeNotifier {
         _welcomed = true;
         _watchEnabled = m.watchTogether;
         _canHold = m.holds;
+        _voiceCalls = m.voiceCalls;
         _canMatch = m.matches;
         _hold = null;
         _clearWatch();
@@ -397,6 +432,14 @@ class PartySession extends ChangeNotifier {
         if (!voiceOn) return;
         voicePeers = m.peers;
         voice?.updatePeers(_audible);
+      case VoiceReply(:final id, :final status, :final body):
+        final call = _pendingCalls.remove(id);
+        if (status < 300) {
+          call?.complete(body);
+        } else {
+          call?.completeError(ApiException(status, jsonEncode(body)));
+        }
+        return;
       case ServerError():
         lastError = m.message;
         if (m.code == ErrorCodes.roomFull) roomFull = true;
@@ -576,6 +619,7 @@ class PartySession extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _dropVoiceCalls();
     _clearWatch();
     status = ConnectionStatus.closed;
     for (final s in _subs) {

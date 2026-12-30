@@ -281,6 +281,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
       api: _screen.api,
       code: _screen.code,
       announce: session.sendRaw,
+      roomSignal: session.voiceCall,
     );
     session.voice = voice;
     _backgroundVoice = BackgroundVoice(voice);
@@ -401,6 +402,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
   }
 
   void _onVoiceAvailability() {
+    if (_voiceAvailability.available) unawaited(voice.prepare());
     if (mounted) setState(() {});
   }
 

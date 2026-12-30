@@ -387,8 +387,10 @@ confirmed, an outage leaves Mute and Leave accessible. A welcome disabling
 voice causes the session to leave the call.
 
 [CloudflareVoice](../app/lib/voice/voice_service.dart) starts when the person
-joins voice. Joining the room leaves microphone capture off. Audio routing
-and the ICE request run together before microphone capture. The phone asks
+joins voice. Joining the room leaves microphone capture off. The app fetches
+the ICE settings when voice becomes available, so a tap on **Join voice**
+usually starts with audio routing and capture. The offer goes out once the
+phone knows one public address, or after 500 ms. The phone asks
 for permission the first time the app needs the microphone. Android's
 [manifest](../app/android/app/src/main/AndroidManifest.xml) and the iOS
 [usage description](../app/ios/Runner/Info.plist) declare that access.
@@ -401,6 +403,10 @@ publishes the microphone in one request. Older Workers use separate session
 and track requests. Every SFU call passes through the room, which checks
 membership, session ownership and that requested remote tracks belong to
 this party. Realtime application credentials remain in the Worker.
+Signalling goes over the open room socket as `sfu` messages when the welcome
+has `sfu: true` and the socket has answered a ping recently. Otherwise, and
+with older Workers, it uses `POST /api/parties/:id/voice/:op`. Both run the
+same checks.
 The [SFU adapter](../server/src/sfu.ts) shares a six-second upstream deadline
 across an operation and falls back to STUN when optional TURN setup fails.
 
