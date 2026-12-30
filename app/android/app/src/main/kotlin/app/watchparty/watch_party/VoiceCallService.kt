@@ -83,6 +83,8 @@ class VoiceCallService : Service() {
             .setContentText(notice.text)
             .setContentIntent(open)
             .setCategory(Notification.CATEGORY_CALL)
+            // Android otherwise folds chat and voice together, which hides Reply.
+            .setGroup(CHANNEL_ID)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)

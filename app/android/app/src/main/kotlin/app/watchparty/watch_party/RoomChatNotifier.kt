@@ -118,6 +118,8 @@ object RoomChat {
             .setSmallIcon(R.drawable.ic_stat_chat)
             .setContentIntent(launch)
             .setCategory(Notification.CATEGORY_MESSAGE)
+            // Android otherwise folds chat and voice together, which hides Reply.
+            .setGroup(CHANNEL_ID)
             .setStyle(style(context))
             .setOnlyAlertOnce(!alert)
             .setShowWhen(true)
