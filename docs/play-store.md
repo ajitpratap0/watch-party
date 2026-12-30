@@ -96,4 +96,18 @@ upload.
 
 ## App icon
 
-The launcher icon is generated from [`app-icon.svg`](app-icon.svg).
+Two popcorn friends in frosted glass. The master is
+[`icon/yapcorn_icon.py`](icon/yapcorn_icon.py). After a change, run
+`node docs/icon/render.js <folder>` to rewrite every Android and iOS icon and
+the 512 px Google Play icon.
+
+- **[Google Play](https://developer.android.com/distribute/google-play/resources/icon-design-specifications):**
+  512 px full square with no rounded corners, outer shadow, text or badges.
+- **[Android](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive):**
+  separate vector layers of 108 dp, artwork inside the 66 dp safe area, and a
+  one-colour version for themed icons.
+- **[Apple](https://developer.apple.com/design/human-interface-guidelines/app-icons):**
+  opaque unmasked 1024 px squares in default, dark and tinted versions, made of
+  simple overlapping shapes with no baked-in glow or shine. Before the iPhone
+  launch, import `icon/friends.svg` into Icon Composer so iOS can add its own
+  Liquid Glass effect.
