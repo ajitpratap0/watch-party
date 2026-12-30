@@ -49,6 +49,14 @@ class PlayBundleTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "FOREGROUND_SERVICE_EXAMPLE"):
             guard.check_manifest(manifest(permission="android.permission.FOREGROUND_SERVICE_EXAMPLE"), self.ledger)
 
+    def test_reads_the_manifest_that_ships(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for folder in ("merged_manifest/release/a", "merged_manifest/release/b", "merged_manifests/release/c"):
+                (root / folder).mkdir(parents=True)
+                (root / folder / "AndroidManifest.xml").touch()
+            self.assertEqual(guard.find_manifest(root).parent.name, "c")
+
     def test_rejects_small_page_or_missing_arm_libraries(self):
         for files in (
             {"base/lib/arm64-v8a/a.so": elf(16384, 4096)},

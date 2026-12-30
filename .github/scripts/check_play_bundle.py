@@ -75,11 +75,9 @@ def check_manifest(xml, ledger):
 
 
 def find_manifest(root=Path("build/app/intermediates")):
-    # Gradle plugin versions differ in the folder names around the variant.
-    found = [
-        path
-        for path in root.glob("merged_manifest/release/**/AndroidManifest.xml")
-    ] or list(root.glob("merged_manifests/release/**/AndroidManifest.xml"))
+    # The manifest that goes into the bundle. merged_manifest/ (singular) holds
+    # earlier copies made for other Gradle tasks.
+    found = list(root.glob("merged_manifests/release/**/AndroidManifest.xml"))
     if len(found) != 1:
         raise SystemExit(f"Expected one merged release manifest, found {len(found)}.")
     return found[0]
