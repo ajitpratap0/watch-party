@@ -28,6 +28,7 @@ import {
   HOLD_BURST, HOLD_MAX_MS, HOLD_PER_SEC, activeHold, canStartHold, holdDeadline, holdUsers,
   pauseForHold, resumeFromHold, withoutWaiting, type Hold,
 } from "./hold";
+import { applyMatch, emptyMatch, isLiveMatch, matchSnapshot, withoutPerson, type MatchRoom } from "./match";
 import { applyWatch, liveSignal, watchSnapshot, type WatchMember } from "./watch";
 import { Sfu, SfuError, parseSessionDescription, parseTracks } from "./sfu";
 import { presenceJoin, presenceLeave, presenceSafely } from "./presence";
@@ -109,8 +110,11 @@ export class PartyRoom extends Server<Env> {
   /** Phones the paused room is waiting for; stale once the state moves on. */
   private hold: Hold | null = null;
 
+  /** How far behind each screen runs, for live matches. */
+  private match: MatchRoom = emptyMatch();
+
   async onStart() {
-    const [state, host, hostAwaySince, meta, hold, removed, ended] = await Promise.all([
+    const [state, host, hostAwaySince, meta, hold, removed, ended, match] = await Promise.all([
       this.ctx.storage.get<PlaybackState>("state"),
       this.ctx.storage.get<string>("host"),
       this.ctx.storage.get<number>("hostAwaySince"),
@@ -118,6 +122,7 @@ export class PartyRoom extends Server<Env> {
       this.ctx.storage.get<Hold>("hold"),
       this.ctx.storage.get<string[]>("removed"),
       this.ctx.storage.get<boolean>("ended"),
+      this.ctx.storage.get<MatchRoom>("match"),
     ]);
     // States stored before `mediaTitle` existed lack it.
     this.state = state ? { ...state, mediaTitle: state.mediaTitle ?? null } : initialState(Date.now());
@@ -127,6 +132,7 @@ export class PartyRoom extends Server<Env> {
     this.hold = hold ?? null;
     this.removed = removed ?? [];
     this.ended = ended ?? false;
+    this.match = match ?? emptyMatch();
   }
 
   /** The single alarm covers host succession, live signal expiry and ad holds. */
@@ -188,6 +194,7 @@ export class PartyRoom extends Server<Env> {
       t: "welcome",
       watchTogether: this.watchTogether,
       holds: true,
+      matches: true,
       ...this.options,
       creator: this.meta?.hostUserId ?? null,
       v: PROTOCOL_VERSION,
@@ -200,6 +207,7 @@ export class PartyRoom extends Server<Env> {
     });
     const hold = activeHold(this.hold, this.state);
     if (hold) this.send(conn, { t: "hold", version: hold.version, from: holdUsers(hold) });
+    if (isLiveMatch(this.state.mediaId)) this.send(conn, matchSnapshot(this.match, now));
     this.broadcastMembers(conn.id);
     this.syncWatch({ joined: conn.id, hostChanged });
   }
@@ -452,6 +460,13 @@ export class PartyRoom extends Server<Env> {
         return;
       }
 
+      case "match": {
+        if (!isLiveMatch(this.state.mediaId)) return;
+        const next = applyMatch(this.match, msg, me.user.id, this.host, this.presentUserIds(), now);
+        if (next) await this.setMatch(next);
+        return;
+      }
+
       case "hold": {
         if (!msg.on) return this.endHold((id) => id === conn.id, msg, this.isHost(me.user.id));
         if (msg.version !== this.state.version) return;
@@ -528,12 +543,14 @@ export class PartyRoom extends Server<Env> {
       await this.ctx.storage.put("removed", this.removed);
     }
     this.eject(target, "removed");
+    await this.forgetDelay(target);
     return true;
   }
 
   /** Disconnect someone whose account is gone or whom the creator blocked. */
   async turnAway(target: string): Promise<void> {
     this.eject(target, "unavailable");
+    await this.forgetDelay(target);
   }
 
   /** Close the room for good and forget everything about it. Safe to repeat. */
@@ -550,6 +567,7 @@ export class PartyRoom extends Server<Env> {
     this.meta = null;
     this.removed = [];
     this.hold = null;
+    this.match = emptyMatch();
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     await this.ctx.storage.put("ended", true);
@@ -607,11 +625,27 @@ export class PartyRoom extends Server<Env> {
   }
 
   private async setState(next: PlaybackState, by: string) {
-    const wasNetflix = this.state.mediaId?.startsWith("nf:");
+    const before = this.state.mediaId;
+    const wasNetflix = before?.startsWith("nf:");
     this.state = next;
     await this.ctx.storage.put("state", next);
     this.broadcastMsg({ t: "state", state: next, by });
+    // Screens keep their delays for the next match; a line-up is for one ball.
+    if (next.mediaId !== before && (this.match.line || isLiveMatch(next.mediaId))) {
+      await this.setMatch({ ...this.match, line: null });
+    }
     if (wasNetflix) this.syncWatch();
+  }
+
+  private async setMatch(match: MatchRoom) {
+    this.match = match;
+    this.broadcastMsg(matchSnapshot(match, Date.now()));
+    await this.ctx.storage.put("match", match);
+  }
+
+  private async forgetDelay(user: string) {
+    if (this.match.delays[user] === undefined && !this.match.line) return;
+    await this.setMatch(withoutPerson(this.match, user));
   }
 
   private async setHold(hold: Hold) {

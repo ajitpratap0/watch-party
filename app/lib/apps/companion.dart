@@ -243,6 +243,11 @@ class CompanionApp {
     return '$prefix:${ref ?? 'q-${nowMs.toRadixString(36)}'}';
   }
 
+  /// A media id for a live match, which has no shared clock. Older apps read
+  /// it as an ordinary title. Mirrors isLiveMatch in server/src/match.ts.
+  String liveIdFor({required int nowMs}) =>
+      '$prefix:$_live${nowMs.toRadixString(36)}';
+
   /// Where "Open in (app)" goes: the title itself, else a search for it,
   /// else the app.
   Uri launchUri(String mediaId, [String? title]) {
@@ -259,6 +264,13 @@ class CompanionApp {
     return Uri.parse(homeUrl);
   }
 }
+
+const _live = 'live-';
+
+/// True when the room's title is a live match.
+bool isLiveMatch(String? mediaId) =>
+    CompanionApp.forMediaId(mediaId) != null &&
+    mediaId!.substring(mediaId.indexOf(':') + 1).startsWith(_live);
 
 /// True for ids that play in a streaming app rather than inside SyncRoom.
 bool isCompanionId(String? mediaId) => CompanionApp.forMediaId(mediaId) != null;
