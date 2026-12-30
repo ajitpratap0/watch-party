@@ -1916,13 +1916,19 @@ class _Stage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final empty = session.state.mediaId == null;
     return ColoredBox(
       color: Colors.black,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Center(child: player),
-          if (session.state.mediaId == null)
+          // On a phone the player paints itself above the page, so nothing here
+          // can show over it. It stays mounted, loading, until there's a video.
+          Offstage(
+            offstage: empty,
+            child: Center(child: player),
+          ),
+          if (empty)
             Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
