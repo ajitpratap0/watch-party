@@ -152,5 +152,15 @@
         <package android:name="com.apple.atve.androidtv.appletv"/>
         <package android:name="com.graymatrix.did"/>
         <package android:name="com.sonyliv"/>
+        <package android:name="com.disney.disneyplus"/>
+        <package android:name="com.wbd.stream"/>
+        <package android:name="tv.willow"/>
+        <package android:name="com.bskyb.skygo"/>
+        <package android:name="com.bskyb.nowtv.beta"/>
+        <package android:name="au.com.kayosports"/>
+        <package android:name="net.mbc.shahid"/>
+        <package android:name="com.parsifal.starz"/>
+        <package android:name="com.osn.go"/>
+        <package android:name="com.cricbuzz.android"/>
     </queries>
 </manifest>

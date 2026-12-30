@@ -202,6 +202,12 @@ void main() {
     'dialog_edit_name': (base['profile']!, [tapText('Edit')]),
     'create_netflix': (base['create_room']!, [tapText('Netflix')]),
     'create_hotstar': (base['create_room']!, [tapText('JioHotstar')]),
+    'create_more_apps': (base['create_room']!, [tapText('More apps')]),
+    'sheet_region': (base['apps']!, [tapText('Show apps for')]),
+    'apps_us': (
+      base['apps']!,
+      [tapText('Show apps for'), tapText('United States')],
+    ),
     'create_bottom': (
       base['create_room']!,
       [

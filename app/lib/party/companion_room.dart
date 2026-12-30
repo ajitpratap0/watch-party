@@ -82,6 +82,16 @@ const _appleStoreIds = {
   'appletv': '1174078549',
   'zee5': '743691886',
   'sonyliv': '587794258',
+  'disneyplus': '1446075923',
+  'hbomax': '1666653815',
+  'willow': '370916083',
+  'skygo': '446086440',
+  'now': '512266300',
+  'kayo': '1434518367',
+  'shahid': '879915134',
+  'starzplay': '962284784',
+  'osnplus': '862390640',
+  'cricbuzz': '360466413',
 };
 
 Uri? _storeFor(CompanionApp app, TargetPlatform platform) {
