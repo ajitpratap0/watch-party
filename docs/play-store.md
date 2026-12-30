@@ -51,7 +51,9 @@ them.
 | Calls are not recorded | [`sfu.ts`](../server/src/sfu.ts) only connects tracks |
 | Invite and call logs are short-lived | `invite_log` in [`push.ts`](../server/src/push.ts), [`voice-session-limit.ts`](../server/src/voice-session-limit.ts) |
 | Request logs last up to 7 days | `observability` in `wrangler.jsonc` and [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) |
-| Reports last 180 days, and what survives account deletion | The safety and deletion change. Check it against that code before publishing. |
+| Reports last 180 days, and what survives account deletion | `REPORT_RETENTION_DAYS` in [`safety.ts`](../server/src/safety.ts), deletion in [`account.ts`](../server/src/account.ts) |
+| Following a streaming app reads only play state, position, speed and whether skipping is allowed | [`MediaReading.kt`](../app/android/app/src/main/kotlin/app/watchparty/watch_party/MediaReading.kt); the manifest turns off every notification type for the listener |
+| A guest's position is sent about every 10 seconds and not saved | `_share` in [`auto_sync.dart`](../app/lib/party/auto_sync.dart), `at` case in [`party.ts`](../server/src/party.ts) |
 | Analytics and crash reports are off by default | [`telemetry_settings.dart`](../app/lib/profile/telemetry_settings.dart) |
 
 Changing any of these means changing `policy.ts`, its date, and the Play data
