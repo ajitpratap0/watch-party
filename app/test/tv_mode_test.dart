@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/apps/streaming_apps.dart';
 import 'package:watch_party/party/companion_room.dart';
+import 'package:watch_party/party/party_screen.dart';
+import 'package:watch_party/party/sync_health.dart';
 import 'package:watch_party/party/tv_mode.dart';
 import 'package:watch_party/prefs/app_prefs.dart';
 import 'package:watch_party/sync/protocol.dart';
@@ -8,6 +11,13 @@ import 'package:watch_party/voice/voice_service.dart';
 
 import 'support/harness.dart';
 import 'support/screens.dart';
+
+class _Voice extends CloudflareVoice {
+  _Voice() : super(api: fakeApi(), code: 'K7Q2MXAB', announce: (_) {});
+  bool? mutedAtJoin;
+  @override
+  Future<void> join() async => mutedAtJoin = muted.value;
+}
 
 class _Session extends FakeSession {
   _Session() {
@@ -262,6 +272,48 @@ void main() {
       await tester.runAsync(voice.dispose);
     });
   });
+
+  for (final (place, muted) in [('tv', true), ('phone', false)]) {
+    testWidgets('voice joined while watching on $place starts muted: $muted', (
+      tester,
+    ) async {
+      show(_state());
+      final voice = _Voice();
+      final chat = TextEditingController();
+      final video = TextEditingController();
+      final health = ValueNotifier(SyncHealth.ok);
+      addTearDown(chat.dispose);
+      addTearDown(video.dispose);
+      addTearDown(health.dispose);
+      await tester.pumpWidget(
+        app(
+          await testPrefs({'watch_place': place}),
+          RoomView(
+            title: 'Movie',
+            app: StreamingApp.byId('prime')!,
+            session: session,
+            player: const SizedBox.shrink(),
+            health: health,
+            voice: voice,
+            events: const [],
+            chatInput: chat,
+            videoInput: video,
+            onSend: () {},
+            onLoadVideo: () {},
+            onResync: () {},
+            onStats: () {},
+            onInvite: () {},
+            onPassRemote: () {},
+          ),
+        ),
+      );
+      await tester.tap(find.text('Join voice'));
+      await tester.pump();
+      expect(voice.mutedAtJoin, muted);
+      await close(tester);
+      await tester.runAsync(voice.dispose);
+    });
+  }
 
   for (final (size, scale) in [
     (const Size(320, 640), 1.0),
