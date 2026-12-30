@@ -37,7 +37,7 @@ Anyone with the code can join while there’s space. Share it privately.
 
 | What you’re watching | Where it plays | What Yapcorn does |
 | --- | --- | --- |
-| YouTube | Inside the room | Follows the host’s play, pause and seek actions. Corrects drift on guest phones. |
+| YouTube | Inside the room | Follows the host’s play, pause and seek actions. Corrects drift on guest phones. Pauses the room while someone’s video is stuck on an ad. |
 | [Netflix](docs/watch-together.md#watch-together-on-netflix) | Each person’s own Netflix app | Review a shared title link on Android or [configured iPhones](docs/deployment.md#netflix-sharing-on-iphone), or enter a title manually. Check in, count down, request a pause or catch up privately. Each viewer operates their own player. |
 | Prime Video, JioHotstar, Apple TV, Zee5 or SonyLIV | Each person’s own streaming app | Shares a title, countdown and clock. Each viewer controls their own video and can report where they are. |
 
