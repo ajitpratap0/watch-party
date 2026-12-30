@@ -226,12 +226,12 @@ class PartySession extends ChangeNotifier {
     notifyListeners();
   }
 
-  List<VoicePeer> get _audible => _hidden.isEmpty
-      ? voicePeers
-      : [
-          for (final p in voicePeers)
-            if (!_hidden.contains(p.userId)) p,
-        ];
+  /// Everyone we should hear. This account can also be in voice on another
+  /// device. Two devices in one room would howl if they played each other.
+  List<VoicePeer> get _audible => [
+    for (final p in voicePeers)
+      if (p.userId != me?.id && !_hidden.contains(p.userId)) p,
+  ];
 
   /// The creator can remove anyone else. Whoever has the remote can remove
   /// anyone but the creator. The server checks this again.
