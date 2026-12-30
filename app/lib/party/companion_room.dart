@@ -66,7 +66,8 @@ double reportOffset(PositionReport r, PlaybackState room) =>
 /// Opens a URL outside SyncRoom; true when something opened.
 typedef UrlOpener = Future<bool> Function(Uri uri);
 
-Future<bool> _openExternal(Uri uri) async {
+/// The default [UrlOpener].
+Future<bool> openOutside(Uri uri) async {
   try {
     return await launchUrl(uri, mode: LaunchMode.externalApplication);
   } catch (_) {
@@ -84,7 +85,8 @@ const _appleStoreIds = {
   'sonyliv': '587794258',
 };
 
-Uri? _storeFor(CompanionApp app, TargetPlatform platform) {
+/// Where to get [app] when it isn't installed.
+Uri? storeFor(CompanionApp app, TargetPlatform platform) {
   if (kIsWeb) return null;
   if (platform == TargetPlatform.android) return Uri.parse(app.storeUrl);
   final id = _appleStoreIds[app.appId];
@@ -112,7 +114,7 @@ class CompanionPanel extends StatefulWidget {
   const CompanionPanel({
     super.key,
     required this.session,
-    this.openUrl = _openExternal,
+    this.openUrl = openOutside,
     this.visible = true,
     this.media = const AndroidMediaSync(),
   });
@@ -311,7 +313,7 @@ class _CompanionPanelState extends State<CompanionPanel>
       );
       return;
     }
-    final store = _storeFor(app, Theme.of(context).platform);
+    final store = storeFor(app, Theme.of(context).platform);
     final title = initial.mediaTitle;
     final query = app.appId == 'netflix' && title != null
         ? netflixShowName(title)
@@ -707,7 +709,7 @@ class _CompanionPanelState extends State<CompanionPanel>
               context,
               source,
               openUrl: widget.openUrl,
-              store: _storeFor(app, Theme.of(context).platform),
+              store: storeFor(app, Theme.of(context).platform),
             );
           };
     Widget stepper(ValueChanged<int> onStep) {

@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../apps/companion.dart';
 import '../sync/party_client.dart';
 import '../sync/protocol.dart';
 import '../voice/voice_service.dart';
 import 'room_chat.dart';
+import 'spoiler_guard.dart';
 
 /// A viewer's manual offset survives play/pause at the same position.
 /// Heartbeats can also rebase the clock without changing the position.
@@ -150,6 +152,71 @@ class PartySession extends ChangeNotifier {
     if (canHold) sendRaw(Outgoing.holdDone(pos: position, at: _at));
   }
 
+  // Live matches: every screen has its own delay, so there is no room clock.
+  bool _canMatch = false;
+  MatchUpdate _match = const MatchUpdate();
+  late final _guard = SpoilerGuard(now: serverNow, release: _release);
+
+  /// The room is on a live match and its server can keep people's delays.
+  bool get isMatch => _canMatch && isLiveMatch(state.mediaId);
+
+  /// Seconds behind the earliest screen, by user id. Missing means not set.
+  Map<String, double> get matchDelays => isMatch ? _match.delays : const {};
+  double? get myDelay => matchDelays[me?.id];
+
+  LineUp? get lineUp {
+    final line = _match.line;
+    return isMatch && line != null && line.until > serverNow() ? line : null;
+  }
+
+  /// How long the slowest wait for chat or a reaction can be right now.
+  double get longestWait => [
+    for (final m in members)
+      if (m.id != me?.id) spoilerWait(myDelay, matchDelays[m.id]),
+  ].fold(0, (a, b) => a > b ? a : b);
+
+  void setMyDelay(double? seconds) {
+    if (!ready || !isMatch) return;
+    sendRaw(Outgoing.matchDelay(seconds));
+  }
+
+  void startLineUp(int over) {
+    if (ready && isMatch) sendRaw(Outgoing.lineUp(over));
+  }
+
+  void tapLineUp() {
+    if (lineUp case final line? when ready) {
+      sendRaw(Outgoing.lineUpTap(line.id, _at));
+    }
+  }
+
+  void stopLineUp() {
+    if (lineUp case final line? when ready) {
+      sendRaw(Outgoing.lineUpStop(line.id));
+    }
+  }
+
+  void _guarded(ServerMessage message, String from) => from == me?.id
+      ? _release(message)
+      : _guard.add(message, from, matchDelays[from]);
+
+  void _release(ServerMessage message) {
+    if (!_active) return;
+    switch (message) {
+      case ChatReceived(message: final m):
+        // Shown when it lands here, so a held message is still the newest.
+        final late = serverNow();
+        roomChat.add(
+          isMatch && m.from.id != me?.id && late - m.at >= 2000
+              ? ChatMessage(id: m.id, from: m.from, text: m.text, at: late)
+              : m,
+        );
+      case final ReactionReceived reaction:
+        _reactions.add(reaction);
+      default:
+    }
+  }
+
   bool get _hostPresent => members.any((member) => member.id == hostId);
 
   void _pruneWatch() {
@@ -222,6 +289,7 @@ class PartySession extends ChangeNotifier {
     if (_disposed || setEquals(ids, _hidden)) return;
     _hidden = Set.of(ids);
     roomChat.removeFrom(_hidden);
+    _guard.removeFrom(_hidden);
     if (voiceOn) voice?.updatePeers(_audible);
     notifyListeners();
   }
@@ -243,8 +311,8 @@ class PartySession extends ChangeNotifier {
       (me?.id == creatorId || isHost);
 
   /// Reactions from everyone in the room, as they arrive.
-  Stream<ReactionReceived> get reactions =>
-      client.reactions.where((r) => !_hidden.contains(r.from));
+  Stream<ReactionReceived> get reactions => _reactions.stream;
+  final _reactions = StreamController<ReactionReceived>.broadcast();
 
   final _stateChanges = StreamController<PlaybackState>.broadcast();
 
@@ -277,6 +345,7 @@ class PartySession extends ChangeNotifier {
         _welcomed = true;
         _watchEnabled = m.watchTogether;
         _canHold = m.holds;
+        _canMatch = m.matches;
         _hold = null;
         _clearWatch();
         if (me != null && me!.id != m.you.id) {
@@ -291,7 +360,10 @@ class PartySession extends ChangeNotifier {
         _appId = m.appId ?? _appId;
         _chatOn = m.chatOn ?? _chatOn;
         _voiceOn = m.voiceOn ?? _voiceOn;
-        if (!chatOn) roomChat.clear();
+        if (!chatOn) {
+          roomChat.clear();
+          _guard.clear();
+        }
         if (voiceOn) {
           voicePeers = m.voice;
           voice?.updatePeers(_audible);
@@ -312,10 +384,15 @@ class PartySession extends ChangeNotifier {
         _prunePositionReports();
       case ChatReceived():
         if (!chatOn || _hidden.contains(m.message.from.id)) return;
-        roomChat.add(m.message);
+        _guarded(m, m.message.from.id);
         return;
       case ReactionReceived():
-        return; // shown by the room's overlay, straight off [reactions]
+        // Shown by the room's overlay, off [reactions].
+        if (!_hidden.contains(m.from)) _guarded(m, m.from);
+        return;
+      case MatchUpdate():
+        _match = m;
+        _guard.mine = myDelay;
       case VoiceUpdate():
         if (!voiceOn) return;
         voicePeers = m.peers;
@@ -368,6 +445,7 @@ class PartySession extends ChangeNotifier {
     }
     state = s;
     lastChangeBy = by;
+    if (!isLiveMatch(s.mediaId)) _guard.mine = null;
     _stateChanges.add(s);
   }
 
@@ -504,6 +582,8 @@ class PartySession extends ChangeNotifier {
       s.cancel();
     }
     _stateChanges.close();
+    _guard.clear();
+    _reactions.close();
     roomChat.dispose();
     client.close();
     super.dispose();

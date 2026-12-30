@@ -248,6 +248,29 @@ says a TV or laptop plays the title. The answer is a phone preference and is
 never sent to the server. Voice joins muted and is opened by holding a button,
 and a native channel keeps the screen on while the clock runs.
 
+### Live matches
+
+A live match has no shared clock, because every phone and TV gets the feed at
+its own delay. The media ID marks it: `hs:live-…` is a match, and apps from
+before this feature treat it as an ordinary title. The server offers the
+feature with `matches` in the welcome.
+
+[match.ts](../server/src/match.ts) keeps one number per person: seconds behind
+the earliest screen. People set it by hand or line up. In a line-up everyone
+taps on the first ball of the same named over, and the server compares the
+tap times. Someone who hasn't tapped keeps their earlier number, and the
+earliest tapper isn't reset to zero until the whole room has tapped. Delays
+stay with the room and go when a person is removed. A line-up lasts ten minutes.
+
+The server relays chat and reactions at once. Each phone's
+[SpoilerGuard](../app/lib/party/spoiler_guard.dart) holds what comes from a
+screen ahead of its own for the difference plus two seconds, before the
+transcript, the overlay or an Android notification sees it. A person with no
+delay counts as first. A viewer with none holds nothing. The app never shows
+that something is waiting, because a sudden pile would give away a wicket.
+This is a courtesy between friends, not a security boundary, and it cannot
+hold voice.
+
 Saving a service records a phone preference and joining requires no saved
 service or subscription check.
 

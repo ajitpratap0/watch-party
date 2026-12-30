@@ -249,6 +249,19 @@ adjust the time and tap **Refresh my report** to share a new position.
 | 12:00 | 11:57 | Skip ahead three seconds. |
 | 12:00 | 12:00 | Keep watching. |
 
+### Watch a live match
+
+1. In **Start party**, pick the app that shows the match. Turn on **Live
+   match** and name it. Netflix doesn't have this switch.
+2. In the room, tap **Line up screens** and choose an over that hasn't started
+   on anyone's screen. Everyone taps **It's bowled** when they see its first
+   ball. You can also set your delay with the **+** and **−** buttons.
+3. Chat and reactions from people ahead of you now wait for your screen.
+
+There is no countdown in a match room, and the times are close rather than
+exact. Line up again after a break or if someone reloads. **Voice is live.**
+A friend whose screen is ahead can still shout before you see the wicket.
+
 ## Talk to the room
 
 If a chat message goes unconfirmed, read the conversation before sending

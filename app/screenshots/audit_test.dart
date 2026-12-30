@@ -115,6 +115,41 @@ void main() {
         version: 9,
       );
 
+  Step match(Map<String, double> delays, Set<String>? tapped, String place) =>
+      (t) async {
+        final s =
+            t.widget<RoomView>(find.byType(RoomView)).session as FakeSession;
+        s
+          ..fakeMatch = MatchUpdate(
+            delays: delays,
+            line: tapped == null
+                ? null
+                : LineUp(
+                    id: 'l1',
+                    over: 15,
+                    by: 'u3',
+                    until: DateTime.now().millisecondsSinceEpoch + 600000,
+                    tapped: tapped,
+                  ),
+          )
+          ..positionReports.clear();
+        await room(
+          state: const PlaybackState(
+            mediaId: 'hs:live-1',
+            mediaTitle: 'Mumbai v Chennai',
+            playing: false,
+            position: 0,
+            refTime: 0,
+            rate: 1,
+            version: 9,
+          ),
+        )(t);
+        if (place != 'This phone') {
+          await tapTip('Change where you’re watching')(t);
+          await tapText(place)(t);
+        }
+      };
+
   final shots = <String, (Future<Widget> Function(), List<Step>)>{
     for (final e in base.entries) e.key: (e.value, const []),
     'home_first': (
@@ -201,6 +236,26 @@ void main() {
     ),
     'dialog_edit_name': (base['profile']!, [tapText('Edit')]),
     'create_netflix': (base['create_room']!, [tapText('Netflix')]),
+    'create_match': (
+      base['create_room']!,
+      [tapText('JioHotstar'), tapText('Live match')],
+    ),
+    for (final (name, delays, line, place) in [
+      ('match_unset', <String, double>{}, null, 'This phone'),
+      ('match_set', {'u1': 0.0, 'u2': 21.0, 'u3': 14.0}, null, 'This phone'),
+      ('match_tv', {'u2': 0.0, 'u3': 6.0}, null, 'TV'),
+      ('match_tap', <String, double>{}, <String>{}, 'This phone'),
+      ('match_wait', <String, double>{}, {'u3'}, 'This phone'),
+    ])
+      name: (base['room_companion']!, [match(delays, line, place)]),
+    'match_sheet': (
+      base['room_companion']!,
+      [
+        match({'u1': 0.0, 'u3': 14.0}, null, 'This phone'),
+        tapText('Change delay'),
+        tapText('Line up screens'),
+      ],
+    ),
     'create_hotstar': (base['create_room']!, [tapText('JioHotstar')]),
     'create_bottom': (
       base['create_room']!,
