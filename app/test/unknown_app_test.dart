@@ -123,7 +123,8 @@ void main() {
     tester,
   ) async {
     await room(tester);
-    expect(find.text('YouTube player'), findsOneWidget);
+    expect(find.text('YouTube player', skipOffstage: false), findsOneWidget);
+    expect(find.text('Nothing playing yet'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

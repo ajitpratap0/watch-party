@@ -288,6 +288,10 @@ class _WatchControlsState extends State<WatchControls> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (isHost) ...[
+          if (state.playing) ...[
+            tonal('Pause for everyone', pause),
+            const SizedBox(height: 8),
+          ],
           actions([
             option(countdownMs, '3.5s'),
             option(longCountdownMs, '15s to switch'),
@@ -306,7 +310,6 @@ class _WatchControlsState extends State<WatchControls> {
                   ? 'Adjust your time to 48:00:00 or earlier to start.'
                   : 'Tap the room clock and set a time of 48:00:00 or earlier to start.',
             ),
-          if (state.playing) secondary('Pause for everyone', pause),
         ],
         if (!state.playing) ...[
           if (mine == 'ready' &&

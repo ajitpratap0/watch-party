@@ -63,6 +63,56 @@ class _SurfaceState extends State<_Surface> {
   );
 }
 
+/// The plugin's loading cover: it follows the player's place in the page, but
+/// paints in the overlay above it.
+class _Cover extends StatefulWidget {
+  const _Cover({super.key});
+  @override
+  State<_Cover> createState() => _CoverState();
+}
+
+class _CoverState extends State<_Cover> {
+  final portal = OverlayPortalController();
+  final link = LayerLink();
+  int taps = 0;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) portal.show();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => OverlayPortal(
+    controller: portal,
+    overlayChildBuilder: (_) => Stack(
+      children: [
+        Positioned(
+          top: 0,
+          left: 0,
+          child: CompositedTransformFollower(
+            link: link,
+            showWhenUnlinked: false,
+            child: GestureDetector(
+              onTap: () => taps++,
+              child: const SizedBox(
+                width: 1000,
+                height: 600,
+                child: ColoredBox(color: Color(0xFF120B30)),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+    child: CompositedTransformTarget(
+      link: link,
+      child: const SizedBox.expand(),
+    ),
+  );
+}
+
 void main() {
   late FakeSession session;
   late _Player player;
@@ -104,7 +154,11 @@ void main() {
     health.dispose();
   });
 
-  Future<void> mount(WidgetTester tester, {_Player? controller}) async {
+  Future<void> mount(
+    WidgetTester tester, {
+    _Player? controller,
+    Widget? media,
+  }) async {
     tester.view.physicalSize = const Size(1000, 1800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -115,7 +169,7 @@ void main() {
           title: 'Movie night',
           app: StreamingApp.youtube,
           session: session,
-          player: _Surface(key: surface),
+          player: media ?? _Surface(key: surface),
           playerController: controller ?? player,
           playerRecovery: TextButton(
             onPressed: () {},
@@ -137,6 +191,37 @@ void main() {
     );
     await tester.pump();
   }
+
+  testWidgets('the player’s loading cover never hides “Nothing playing yet”', (
+    tester,
+  ) async {
+    final video = session.state;
+    void show(PlaybackState state) => session.show(
+      members: session.members,
+      me: session.me!,
+      host: 'me',
+      state: state,
+    );
+    show(PlaybackState.empty);
+    final cover = GlobalKey<_CoverState>();
+    await mount(tester, media: _Cover(key: cover));
+    await tester.pump();
+    final loading = cover.currentState!;
+    final empty = find.text('Nothing playing yet');
+    expect(empty, findsOneWidget);
+    final spot = tester.getCenter(empty);
+    await tester.tapAt(spot);
+    expect(loading.taps, 0);
+
+    show(video);
+    await tester.pump();
+    await tester.pump();
+    expect(empty, findsNothing);
+    expect(cover.currentState, same(loading), reason: 'the player reloaded');
+    await tester.tapAt(spot);
+    expect(loading.taps, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   const covered = [
     'Leave room',

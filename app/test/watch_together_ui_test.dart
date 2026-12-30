@@ -449,6 +449,25 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  for (final host in [false, true]) {
+    testWidgets('${host ? 'Pausing' : 'Asking to pause'} comes first on a TV', (
+      tester,
+    ) async {
+      await mount(tester, host: host, playing: true);
+      await prefs.setWatchPlace(WatchPlace.tv);
+      await tester.pump();
+      final label = host ? 'Pause for everyone' : 'Ask to pause';
+      final pause = find.text(label);
+      expect(
+        tester.getTopLeft(pause).dy,
+        lessThan(tester.getTopLeft(find.textContaining('I’m at').last).dy),
+      );
+      await tap(tester, label);
+      expect(room.sent, hasLength(1));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   for (final place in [WatchPlace.tv, WatchPlace.laptop]) {
     for (final host in [false, true]) {
       testWidgets('${place.name} keeps ${host ? 'host' : 'guest'} controls', (
