@@ -28,6 +28,9 @@ class ChatBubbleActivity : Activity() {
     private val refresh: () -> Unit = { render() }
     private var sending = false
 
+    /** A reply that timed out, with this account's latest message before it. */
+    private var unconfirmed: Pair<String, String?>? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.chat_bubble)
@@ -65,6 +68,7 @@ class ChatBubbleActivity : Activity() {
         messages.clear()
         messages.addAll(RoomChat.log.lines)
         messages.notifyDataSetChanged()
+        settleLateReply()
         val open = RoomChat.log.isOpen
         input.isEnabled = open
         send.isEnabled = open && !sending
@@ -89,18 +93,32 @@ class ChatBubbleActivity : Activity() {
         }
     }
 
+    private fun lastOwn() = RoomChat.log.lines.lastOrNull { it.mine }
+
+    private fun settleLateReply() {
+        val (text, before) = unconfirmed ?: return
+        val own = lastOwn() ?: return
+        if (own.id == before || own.text != text) return
+        unconfirmed = null
+        status.visibility = View.GONE
+        if (input.text.toString().trim() == text) input.text.clear()
+    }
+
     private fun submit() {
         val text = input.text.toString().trim()
         if (text.isEmpty() || sending) return
         sending = true
         send.isEnabled = false
         status.visibility = View.GONE
-        RoomChat.reply(text) { sent ->
+        val before = lastOwn()?.id
+        RoomChat.reply(text) { result ->
             sending = false
             if (isDestroyed) return@reply
             // Keep the words on failure, and anything typed while waiting.
+            val sent = result == RoomChat.Reply.SENT
             if (sent && input.text.toString().trim() == text) input.text.clear()
-            if (!sent) showStatus(R.string.chat_not_sent)
+            unconfirmed = if (result == RoomChat.Reply.UNCONFIRMED) text to before else null
+            if (!sent) showStatus(RoomChat.message(result))
             render()
         }
     }

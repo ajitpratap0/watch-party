@@ -25,6 +25,8 @@ import io.flutter.plugin.common.MethodChannel
  * Messages come from the open room in Flutter, and replies go back through it.
  */
 object RoomChat {
+    enum class Reply { SENT, REFUSED, UNCONFIRMED }
+
     private const val CHANNEL_ID = "room_chat"
     // One id for every room, so choosing a bubble once covers later rooms.
     private const val SHORTCUT_ID = "room_chat"
@@ -69,10 +71,10 @@ object RoomChat {
         manager(context)?.cancel(NOTIFICATION_ID)
     }
 
-    /** [done] gets true once the room has echoed the message. */
-    fun reply(text: String, done: (Boolean) -> Unit) {
+    /** SENT means the room has echoed the message. UNCONFIRMED may still arrive. */
+    fun reply(text: String, done: (Reply) -> Unit) {
         val bridge = bridge
-        if (bridge == null || !log.isOpen) done(false) else bridge.reply(text, done)
+        if (bridge == null || !log.isOpen) done(Reply.REFUSED) else bridge.reply(text, done)
     }
 
     /** A reply typed into the notification. Android waits for an update either way. */
@@ -82,16 +84,19 @@ object RoomChat {
             Toast.makeText(context, R.string.chat_closed, Toast.LENGTH_LONG).show()
             return done()
         }
-        reply(text) { sent ->
-            // A sent reply has already refreshed the notification as its echo.
-            if (!sent && log.isOpen) show(context, alert = false, failed = text)
+        reply(text) { result ->
+            // An echo refreshes the notification itself, also when it comes late.
+            if (result != Reply.SENT && log.isOpen) show(context, alert = false, failed = text to result)
             done()
         }
     }
 
+    fun message(result: Reply) =
+        if (result == Reply.UNCONFIRMED) R.string.chat_unconfirmed else R.string.chat_not_sent
+
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
-    private fun show(context: Context, alert: Boolean, failed: String? = null) {
+    private fun show(context: Context, alert: Boolean, failed: Pair<String, Reply>? = null) {
         val manager = manager(context) ?: return
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
@@ -128,7 +133,7 @@ object RoomChat {
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .addAction(replyAction(context))
         if (failed != null) {
-            builder.setSubText(context.getString(R.string.chat_not_sent)).setRemoteInputHistory(arrayOf(failed))
+            builder.setSubText(context.getString(message(failed.second))).setRemoteInputHistory(arrayOf(failed.first))
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) addBubble(context, builder)
         manager.notify(NOTIFICATION_ID, builder.build())
@@ -211,13 +216,19 @@ class RoomChatBridge(private val context: Context, messenger: BinaryMessenger) :
         RoomChat.attach(this)
     }
 
-    fun reply(text: String, done: (Boolean) -> Unit) = channel.invokeMethod(
+    fun reply(text: String, done: (RoomChat.Reply) -> Unit) = channel.invokeMethod(
         "reply",
         text,
         object : MethodChannel.Result {
-            override fun success(result: Any?) = done(result == true)
-            override fun error(code: String, message: String?, details: Any?) = done(false)
-            override fun notImplemented() = done(false)
+            override fun success(result: Any?) = done(
+                when (result) {
+                    "sent" -> RoomChat.Reply.SENT
+                    "unconfirmed" -> RoomChat.Reply.UNCONFIRMED
+                    else -> RoomChat.Reply.REFUSED
+                },
+            )
+            override fun error(code: String, message: String?, details: Any?) = done(RoomChat.Reply.REFUSED)
+            override fun notImplemented() = done(RoomChat.Reply.REFUSED)
         },
     )
 
