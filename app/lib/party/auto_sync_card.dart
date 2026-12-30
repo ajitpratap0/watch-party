@@ -117,7 +117,7 @@ class _AutoSyncCardState extends State<AutoSyncCard>
           'The room can then pause and play $name here. If you’re the host, '
           'pausing or skipping in $name does the same for everyone. Guests '
           'share their position in the title with the room.\n\n'
-          'Android allows this only with notification access. SyncRoom '
+          'Android allows this only with notification access. Yapcorn '
           'doesn’t read your notifications. It checks play, pause and time '
           'in the streaming apps it supports.\n\n'
           'In Settings, turn on access for this app, then come back.',

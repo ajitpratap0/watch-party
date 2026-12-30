@@ -194,11 +194,11 @@ and SonyLIV work the same way. Each person chooses for their own phone.
    In Netflix and JioHotstar, tap **Jump to the room** to catch up. Your
    picture may pause for a few seconds while it lines up.
 
-Leaving a streaming app usually pauses it, so a host who opens SyncRoom to
+Leaving a streaming app usually pauses it, so a host who opens Yapcorn to
 chat pauses the room too. During an ad the room waits and compares nothing.
 On live TV the room shares pause and play but not times.
 
-SyncRoom checks only play, pause and time in these three apps. It doesn’t
+Yapcorn checks only play, pause and time in these three apps. It doesn’t
 read your notifications or the title. A guest’s position is shared with the
 room. Tap **Stop following** at any time, or turn off notification access
 in Android settings. Phones that don’t follow can still use the manual steps.
