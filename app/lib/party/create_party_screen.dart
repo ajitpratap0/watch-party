@@ -59,6 +59,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   late final NetflixTitleController _netflix;
   late final bool _sharedDraft;
   bool _showPicker = true;
+  bool _allApps = false;
   final _showTitles = <StreamingApp, TextEditingController>{};
   TextEditingController get _showTitle =>
       _showTitles.putIfAbsent(_app, TextEditingController.new);
@@ -486,6 +487,15 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       onPick: _settingsLocked ? null : () => _pick(app),
     );
 
+    final prefs = PrefsScope.of(context);
+    final all = prefs.region.allApps;
+    final shown = _allApps
+        ? all
+        : [
+            ...prefs.suggestedApps,
+            // A restored or pre-selected app must stay visible.
+            if (!prefs.suggestedApps.contains(_app)) _app,
+          ];
     if (!_showPicker) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -532,7 +542,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
           spacing: 10,
           runSpacing: 10,
           children: [
-            for (final app in StreamingApp.all)
+            for (final app in shown)
               if (!app.playsInApp)
                 SizedBox(
                   width: cardWidth,
@@ -540,6 +550,17 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                 ),
           ],
         ),
+        if (!_settingsLocked && shown.length < all.length) ...[
+          const SizedBox(height: 6),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _allApps = true),
+              icon: const Icon(Icons.expand_more_rounded),
+              label: const Text('More apps'),
+            ),
+          ),
+        ],
       ],
     );
   }

@@ -122,7 +122,8 @@ void main() {
     expect(find.text('Viewer 7 joined the room'), findsOneWidget);
 
     final media = find.byKey(const ValueKey('room-media'));
-    final player = find.byWidget(room(tester).player);
+    // Hidden until there's a video, but mounted.
+    final player = find.byWidget(room(tester).player, skipOffstage: false);
     final playerElement = tester.element(player);
     final controls = find.byKey(const ValueKey('room-actions'));
     final mediaElement = tester.element(media);

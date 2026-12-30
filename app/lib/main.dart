@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -16,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api/api_client.dart';
+import 'apps/app_region.dart';
 import 'auth/auth_service.dart';
 import 'build_config.dart';
 import 'firebase_options.dart';
@@ -107,7 +109,12 @@ Future<void> _startServices() async {
     await FirebaseAuth.instance.useAuthEmulator(host, int.parse(port));
   }
   final auth = AuthService();
-  final prefs = await AppPrefs.load();
+  final prefs = await AppPrefs.load(
+    detectedRegion: AppRegion.detect(
+      PlatformDispatcher.instance.locale.countryCode,
+      DateTime.now().timeZoneOffset,
+    ),
+  );
   await prefs.bindAccount(auth.user?.uid);
   final shares = _mobile
       ? NetflixShares(prefs, await SharedPreferences.getInstance())
