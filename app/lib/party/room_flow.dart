@@ -9,11 +9,11 @@ import 'create_party_screen.dart';
 import 'join_party_screen.dart';
 
 // Match the prefix produced by inviteMessage, stopping at its first URL.
+// Invites sent before the rename to Yapcorn still say SyncRoom.
 final _sharePrefix = RegExp(
-  r'^Join (?:my watch party|“.+?”) on SyncRoom: (?=https?://)',
+  r'^Join (?:my watch party|“.+?”) on (Yapcorn|SyncRoom): (?=https?://)',
   dotAll: true,
 );
-const _titleEnd = '” on SyncRoom: ';
 
 String? _roomCode(String input) {
   final value = input.trim();
@@ -21,18 +21,19 @@ String? _roomCode(String input) {
   if (isPartyCode(code)) return code;
   final prefix = _sharePrefix.firstMatch(value);
   if (prefix == null) return _inviteCode(value);
+  final titleEnd = '” on ${prefix[1]}: ';
   var start = prefix.end;
   if (value.startsWith('Join “')) {
-    var end = value.indexOf(_titleEnd, start);
+    var end = value.indexOf(titleEnd, start);
     while (end >= 0) {
       final embedded = value.substring(start, end);
       // A URL can be the end of the title itself. Only skip that fragment
-      // when it has no trailing text and cannot name another SyncRoom room.
+      // when it has no trailing text and cannot name another room.
       if (embedded.contains(RegExp(r'\s')) || _inviteCode(embedded) != null) {
         return null;
       }
-      start = end + _titleEnd.length;
-      end = value.indexOf(_titleEnd, start);
+      start = end + titleEnd.length;
+      end = value.indexOf(titleEnd, start);
     }
   }
   return _inviteCode(value.substring(start));
@@ -47,6 +48,11 @@ String? _inviteCode(String link) {
     return null;
   }
 }
+
+String _lookupError(Object error) => switch (error) {
+  ApiException(status: 410) => 'That room has ended',
+  _ => 'Couldn’t reach Yapcorn. Check your connection.',
+};
 
 /// Ways into a room, shared by the home, friends and room screens.
 abstract final class RoomFlow {
@@ -81,7 +87,7 @@ abstract final class RoomFlow {
       party = await api.getParty(c);
     } catch (e) {
       if (!context.mounted || !current()) return null;
-      return 'Couldn’t reach SyncRoom. Check your connection.';
+      return _lookupError(e);
     }
     if (!context.mounted || !current()) return null;
     if (party == null) return 'No room with that code';
@@ -192,8 +198,8 @@ class _CodeSheetState extends State<_CodeSheet> {
     try {
       party = await widget.api.getParty(c);
       if (party == null) error = 'No room with that code';
-    } catch (_) {
-      error = 'Couldn’t reach SyncRoom. Check your connection.';
+    } catch (e) {
+      error = _lookupError(e);
     }
     if (!mounted ||
         request != _request ||

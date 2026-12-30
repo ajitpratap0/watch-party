@@ -13,6 +13,20 @@ class RecentRoom {
   final String title;
 }
 
+/// Where this person watches titles that play outside Yapcorn.
+enum WatchPlace {
+  phone('This phone', Icons.smartphone_rounded),
+  tv('TV', Icons.tv_rounded),
+  laptop('Laptop', Icons.laptop_rounded);
+
+  const WatchPlace(this.label, this.icon);
+  final String label;
+  final IconData icon;
+
+  /// The phone is only the room; another screen plays the title.
+  bool get isBigScreen => this != phone;
+}
+
 /// Settings and history kept on this phone only.
 ///
 /// The legacy "linked" preference stores saved apps. It conveys no
@@ -24,6 +38,9 @@ class AppPrefs extends ChangeNotifier {
         .toSet();
     _joinMuted = _store.getBool(_kJoinMuted) ?? false;
     _autoSync = _store.getBool(_kAutoSync) ?? false;
+    _watchPlace = WatchPlace.values
+        .where((p) => p.name == _store.getString(_kWatchPlace))
+        .firstOrNull;
   }
 
   static Future<AppPrefs> load() async =>
@@ -32,6 +49,7 @@ class AppPrefs extends ChangeNotifier {
   static const _kLinked = 'linked_apps';
   static const _kJoinMuted = 'join_muted';
   static const _kAutoSync = 'auto_sync';
+  static const _kWatchPlace = 'watch_place';
   static const _kRecentCodes = 'recent_room_codes';
   static const _kRecentTitles = 'recent_room_titles';
   static const _kRecentHistory = 'recent_room_history';
@@ -42,6 +60,7 @@ class AppPrefs extends ChangeNotifier {
   late Set<String> _linked;
   late bool _joinMuted;
   late bool _autoSync;
+  WatchPlace? _watchPlace;
   List<RecentRoom> _recent = [];
   bool _accountBound = false;
   String? _account;
@@ -175,6 +194,14 @@ class AppPrefs extends ChangeNotifier {
     _autoSync = v;
     notifyListeners();
     await _store.setBool(_kAutoSync, v);
+  }
+
+  /// The last answer to "Where are you watching?", null until asked.
+  WatchPlace? get watchPlace => _watchPlace;
+  Future<void> setWatchPlace(WatchPlace place) async {
+    _watchPlace = place;
+    notifyListeners();
+    await _store.setString(_kWatchPlace, place.name);
   }
 
   /// Newest first.

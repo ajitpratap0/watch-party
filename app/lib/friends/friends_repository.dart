@@ -94,7 +94,7 @@ class FriendsRepository extends ChangeNotifier {
     } on ApiException catch (e) {
       return (ok: false, message: errorMessage(e));
     } catch (_) {
-      return (ok: false, message: 'Couldn’t reach SyncRoom. Try again.');
+      return (ok: false, message: 'Couldn’t reach Yapcorn. Try again.');
     }
   }
 
@@ -115,7 +115,7 @@ class FriendsRepository extends ChangeNotifier {
       // Someone else got there first (they cancelled, or it was accepted).
       return e.status == 404 ? 'That’s changed already' : errorMessage(e);
     } catch (_) {
-      return 'Couldn’t reach SyncRoom. Try again.';
+      return 'Couldn’t reach Yapcorn. Try again.';
     }
   }
 
@@ -128,6 +128,7 @@ class FriendsRepository extends ChangeNotifier {
     return switch (code) {
       'bad_code' => 'Friend codes are 7 letters and numbers',
       'not_found' when e.status == 404 => 'No one has that code',
+      'blocked' => 'You blocked them. Unblock them in your profile first.',
       'self' => 'That’s your own code',
       'friend_limit' => 'Friend list is full (200 max)',
       'too_many_requests' => 'Too many requests waiting. Try again later.',

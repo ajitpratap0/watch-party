@@ -288,7 +288,7 @@ class _SavedApps extends StatelessWidget {
                           style: theme.textTheme.titleMedium,
                         ),
                         Text(
-                          'Plays here in SyncRoom',
+                          'Plays here in Yapcorn',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: s.secondary,
                           ),

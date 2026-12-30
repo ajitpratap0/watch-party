@@ -1,14 +1,17 @@
 import type { Context, Next } from "hono";
 import { Hono } from "hono";
 import { getServerByName, routePartykitRequest } from "partyserver";
+import { accountPages, eraseAccount, purgeExpired } from "./account";
 import type { Env } from "./env";
 import { AuthError, isLocalRequest, verifyEmulatorIdToken, verifyFirebaseIdToken, type FirebaseUser } from "./firebase";
 import { ensureFriendCode, friends } from "./friends";
 import { links } from "./links";
+import { policy } from "./policy";
 import { PartyRoom, USER_HEADER, type VoiceOp } from "./party";
 import { devices, inviteFriends, inviteUrl, notifyFriendsOfStart } from "./push";
 import type { Member } from "./protocol";
 import { parseRoomCreate } from "./room-options";
+import { blockedByCreator, blocks, endRoom, removeFromRoom, reports } from "./safety";
 
 export { PartyRoom };
 
@@ -23,6 +26,9 @@ app.get("/api/voice", (c) => c.json({ enabled: Boolean(c.env.REALTIME_APP_ID && 
 
 // Invite links: App Links / Universal Links files and /j/:code landing pages.
 app.route("/", links);
+app.route("/", accountPages);
+// Public privacy, terms and child safety pages (off until their owner is configured).
+app.route("/", policy);
 
 const MAX_NAME = 40;
 const cleanName = (n: unknown) => (typeof n === "string" ? n.trim().slice(0, MAX_NAME) : "");
@@ -55,7 +61,9 @@ async function currentUser(req: Request, env: Env): Promise<Member | null> {
   if (!fb) return null;
   const row = await env.DB.prepare(
     `INSERT INTO user (id, name, image, provider, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?5
+     -- A sign-in from before the account was deleted must not bring it back.
+     WHERE NOT EXISTS (SELECT 1 FROM deleted_account WHERE id = ?1 AND deleted_at >= ?6)
      ON CONFLICT(id) DO UPDATE SET
        name = CASE WHEN ?2 <> '' THEN ?2 ELSE user.name END,
        image = COALESCE(?3, user.image),
@@ -63,7 +71,7 @@ async function currentUser(req: Request, env: Env): Promise<Member | null> {
        updated_at = ?5
      RETURNING id, name, image`,
   )
-    .bind(fb.uid, cleanName(fb.name), fb.picture, fb.provider, Date.now())
+    .bind(fb.uid, cleanName(fb.name), fb.picture, fb.provider, Date.now(), fb.authTime)
     .first<{ id: string; name: string; image: string | null }>();
   if (!row) return null;
   return { id: row.id, name: row.name || "Guest", image: row.image };
@@ -76,7 +84,15 @@ async function requireUser(c: Ctx, next: Next) {
   await next();
 }
 
-// Register this self-authenticating route before profile-updating middleware.
+// Register these self-authenticating routes before profile-updating middleware.
+
+/** Delete the caller's account. Repeating it succeeds; 202 means call again to continue. */
+app.delete("/api/me", async (c) => {
+  const user = await verify(c.req.raw, c.env);
+  if (!user) return c.json({ error: "unauthenticated" }, 401);
+  return c.body(null, (await eraseAccount(c.env, user.uid)) ? 204 : 202);
+});
+
 const VOICE_OPS = new Set(["ice", "session", "publish", "tracks", "renegotiate", "close"]);
 
 /** Verify every voice request without writing a profile. The party enforces membership. */
@@ -121,6 +137,11 @@ app.route("/api/friends", friends);
 app.use("/api/devices", requireUser);
 app.use("/api/devices/*", requireUser);
 app.route("/api/devices", devices);
+app.use("/api/blocks", requireUser);
+app.use("/api/blocks/*", requireUser);
+app.route("/api/blocks", blocks);
+app.use("/api/reports", requireUser);
+app.route("/api/reports", reports);
 
 app.get("/api/me", async (c) => c.json({ ...c.get("user"), friendCode: await ensureFriendCode(c.env.DB, c.get("user").id) }));
 
@@ -195,10 +216,11 @@ app.post("/api/parties", async (c) => {
 app.get("/api/parties/:id", async (c) => {
   const id = c.req.param("id").toUpperCase();
   c.header("Cache-Control", "private, no-store");
-  const row = await c.env.DB.prepare("SELECT id, title FROM party WHERE id = ?")
-    .bind(id)
-    .first<{ id: string; title: string }>();
+  const row = await c.env.DB.prepare(`SELECT id, title, ended_at FROM party WHERE id = ?1 AND NOT ${blockedByCreator("?2")}`)
+    .bind(id, c.get("user").id)
+    .first<{ id: string; title: string; ended_at: number | null }>();
   if (!row) return c.json({ error: "not_found" }, 404);
+  if (row.ended_at !== null) return c.json({ error: "party_ended" }, 410);
   const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
   const { appId, chatOn, voiceOn } = await room.preview();
   // Older clients require a string here. The current host arrives in the joined welcome.
@@ -211,8 +233,11 @@ app.get("/api/parties/:id", async (c) => {
  */
 app.post("/api/parties/:id/ticket", async (c) => {
   const id = c.req.param("id").toUpperCase();
-  const exists = await c.env.DB.prepare("SELECT 1 FROM party WHERE id = ?").bind(id).first();
-  if (!exists) return c.json({ error: "not_found" }, 404);
+  const party = await c.env.DB.prepare(`SELECT ended_at FROM party WHERE id = ?1 AND NOT ${blockedByCreator("?2")}`)
+    .bind(id, c.get("user").id)
+    .first<{ ended_at: number | null }>();
+  if (!party) return c.json({ error: "not_found" }, 404);
+  if (party.ended_at !== null) return c.json({ error: "party_ended" }, 410);
   const now = Date.now();
   const ticket = randomId();
   await c.env.DB.batch([
@@ -233,14 +258,20 @@ async function redeemTicket(ticket: string, partyId: string, env: Env): Promise<
     .bind(ticket, partyId, Date.now())
     .first<{ user_id: string }>();
   if (!used) return null;
-  const row = await env.DB.prepare("SELECT id, name, image FROM user WHERE id = ?")
-    .bind(used.user_id)
+  const row = await env.DB.prepare(
+    `SELECT id, name, image FROM user WHERE id = ?1
+       AND NOT EXISTS (SELECT 1 FROM party WHERE party.id = ?2 AND ${blockedByCreator("?1")})`,
+  )
+    .bind(used.user_id, partyId)
     .first<{ id: string; name: string; image: string | null }>();
   return row ? { id: row.id, name: row.name || "Guest", image: row.image } : null;
 }
 
 /** Push an invite to accepted friends (see push.ts). */
 app.post("/api/parties/:id/invite", inviteFriends);
+
+app.post("/api/parties/:id/remove", removeFromRoom);
+app.post("/api/parties/:id/end", endRoom);
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext) {
@@ -260,5 +291,8 @@ export default {
     });
     if (party) return party;
     return app.fetch(req, env, ctx);
+  },
+  async scheduled(_event: ScheduledController, env: Env) {
+    await purgeExpired(env.DB);
   },
 } satisfies ExportedHandler<Env>;

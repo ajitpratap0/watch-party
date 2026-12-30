@@ -66,7 +66,7 @@ class _BuildConfigurationErrorApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const MaterialApp(
     debugShowCheckedModeBanner: false,
-    title: 'Watch Party',
+    title: 'Yapcorn',
     home: Scaffold(
       body: SafeArea(
         child: Center(
@@ -196,7 +196,7 @@ class WatchPartyApp extends StatelessWidget {
       prefs: prefs,
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
-        title: 'Watch Party',
+        title: 'Yapcorn',
         navigatorObservers: [
           if (inviteLinks case final links?) links.navigatorObserver,
         ],

@@ -1,6 +1,6 @@
-# Deploy and configure SyncRoom
+# Deploy and configure Yapcorn
 
-**For SyncRoom Beta, start with the [isolated Android preflight](#private-android-beta-preflight).**
+**For Yapcorn Beta, start with the [isolated Android preflight](#private-android-beta-preflight).**
 The default Worker, database, Google sign-in, voice, push and phone build
 instructions below target production. Keep the two environments separate.
 
@@ -35,6 +35,7 @@ Firebase project is `watch-party-f3678`.
 | `FCM_SERVICE_ACCOUNT` | Worker secret containing service-account JSON | FCM HTTP v1 sends |
 | `NOTIFY_FRIENDS_ON_START` | Worker `vars`, `"true"` or `"false"` | Optional party-start notifications |
 | `WATCH_TOGETHER` | Optional Worker `vars`, defaults to enabled | Set to `"false"` to disable Netflix check-ins, pause requests and the longer start |
+| `POLICY_PUBLISHER`, `SUPPORT_EMAIL` | Worker `vars`, unset until launch | Owner named on the [policy pages](play-store.md#policy-pages) |
 | `ANDROID_CERT_SHA256` | Worker `vars`, comma-separated signing fingerprints | Android App Links association |
 | `APPLE_TEAM_ID` | Worker `vars`, ten-character developer team ID | iOS Universal Links association |
 
@@ -93,12 +94,16 @@ The migration history is cumulative.
 | [0005_push.sql](../server/migrations/0005_push.sql) | Device registrations and notification throttles |
 | [0006_voice_session_log.sql](../server/migrations/0006_voice_session_log.sql) | Per-user voice session allocation quota |
 | [0007_party_creation_key.sql](../server/migrations/0007_party_creation_key.sql) | Idempotent room creation and original room options |
+| [0008_safety.sql](../server/migrations/0008_safety.sql) | Blocks, reports and recently deleted account IDs |
 
 Migration `0007` must be applied before the updated Worker handles room-creation
 retries. The same user and creation key can retrieve the original room even if
 the first attempt filled the hourly quota. Reusing that key with different
 room settings returns HTTP 409. An older Worker can create another room on a
 retry.
+
+Migration `0008` must also be applied first: the updated Worker reads its
+tables on sign-in and when anyone opens a room.
 
 Write schema changes so the previous Worker can continue running while
 migrations apply. A migration may already have completed if the subsequent
@@ -244,7 +249,7 @@ join flow. Check both a running app and a closed app.
 Use a distinctive test name and room title. Check an explicit invite and,
 if enabled, a party-start alert. With previews visible, check the lock screen
 and the foreground banner. The message should say **You’re invited to a
-watch party** or **A watch party has started**, followed by **Open SyncRoom
+watch party** or **A watch party has started**, followed by **Open Yapcorn
 to join.** Neither should show a person’s name, room title, code or link.
 If Android or iOS hides the message, record the check as inconclusive.
 
@@ -372,6 +377,36 @@ Review the matching package's host in `INVITE_DATA` in
 [test fixtures](../.github/scripts/test_check_beta_apk.py) in the same change.
 The isolated Android build pins both origins to staging.
 
+## Handle reports and deletion requests
+
+Set `SUPPORT_EMAIL` in [`wrangler.jsonc`](../server/wrangler.jsonc) to a public
+address. Until then `/delete-account` says that email requests aren't
+available, which doesn't meet Google Play's account deletion rule.
+
+Reports don't notify anyone. Read the newest ones from `server/`:
+
+```sh
+npx wrangler d1 execute watch-party --remote --command \
+  "SELECT datetime(created_at / 1000, 'unixepoch') AS at, * FROM report ORDER BY created_at DESC LIMIT 20"
+```
+
+Read `child_safety` reports first. To stop an account, disable its user ID in
+the Firebase console under Authentication. A sign-in token it already has can
+keep working for up to an hour.
+
+For a deletion request by email, confirm that it comes from the account's
+owner. Google accounts must write from the account's address. A friend code
+alone doesn't prove who a guest is, because friends know it too, so ask for a
+detail that only the owner would have, such as their room names. Then disable
+the user in Firebase and wait an hour, so an old token can't recreate the
+profile. In D1, delete their `invite_log` rows by
+`recipient_id` and then their `user` row; their rooms, friends, blocks and
+devices follow. Finish by deleting the user in Firebase.
+
+A daily job deletes reports after 180 days (`REPORT_RETENTION_DAYS`) and
+deleted account IDs after one day. The public pages show the report
+period from the same constant.
+
 ## If a smoke check fails
 
 These checks apply to production. Guest-only access, unavailable voice and
@@ -383,7 +418,7 @@ push, and unverified App Links are expected in the current isolated beta.
 | Google sign-in fails on one Android build | Compare the installed build's signing SHA-1 with the fingerprints registered in Firebase. |
 | Voice is hidden | Check the room's voice setting and `/api/voice`, then confirm both Realtime settings are configured. |
 | Voice allocation returns HTTP 429 | Wait for a reservation to expire. Repeated taps do not clear the hourly quota. |
-| A deployment reports a missing table or column | Check the target database and the migration step's output, including `0006` for voice and `0007` for creation retries. |
+| A deployment reports a missing table or column | Check the target database and the migration step's output, including `0006` for voice `0007` for creation retries and `0008` for blocks and reports. |
 | Invites stay in the browser | Inspect the association file for the installed app's signing identity and check the build's invite host. Use the room code while resolving association. |
 | Invite returns `push_unavailable` | Check the deployed Worker’s service account and signing key. Link and code sharing still work. |
 | An invite request succeeds but no notification arrives | Check provider authorization, token registration, notification permission and the recipient's platform setup. Check APNs provisioning on iOS. |
@@ -398,7 +433,7 @@ and local state. Do not rely on a production account or room code in staging.
 
 | Isolated beta setting | Required value |
 | --- | --- |
-| Android application ID and label | `app.watchparty.watch_party.beta` · **SyncRoom Beta** |
+| Android application ID and label | `app.watchparty.watch_party.beta` · **Yapcorn Beta** |
 | Firebase project and sign-in | `watch-party-beta-f3678` · anonymous guests only |
 | API and invite origin | `https://watch-party-beta.watchparty-f3678.workers.dev` |
 | Worker and D1 database | Both named `watch-party-beta`, using [`server/wrangler.beta.json`](../server/wrangler.beta.json) |

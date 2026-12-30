@@ -8,6 +8,7 @@ import {
   REACT_BURST,
   REACT_PER_SEC,
   ROOM_FULL_CLOSE_CODE,
+  TURNED_AWAY_CLOSE_CODES,
   canJoin,
   applyControl,
   applyHeartbeat,
@@ -19,6 +20,7 @@ import {
   type Member,
   type PlaybackState,
   type ServerMessage,
+  type TurnedAway,
   type VoicePeer,
 } from "./protocol";
 import type { Env } from "./env";
@@ -74,6 +76,11 @@ export interface VoiceReply {
 /** SFU sessions are remembered per party so members can only pull each other's tracks. */
 const SFU_KEY = (sessionId: string) => `sfu:${sessionId}`;
 
+/** Removed people remembered per room; past this the oldest may return. */
+const MAX_REMOVED = 200;
+/** Voice sessions stopped per removal; each costs two calls to the SFU. */
+const MAX_STOPPED_SESSIONS = 20;
+
 interface RoomMeta extends Partial<RoomOptions> {
   hostUserId: string;
   title: string;
@@ -94,16 +101,23 @@ export class PartyRoom extends Server<Env> {
   /** When the host was first seen absent; null while the host is present. */
   private hostAwaySince: number | null = null;
   private meta: RoomMeta | null = null;
+  /** People the host removed. They stay out until the room ends. */
+  private removed: string[] = [];
+  /** Set for good once the creator ends the room; nothing else is kept. */
+  private ended = false;
+
   /** Phones the paused room is waiting for; stale once the state moves on. */
   private hold: Hold | null = null;
 
   async onStart() {
-    const [state, host, hostAwaySince, meta, hold] = await Promise.all([
+    const [state, host, hostAwaySince, meta, hold, removed, ended] = await Promise.all([
       this.ctx.storage.get<PlaybackState>("state"),
       this.ctx.storage.get<string>("host"),
       this.ctx.storage.get<number>("hostAwaySince"),
       this.ctx.storage.get<RoomMeta>("meta"),
       this.ctx.storage.get<Hold>("hold"),
+      this.ctx.storage.get<string[]>("removed"),
+      this.ctx.storage.get<boolean>("ended"),
     ]);
     // States stored before `mediaTitle` existed lack it.
     this.state = state ? { ...state, mediaTitle: state.mediaTitle ?? null } : initialState(Date.now());
@@ -111,6 +125,8 @@ export class PartyRoom extends Server<Env> {
     this.hostAwaySince = hostAwaySince ?? null;
     this.meta = meta ?? null;
     this.hold = hold ?? null;
+    this.removed = removed ?? [];
+    this.ended = ended ?? false;
   }
 
   /** The single alarm covers host succession, live signal expiry and ad holds. */
@@ -125,7 +141,7 @@ export class PartyRoom extends Server<Env> {
   /** Called by the Worker (RPC) right after the party row is created in D1. */
   async init(meta: RoomMeta) {
     // A retried create must never re-reserve the creator's seat or reset control.
-    if (this.meta) return;
+    if (this.meta || this.ended) return;
     this.meta = { ...meta, creatorPending: Boolean(meta.appId && meta.appId !== "youtube") };
     await this.ctx.storage.put("meta", this.meta);
   }
@@ -147,6 +163,8 @@ export class PartyRoom extends Server<Env> {
       return;
     }
     const user = JSON.parse(raw) as Member;
+    if (this.ended) return this.refuse(conn, "party_ended");
+    if (this.removed.includes(user.id)) return this.refuse(conn, "removed");
     const maxMembers = this.meta?.creatorPending && user.id !== this.meta.hostUserId ? MAX_MEMBERS - 1 : MAX_MEMBERS;
     if (!canJoin(this.presentUserIds(conn.id), user.id, maxMembers)) {
       // No state is set, so this socket never counts as a member.
@@ -171,6 +189,7 @@ export class PartyRoom extends Server<Env> {
       watchTogether: this.watchTogether,
       holds: true,
       ...this.options,
+      creator: this.meta?.hostUserId ?? null,
       v: PROTOCOL_VERSION,
       you: user,
       host: this.host,
@@ -484,11 +503,96 @@ export class PartyRoom extends Server<Env> {
           if ((await this.ctx.storage.get<string>(SFU_KEY(msg.sessionId))) !== me.user.id) {
             return this.send(conn, { t: "err", code: "not_your_session", msg: "that voice session is not yours" });
           }
+          // They may have been removed while ownership was being read.
+          if (!conn.state) return;
           conn.setState({ ...me, voice: { sessionId: msg.sessionId, track: msg.track, muted: msg.muted } });
         }
         this.broadcastVoice();
         return;
       }
+    }
+  }
+
+  // --- moderation (RPC, called by safety.ts and account.ts) ----------------
+
+  /**
+   * Remove someone and keep them out. The creator can remove anyone; whoever
+   * holds the remote can remove anyone but the creator. False if not allowed.
+   */
+  async removeMember(by: string, target: string): Promise<boolean> {
+    const creator = this.meta?.hostUserId;
+    const allowed = by === creator || (this.isHost(by) && this.presentUserIds().includes(by));
+    if (this.ended || !allowed || target === by || target === creator) return false;
+    if (!this.removed.includes(target)) {
+      this.removed = [...this.removed, target].slice(-MAX_REMOVED);
+      await this.ctx.storage.put("removed", this.removed);
+    }
+    this.eject(target, "removed");
+    return true;
+  }
+
+  /** Disconnect someone whose account is gone or whom the creator blocked. */
+  async turnAway(target: string): Promise<void> {
+    this.eject(target, "unavailable");
+  }
+
+  /** Close the room for good and forget everything about it. Safe to repeat. */
+  async end(): Promise<void> {
+    this.ended = true;
+    const now = Date.now();
+    for (const user of this.presentUserIds()) {
+      this.ctx.waitUntil(presenceSafely(presenceLeave(this.env.DB, user, this.name, now)));
+    }
+    for (const conn of this.getConnections<ConnState>()) this.refuse(conn, "party_ended");
+    this.state = initialState(now);
+    this.host = null;
+    this.hostAwaySince = null;
+    this.meta = null;
+    this.removed = [];
+    this.hold = null;
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    await this.ctx.storage.put("ended", true);
+  }
+
+  /** Say why, then close. Without state the socket is ignored from here on. */
+  private refuse(conn: Connection, code: TurnedAway) {
+    const msg = { removed: "you were removed from this party", party_ended: "this party has ended", unavailable: "this party is unavailable" };
+    this.send(conn, { t: "err", code, msg: msg[code] });
+    conn.setState(null);
+    conn.close(TURNED_AWAY_CLOSE_CODES[code], code);
+  }
+
+  /** The same bookkeeping as a deliberate leave, for every device they have here. */
+  private eject(target: string, code: TurnedAway) {
+    const conns = ([...this.getConnections<ConnState>()] as Connection<ConnState>[]).filter((c) => c.state?.user.id === target);
+    const live = conns.flatMap((c) => c.state!.voice?.sessionId ?? []);
+    const signal = conns[0]?.state!.watch?.signal;
+    for (const conn of conns) this.refuse(conn, code);
+    this.ctx.waitUntil(this.stopVoice(target, live));
+    if (!conns.length) return;
+    this.ctx.waitUntil(presenceSafely(presenceLeave(this.env.DB, target, this.name)));
+    const hostChanged = this.refreshHost(undefined, target === this.host);
+    this.broadcastMembers();
+    this.syncWatch({ change: { from: target, signal }, hostChanged });
+    if (live.length) this.broadcastVoice();
+    const gone = new Set(conns.map((c) => c.id));
+    this.ctx.waitUntil(this.endHold((id) => gone.has(id)));
+  }
+
+  /**
+   * Media flows between a phone and the SFU, so closing the socket alone
+   * would leave a modified app listening. Forget the sessions, then stop them.
+   */
+  private async stopVoice(userId: string, live: string[]) {
+    try {
+      const keys = await this.ctx.storage.list<string>({ prefix: SFU_KEY("") });
+      const owned = [...keys].filter(([, owner]) => owner === userId).map(([key]) => key.slice(SFU_KEY("").length));
+      for (const id of owned) void this.ctx.storage.delete(SFU_KEY(id));
+      const ids = [...new Set([...live, ...owned])].slice(0, MAX_STOPPED_SESSIONS);
+      await Promise.allSettled(ids.map((id) => this.sfu()?.stopSession(id)));
+    } catch (e) {
+      console.error("stopping voice failed", e);
     }
   }
 

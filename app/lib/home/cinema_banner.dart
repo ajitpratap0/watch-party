@@ -9,22 +9,14 @@ class CinemaMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      const DecoratedBox(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: LinearGradient(
-            colors: [Color(0xffffd69f), Color(0xffff9066)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
-        child: Padding(
-          padding: EdgeInsets.all(6),
-          child: Icon(
-            Icons.movie_filter_rounded,
-            color: Color(0xff0f0d1b),
-            size: 20,
-          ),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(9),
+        child: Image.asset(
+          'assets/images/yapcorn-mark.png',
+          width: 32,
+          height: 32,
+          excludeFromSemantics: true,
+          errorBuilder: (_, _, _) => const SizedBox.square(dimension: 32),
         ),
       ),
       const SizedBox(width: 9),
@@ -32,7 +24,7 @@ class CinemaMark extends StatelessWidget {
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
-            'SyncRoom',
+            'Yapcorn',
             maxLines: 1,
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
               fontSize: 21,

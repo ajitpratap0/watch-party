@@ -30,6 +30,11 @@
       "migrations_dir": "migrations"
     }
   ],
+  "triggers": {
+    "crons": [
+      "17 3 * * *"
+    ]
+  },
   "vars": {
     "FIREBASE_PROJECT_ID": "watch-party-beta-f3678",
     "WP_ANDROID_BETA": "true",

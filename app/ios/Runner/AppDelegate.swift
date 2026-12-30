@@ -21,6 +21,19 @@ import UIKit
     )
     networkChannel.setStreamHandler(NetworkChanges())
 
+    let awakeChannel = FlutterMethodChannel(
+      name: "app.watchparty/keep_awake",
+      binaryMessenger: messenger
+    )
+    awakeChannel.setMethodCallHandler { call, result in
+      guard call.method == "set", let on = call.arguments as? Bool else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      UIApplication.shared.isIdleTimerDisabled = on
+      result(nil)
+    }
+
     let shareChannel = FlutterMethodChannel(
       name: "app.watchparty/netflix_share",
       binaryMessenger: messenger,

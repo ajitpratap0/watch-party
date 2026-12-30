@@ -22,6 +22,10 @@ export type Env = Cloudflare.Env & {
   ANDROID_BETA_CERT_SHA256?: string;
   /** Production Android signing cert SHA-256 fingerprints (comma-separated) for assetlinks.json. */
   ANDROID_CERT_SHA256?: string;
+  /** Name shown as the owner of /privacy, /terms and /child-safety. The pages answer 503 until this and SUPPORT_EMAIL are set. */
+  POLICY_PUBLISHER?: string;
+  /** Public contact address on the policy pages and /delete-account. */
+  SUPPORT_EMAIL?: string;
   /** Apple developer team id for apple-app-site-association. */
   APPLE_TEAM_ID?: string;
   /**

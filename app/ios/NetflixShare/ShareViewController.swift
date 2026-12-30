@@ -37,7 +37,7 @@ final class ShareViewController: UIViewController {
           return
         }
         self.review = (store, scope, ref)
-        self.message.text = "Save Netflix title \(ref) for review in SyncRoom? "
+        self.message.text = "Save Netflix title \(ref) for review in Yapcorn? "
           + "This replaces any pending draft. Nothing is sent to a room."
         self.saveButton.isHidden = false
         UIAccessibility.post(notification: .layoutChanged, argument: self.message)
@@ -60,7 +60,7 @@ final class ShareViewController: UIViewController {
           return
         }
         self.saved = true
-        self.message.text = "Draft saved. Open SyncRoom within 10 minutes to review it."
+        self.message.text = "Draft saved. Open Yapcorn within 10 minutes to review it."
         self.closeButton.setTitle("Done", for: .normal)
         UIAccessibility.post(notification: .layoutChanged, argument: self.message)
       }
@@ -76,17 +76,17 @@ final class ShareViewController: UIViewController {
   }
 
   private func invalid() {
-    message.text = "Share a single Netflix title link, or paste it in SyncRoom."
+    message.text = "Share a single Netflix title link, or paste it in Yapcorn."
   }
 
   private func unavailable() {
-    message.text = "Open SyncRoom and check that you’re signed in. You can also paste the link there."
+    message.text = "Open Yapcorn and check that you’re signed in. You can also paste the link there."
   }
 
   private func configureView() {
     view.backgroundColor = .systemBackground
     let heading = UILabel()
-    heading.text = "SyncRoom"
+    heading.text = "Yapcorn"
     heading.font = .preferredFont(forTextStyle: .title1)
     heading.adjustsFontForContentSizeCategory = true
     heading.accessibilityTraits = .header

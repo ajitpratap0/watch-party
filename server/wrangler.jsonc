@@ -16,6 +16,8 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Daily cleanup of expired reports and deleted account ids (src/account.ts).
+  "triggers": { "crons": ["17 3 * * *"] },
   "vars": {
     "FIREBASE_PROJECT_ID": "watch-party-f3678",
     "REALTIME_APP_ID": "8e732e494b661fc5d6f52570d9906984",
@@ -25,6 +27,8 @@
     "ANDROID_CERT_SHA256": "59:3C:8B:D4:21:F4:1B:44:6C:96:64:5E:06:C7:2D:E9:53:71:25:B4:EF:68:35:E8:E3:B2:FF:B2:92:74:B2:42,DA:73:FE:98:5D:6C:8B:16:10:D8:84:59:53:E4:72:B2:6A:D0:D6:DD:A4:3E:07:1B:AF:C1:D7:E0:F1:06:8C:1C",
     // Invite links (Universal Links): Apple developer team id (10 chars). Empty: no iOS app.
     "APPLE_TEAM_ID": "",
+    // Public contact address on /delete-account. Google Play needs one before listing.
+    "SUPPORT_EMAIL": "",
     // Push "<friend> started a watch party" to the host's friends (at most once
     // per host per 30 min). Invites are always pushed once FCM is configured.
     "NOTIFY_FRIENDS_ON_START": "false"

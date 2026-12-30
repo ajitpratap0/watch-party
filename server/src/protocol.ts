@@ -102,6 +102,8 @@ export type ServerMessage =
       t: "welcome";
       v: number;
       watchTogether: boolean;
+      /** Who made the room. They can end it, and nobody can remove them. */
+      creator: string | null;
       /** The server understands "hold"; older servers omit this. */
       holds: true;
       you: Member;
@@ -125,7 +127,11 @@ export type ServerMessage =
   | { t: "hold"; version: number; from: string[] }
   | { t: "err"; code: ErrorCode; msg: string };
 
-export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long" | "not_your_session" | "room_full" | "chat_disabled" | "voice_disabled";
+export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long" | "not_your_session" | "room_full" | "chat_disabled" | "voice_disabled" | TurnedAway;
+
+/** Why the server closed a socket for good. Sent as an `err`, then as the close code. */
+export type TurnedAway = "removed" | "party_ended" | "unavailable";
+export const TURNED_AWAY_CLOSE_CODES: Record<TurnedAway, number> = { removed: 4003, party_ended: 4004, unavailable: 4005 };
 
 export const MAX_CHAT_LENGTH = 500;
 export const MIN_RATE = 0.25;

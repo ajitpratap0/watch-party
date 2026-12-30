@@ -45,6 +45,7 @@ class PartySession extends ChangeNotifier {
           _clockReadyNotified = false;
         }
         if (client.roomFull) roomFull = true;
+        _close(client.closure);
         notifyListeners();
       }),
     );
@@ -70,10 +71,14 @@ class PartySession extends ChangeNotifier {
       status == ConnectionStatus.connected &&
       client.currentStatus == ConnectionStatus.connected &&
       _welcomed &&
-      !roomFull;
+      !roomFull &&
+      closure == null;
 
   Member? me;
   String? hostId;
+
+  /// Who made the room; null until a server that says so welcomes us.
+  String? creatorId;
   List<Member> members = const [];
 
   // Start with the preview settings, then follow each socket welcome.
@@ -200,8 +205,46 @@ class PartySession extends ChangeNotifier {
   /// The server turned us away: the party already has [maxMembers] people.
   bool roomFull = false;
 
+  /// Why the server closed this room to us for good; null while it's open.
+  RoomClosure? closure;
+
+  void _close(RoomClosure? reason) {
+    if (reason == null || closure != null) return;
+    closure = reason;
+    voicePeers = const [];
+    unawaited(voice?.leave());
+  }
+
+  /// People this account blocked: their chat, reactions and voice stay out.
+  Set<String> _hidden = const {};
+
+  void hidePeople(Set<String> ids) {
+    if (_disposed || setEquals(ids, _hidden)) return;
+    _hidden = Set.of(ids);
+    roomChat.removeFrom(_hidden);
+    if (voiceOn) voice?.updatePeers(_audible);
+    notifyListeners();
+  }
+
+  List<VoicePeer> get _audible => _hidden.isEmpty
+      ? voicePeers
+      : [
+          for (final p in voicePeers)
+            if (!_hidden.contains(p.userId)) p,
+        ];
+
+  /// The creator can remove anyone else. Whoever has the remote can remove
+  /// anyone but the creator. The server checks this again.
+  bool canRemove(String userId) =>
+      ready &&
+      creatorId != null &&
+      userId != me?.id &&
+      userId != creatorId &&
+      (me?.id == creatorId || isHost);
+
   /// Reactions from everyone in the room, as they arrive.
-  Stream<ReactionReceived> get reactions => client.reactions;
+  Stream<ReactionReceived> get reactions =>
+      client.reactions.where((r) => !_hidden.contains(r.from));
 
   final _stateChanges = StreamController<PlaybackState>.broadcast();
 
@@ -242,6 +285,7 @@ class PartySession extends ChangeNotifier {
         }
         me = m.you;
         hostId = m.host;
+        creatorId = m.creator;
         members = m.members;
         _prunePositionReports();
         _appId = m.appId ?? _appId;
@@ -250,7 +294,7 @@ class PartySession extends ChangeNotifier {
         if (!chatOn) roomChat.clear();
         if (voiceOn) {
           voicePeers = m.voice;
-          voice?.updatePeers(voicePeers);
+          voice?.updatePeers(_audible);
           // The server forgot our mic when the previous socket closed.
           voice?.reannounce();
         } else {
@@ -267,7 +311,7 @@ class PartySession extends ChangeNotifier {
         _pruneWatch();
         _prunePositionReports();
       case ChatReceived():
-        if (!chatOn) return;
+        if (!chatOn || _hidden.contains(m.message.from.id)) return;
         roomChat.add(m.message);
         return;
       case ReactionReceived():
@@ -275,10 +319,11 @@ class PartySession extends ChangeNotifier {
       case VoiceUpdate():
         if (!voiceOn) return;
         voicePeers = m.peers;
-        voice?.updatePeers(voicePeers);
+        voice?.updatePeers(_audible);
       case ServerError():
         lastError = m.message;
         if (m.code == ErrorCodes.roomFull) roomFull = true;
+        _close(RoomClosure.of(code: m.code));
       case WatchSnapshot():
         if (!watchTogether || m.version != state.version || m.host != hostId) {
           return;
