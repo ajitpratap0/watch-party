@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { createScheduledController, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { APP_NAME } from "../src/links";
 import { accountPages, eraseAccount } from "../src/account";
 import worker from "../src/index";
 import type { PartyRoom } from "../src/party";
@@ -301,7 +302,7 @@ describe("delete account", () => {
 
   it("explains deletion on a public page", async () => {
     const page = await (await api("/delete-account")).text();
-    expect(page).toContain("Delete your SyncRoom account");
+    expect(page).toContain(`Delete your ${APP_NAME} account`);
     expect(page).not.toContain("mailto:");
     const configured = await accountPages.request("/delete-account", {}, { SUPPORT_EMAIL: "help@example.test" } as any);
     expect(await configured.text()).toContain('href="mailto:help@example.test?subject=');

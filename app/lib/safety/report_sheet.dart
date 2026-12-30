@@ -116,8 +116,8 @@ class _ReportSheetState extends State<ReportSheet> {
             const SizedBox(height: SyncRoom.gutterSm),
             Text(
               widget.message == null
-                  ? 'The SyncRoom team sees this report. ${widget.person.name} isn’t told.'
-                  : 'The SyncRoom team sees this report and the message. ${widget.person.name} isn’t told.',
+                  ? 'The Yapcorn team sees this report. ${widget.person.name} isn’t told.'
+                  : 'The Yapcorn team sees this report and the message. ${widget.person.name} isn’t told.',
               style: muted,
             ),
             if (widget.message case final message?) ...[

@@ -110,7 +110,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            removed! ? 'Your account is deleted.' : 'Your SyncRoom data is deleted, but the sign-in record couldn’t be removed.',
+            removed! ? 'Your account is deleted.' : 'Your Yapcorn data is deleted, but the sign-in record couldn’t be removed.',
           ),
         ),
       );
