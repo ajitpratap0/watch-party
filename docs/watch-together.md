@@ -92,6 +92,8 @@ mode. Each viewer needs access to the title through their own service.
 Saving a service under **Apps** makes it easy to find on that phone. The
 service handles sign-in, subscription and playback. Yapcorn provides a
 shared clock. Each viewer presses play, pauses and seeks in their own app.
+On Android, [the room can do this for you](#let-the-room-follow-your-app) in
+Netflix, JioHotstar and SonyLIV.
 
 ### Watch together on Netflix
 
@@ -175,6 +177,39 @@ ask the host for a pause.
 3. Make corrections in the streaming app. If the group takes a break,
    pause the room clock and your individual players, then count down again.
 
+### Let the room follow your app
+
+On Android 8.1 or newer, tap **Follow my Netflix** in the room. JioHotstar
+and SonyLIV work the same way. Each person chooses for their own phone.
+
+1. Read the note and tap **Continue**. Android opens **Notification access**.
+   Turn it on for this app and come back to the room. Your phone will warn
+   that this kind of access can include your messages. Xiaomi, Redmi and POCO
+   phones show a full-screen warning with a box to tick. The app doesn’t
+   read notifications, but only turn it on if you’re comfortable with what
+   the access allows. If the switch is grey
+   on a build installed outside Google Play, open the app’s **App info**
+   page, tap **⋮ → Allow restricted settings** and try again.
+2. Open the title and pause at the starting time. The host starts the
+   countdown and every phone that’s following presses play at the same moment.
+3. Watch. If the host pauses, resumes or skips in the streaming app, the room
+   does the same. A guest’s own pause affects only that guest.
+4. If your phone drifts by more than three seconds, or keeps playing while
+   the room is paused, you get a silent notification over the picture.
+   In Netflix and JioHotstar, tap **Jump to the room** to catch up. Your
+   picture may pause for a few seconds while it lines up.
+
+Leaving a streaming app usually pauses it, so a host who opens Yapcorn to
+chat pauses the room too. If an ad plays on the host’s phone, the room
+pauses and starts again a few seconds after the ad ends. An ad on a guest’s
+phone doesn’t stop the room. On live TV the room shares pause and play but
+not times.
+
+Yapcorn checks only play, pause and time in these three apps. It doesn’t
+read your notifications or the title. A guest’s position is shared with the
+room. Tap **Stop following** at any time, or turn off notification access
+in Android settings. Phones that don’t follow can still use the manual steps.
+
 ### Watch on a TV or laptop
 
 The first time a room opens a title from another service, Yapcorn asks
@@ -193,6 +228,7 @@ With **TV** or **Laptop**, this phone becomes the room:
   microphone on until you tap again.
 
 Yapcorn doesn’t control or read the TV. Play and pause there yourself.
+**Follow my Netflix** is hidden here, because it follows this phone’s app.
 YouTube rooms play on the phone and don’t ask.
 
 ### Compare positions with the room

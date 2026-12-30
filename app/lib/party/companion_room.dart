@@ -7,10 +7,12 @@ import 'package:url_launcher/url_launcher.dart';
 import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
 import '../prefs/app_prefs.dart';
+import '../sync/media_sync.dart';
 import '../sync/protocol.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import 'account_room_guard.dart';
+import 'auto_sync_card.dart';
 import 'companion_time.dart';
 import 'companion_time_dialog.dart';
 import 'netflix_banner.dart';
@@ -112,9 +114,11 @@ class CompanionPanel extends StatefulWidget {
     required this.session,
     this.openUrl = _openExternal,
     this.visible = true,
+    this.media = const AndroidMediaSync(),
   });
   final PartySession session;
   final UrlOpener openUrl;
+  final MediaSync media;
   final bool visible;
 
   @override
@@ -1066,8 +1070,13 @@ class _CompanionPanelState extends State<CompanionPanel>
                       : null,
                   child: const Text('Change episode'),
                 ),
+              if (!tv && widget.media.supports(app))
+                AutoSyncCard(session: source, media: widget.media, app: app),
             ],
           ),
+        // On a TV or laptop, this phone's own app isn't what they're watching.
+        if (!netflix && !tv && widget.media.supports(app))
+          AutoSyncCard(session: source, media: widget.media, app: app),
         if (reports.isNotEmpty) ...[
           const SizedBox(height: SyncRoom.gutterSm),
           Text(
