@@ -61,6 +61,7 @@ class PersonSheet extends StatefulWidget {
 
 class _PersonSheetState extends State<PersonSheet> {
   bool _busy = false;
+  bool _removed = false;
   String? _notice;
   Member get _person => widget.person;
 
@@ -132,10 +133,10 @@ class _PersonSheetState extends State<PersonSheet> {
       action: 'Remove',
     );
     if (!ok || !mounted) return;
-    await _run(
-      () => widget.api.removeFromRoom(widget.roomCode!, _person.id),
-      '${_person.name} was removed.',
-    );
+    await _run(() async {
+      await widget.api.removeFromRoom(widget.roomCode!, _person.id);
+      _removed = true;
+    }, '${_person.name} was removed.');
   }
 
   @override
@@ -195,7 +196,7 @@ class _PersonSheetState extends State<PersonSheet> {
                   )
                 else
                   action(Icons.block_rounded, 'Block ${_person.name}', _block),
-                if (widget.canRemove?.call() ?? false)
+                if (!_removed && (widget.canRemove?.call() ?? false))
                   action(
                     Icons.person_remove_outlined,
                     'Remove from room',

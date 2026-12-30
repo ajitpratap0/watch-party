@@ -317,7 +317,64 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls.last.$1, 'POST /api/parties/K7Q2MXAB/remove');
     expect(find.text('Ravi was removed.'), findsOneWidget);
+    expect(find.text('Remove from room'), findsNothing);
   });
+
+  testWidgets('typing report details scrolls them above the keyboard', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      app(await testPrefs(), const Scaffold(body: Text('Room'))),
+    );
+    unawaited(
+      showModalBottomSheet<void>(
+        context: tester.element(find.text('Room')),
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => ReportSheet(api: fakeApi(), person: _ravi),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+    await tester.ensureVisible(field);
+    await tester.pumpAndSettle();
+    await tester.tap(field);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(find.byType(EditableText).hitTestable(), findsOneWidget);
+    expect(
+      tester.getBottomLeft(find.byType(EditableText)).dy,
+      lessThanOrEqualTo(400),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  test(
+    'repeats a change once when the connection drops, but not a POST',
+    () async {
+      final sent = <String>[];
+      final api = ApiClient(
+        token: () async => 'token',
+        base: Uri.parse('http://test'),
+        httpClient: MockClient((r) async {
+          sent.add(r.method);
+          if (sent.length == 1) throw http.ClientException('closed');
+          return http.Response('', 201);
+        }),
+      );
+      await api.blockPerson('ravi');
+      expect(sent, ['PUT', 'PUT']);
+      sent.clear();
+      await expectLater(
+        api.report('ravi', reason: 'spam'),
+        throwsA(isA<http.ClientException>()),
+      );
+      expect(sent, ['POST']);
+    },
+  );
 
   testWidgets('only the creator can end the room', (tester) async {
     final (api, calls) = _recorder(status: (_) => 204);
