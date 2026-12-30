@@ -70,7 +70,7 @@ ${table(
   [
     ["Account ID, display name and, with Google sign-in, your email address and profile photo", "To sign you in and show friends who you are. Guests get an account ID and choose a name.", "Until you delete your account"],
     ["Rooms you create: code, name, chosen service and time", "To open the room and let people join", "Until you delete your account"],
-    ["What the room is playing: title or video, position, who holds the remote", "To keep everyone at the same moment", "The latest state is kept with the room"],
+    ["What the room is playing: title or video, position, who holds the remote and, in a live match, how far behind each person’s screen runs", "To keep everyone at the same moment", "The latest state is kept with the room"],
     ["<strong>Off unless you turn it on, Android only:</strong> play state, position, playback speed and whether skipping is allowed, read from Netflix, JioHotstar or SonyLIV", "To keep that app in step with the room", "Checked on your phone while you follow. If you host, your play state and position become the room’s. If you’re a guest, your position is sent to the room about every 10 seconds and is not saved on our server."],
     ["Friends, friend code, the room you are in now and when you were last in one", "To show friends when you are watching. Accepted friends can see this.", "Until you remove the friend or delete your account"],
     ["Chat messages and reactions", "To deliver them to people in the room", "Not saved on our server when delivered, unless someone reports a message. Phones in the room show recent messages until they leave."],
@@ -79,7 +79,8 @@ ${table(
     ["Short logs of invites sent and calls joined", "To prevent spam and overuse", "Kept only to apply short limits, then cleared as the service is used"],
     ["Technical request logs, which can include your IP address and phone type", "To keep the service working and secure", "Up to 7 days"],
     ["Reports you send: who and what you reported, the room, your reason and any message text or details", "To review abuse and keep people safe", `${REPORT_RETENTION_DAYS} days`],
-    ["Usage events, crash reports and performance timings", "To fix problems and improve the app. <strong>Off unless you turn them on</strong> in Profile → Optional sharing.", "As set by Google Firebase"],
+    ["<strong>Off unless you turn it on</strong> in Profile → Optional sharing: usage events, with a random installation number", "To see which features are used", "As set by Google Firebase"],
+    ["<strong>Off unless you turn it on</strong> in Profile → Optional sharing: crash reports with the error type, place in the code, phone model, Android and app version, app sessions, how long creating and finding a room takes, and a random installation number", "To fix problems. Chat, names, email addresses, room codes and error messages are removed on your phone before a report is sent.", "As set by Sentry"],
   ],
 )}
 <p>The app does not ask for your location, contacts, photos or streaming-service passwords.</p>
@@ -92,7 +93,7 @@ ${table(
 <li>your random account ID for up to two days, so an old sign-in can’t bring the profile back</li>
 <li>that same ID, without your name, in a room someone else created, until that room ends</li>
 </ul>
-<p>Optional usage and crash reports already sent to Google Firebase are not removed by this. Write to us about those.</p>
+<p>Optional usage events already sent to Google Firebase and crash reports already sent to Sentry are not removed by this. They don’t carry your account ID. Write to us about those.</p>
 
 <h2>Your permissions</h2>
 <ul>
@@ -105,10 +106,11 @@ ${table(
 <h2>Who else handles the data</h2>
 <ul>
 <li><strong>Cloudflare</strong> runs our server and database and carries calls.</li>
-<li><strong>Google Firebase</strong> handles sign-in, notifications and the optional reports.</li>
+<li><strong>Google Firebase</strong> handles sign-in, notifications and the optional usage events.</li>
+<li><strong>Sentry</strong> (Functional Software, Inc.) receives the optional crash reports.</li>
 <li><strong>YouTube</strong> plays videos inside YouTube rooms. YouTube receives data directly from your phone, under the <a href="https://policies.google.com/privacy">Google Privacy Policy</a> and the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>.</li>
 </ul>
-<p>Netflix and other streaming services open in their own apps under their own policies. Cloudflare and Google may process data outside your country. We share data with authorities only when the law requires it.</p>
+<p>Netflix and other streaming services open in their own apps under their own policies. Cloudflare, Google and Sentry may process data outside your country. We share data with authorities only when the law requires it.</p>
 
 <h2>Your choices and rights</h2>
 <p>You can ask for a copy of your data, correct it, withdraw consent, or name someone to act for you. You can change your name in Profile and delete your account yourself. For anything else, write to ${mailto(email)}. We may ask you to confirm the account is yours. We aim to answer within 30 days and will always answer within 90.</p>
