@@ -1,6 +1,6 @@
 # How a room works
 
-SyncRoom combines a Flutter client, a Cloudflare Worker, one Durable Object
+Yapcorn combines a Flutter client, a Cloudflare Worker, one Durable Object
 per party and D1. YouTube plays inside the app. Companion services use a
 shared room clock while each person watches in their own streaming app.
 Cloudflare Realtime carries the optional voice call.
@@ -417,4 +417,4 @@ and [phone checklist](phone-test.md). The [roadmap](roadmap.md) tracks their
 acceptance evidence alongside unfinished product work. Video bubbles and Apple
 sign-in remain unimplemented.
 
-[SyncRoom](../README.md) · [Development](development.md) · [Deployment](deployment.md) · [Phone tests](phone-test.md)
+[Yapcorn](../README.md) · [Development](development.md) · [Deployment](deployment.md) · [Phone tests](phone-test.md)

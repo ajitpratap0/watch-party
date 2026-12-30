@@ -108,7 +108,7 @@ class SyncReport {
   String toText() {
     String decimal(double? value) => value?.toStringAsFixed(3) ?? 'unknown';
     return [
-      '# SyncRoom sync report',
+      '# Yapcorn sync report',
       '# role $role',
       if (connection != null) '# connection $connection',
       '# measurement steady YouTube playback',

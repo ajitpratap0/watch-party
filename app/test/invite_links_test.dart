@@ -102,7 +102,7 @@ void main() {
   test('inviteMessage is generic and carries the normalized room link', () {
     expect(
       inviteMessage(' abcdefgh '),
-      'Join my watch party on SyncRoom: $host/j/ABCDEFGH',
+      'Join my watch party on Yapcorn: $host/j/ABCDEFGH',
     );
     expect(inviteMessage('ABCDEFGH'), contains('my watch party'));
   });
@@ -140,8 +140,8 @@ void main() {
     expect(calls, hasLength(1));
     expect(calls.single.method, 'share');
     expect(calls.single.arguments, {
-      'text': 'Join my watch party on SyncRoom: $host/j/ABCDEFGH',
-      'subject': 'SyncRoom invitation',
+      'text': 'Join my watch party on Yapcorn: $host/j/ABCDEFGH',
+      'subject': 'Yapcorn invitation',
     });
   });
 

@@ -131,7 +131,7 @@ void main() {
         find.text(
           outcome == 'missing'
               ? 'No room with that code'
-              : 'Couldn’t reach SyncRoom. Check your connection.',
+              : 'Couldn’t reach Yapcorn. Check your connection.',
         ),
         findsOneWidget,
       );
@@ -227,7 +227,7 @@ void main() {
           expect(observer.previews, 0);
           expect(find.byType(JoinPartyScreen), findsNothing);
           expect(find.textContaining('No room with that code'), findsNothing);
-          expect(find.textContaining('Couldn’t reach SyncRoom'), findsNothing);
+          expect(find.textContaining('Couldn’t reach Yapcorn'), findsNothing);
           if (stage != 'after returning') {
             expect(find.text('Join with code'), findsOneWidget);
             navigator.pop();
@@ -485,12 +485,15 @@ void main() {
     '  $inviteBase/j/k7q2mxab  ',
     '${inviteBase.toUpperCase()}/j/k7q2mxab',
     inviteMessage('K7Q2MXAB'),
-    // Preserve parsing of named invitations sent by older app versions.
-    '  Join “Friday night 🍿” on SyncRoom: $inviteBase/j/K7Q2MXAB  ',
-    'Join “Watch ABCDEFGH with us” on SyncRoom: $inviteBase/j/K7Q2MXAB',
-    'Join “Movie on SyncRoom: Friday” on SyncRoom: $inviteBase/j/K7Q2MXAB',
-    'Join “Watch “Night” on SyncRoom: Friday” on SyncRoom: $inviteBase/j/K7Q2MXAB',
+    // Preserve parsing of invitations sent by older app versions, which
+    // named the room or said SyncRoom.
+    '  Join “Friday night 🍿” on Yapcorn: $inviteBase/j/K7Q2MXAB  ',
+    'Join my watch party on SyncRoom: $inviteBase/j/K7Q2MXAB',
     'Join “Movie” on SyncRoom: https://example.com” on SyncRoom: $inviteBase/j/K7Q2MXAB',
+    'Join “Watch ABCDEFGH with us” on Yapcorn: $inviteBase/j/K7Q2MXAB',
+    'Join “Movie on Yapcorn: Friday” on Yapcorn: $inviteBase/j/K7Q2MXAB',
+    'Join “Watch “Night” on Yapcorn: Friday” on Yapcorn: $inviteBase/j/K7Q2MXAB',
+    'Join “Movie” on Yapcorn: https://example.com” on Yapcorn: $inviteBase/j/K7Q2MXAB',
   ]) {
     testWidgets('manual entry resolves only the room code from $value', (
       tester,
@@ -526,17 +529,17 @@ void main() {
     '$inviteBase/j/ABCDEFGH/extra',
     '$inviteBase/J/ABCDEFGH',
     'https://example.com/J/ABCDEFGH',
-    'Join my watch party on SyncRoom: https://example.com/j/ABCDEFGH',
-    'Join “Movie” on SyncRoom: $inviteBase/j/ABCDEFGH/extra',
-    'Join my watch party on SyncRoom: ABCDEFGH',
+    'Join my watch party on Yapcorn: https://example.com/j/ABCDEFGH',
+    'Join “Movie” on Yapcorn: $inviteBase/j/ABCDEFGH/extra',
+    'Join my watch party on Yapcorn: ABCDEFGH',
     'Unrelated text $inviteBase/j/ABCDEFGH',
     '${inviteMessage('ABCDEFGH')} ${inviteMessage('K7Q2MXAB')}',
-    'Join “First” on SyncRoom: $inviteBase/j/ABCDEFGH Join “Second” on SyncRoom: $inviteBase/j/K7Q2MXAB',
-    'Join “First” on SyncRoom: $inviteBase/j/ABCDEFGHJoin “Second” on SyncRoom: $inviteBase/j/K7Q2MXAB',
-    'Join “First” on SyncRoom: https://example.com/j/ABCDEFGH Join “Second” on SyncRoom: $inviteBase/j/K7Q2MXAB',
-    'Join “First” on SyncRoom: $inviteBase/j/ABCDEFGH extra text',
+    'Join “First” on Yapcorn: $inviteBase/j/ABCDEFGH Join “Second” on Yapcorn: $inviteBase/j/K7Q2MXAB',
+    'Join “First” on Yapcorn: $inviteBase/j/ABCDEFGHJoin “Second” on Yapcorn: $inviteBase/j/K7Q2MXAB',
+    'Join “First” on Yapcorn: https://example.com/j/ABCDEFGH Join “Second” on Yapcorn: $inviteBase/j/K7Q2MXAB',
+    'Join “First” on Yapcorn: $inviteBase/j/ABCDEFGH extra text',
     '$inviteBase/j/ABCDEFGH extra text',
-    'Join “Movie” on SyncRoom: $inviteBase/j/ABCDEFGH” on SyncRoom: $inviteBase/j/K7Q2MXAB',
+    'Join “Movie” on Yapcorn: $inviteBase/j/ABCDEFGH” on Yapcorn: $inviteBase/j/K7Q2MXAB',
   ]) {
     testWidgets('invalid manual entry stays local for $value', (tester) async {
       var requests = 0;

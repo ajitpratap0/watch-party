@@ -627,7 +627,7 @@ class _PushBannerState extends State<PushBanner> {
     final title = p.type == 'party_started'
         ? 'A watch party has started'
         : 'You’re invited to a watch party';
-    final text = '$title\nOpen SyncRoom to join.';
+    final text = '$title\nOpen Yapcorn to join.';
     _banner = messenger.showSnackBar(
       SnackBar(
         content: Builder(

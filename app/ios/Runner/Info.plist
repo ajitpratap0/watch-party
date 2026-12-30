@@ -22,7 +22,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Watch Party</string>
+	<string>Yapcorn</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -105,6 +105,6 @@
 		</dict>
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Watch Party uses the microphone so you can talk with friends while you watch.</string>
+	<string>Yapcorn uses the microphone so you can talk with friends while you watch.</string>
 </dict>
 </plist>

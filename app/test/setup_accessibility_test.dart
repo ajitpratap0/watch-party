@@ -151,7 +151,7 @@ void main() {
         addTearDown(tester.view.reset);
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         await mount(tester);
-        expect(find.text('Plays here in SyncRoom'), findsOneWidget);
+        expect(find.text('Plays here in Yapcorn'), findsOneWidget);
         expect(find.text('Watch in your own app'), findsOneWidget);
         expect(find.textContaining('when the countdown ends.'), findsOneWidget);
         final lockCue = find.text(
