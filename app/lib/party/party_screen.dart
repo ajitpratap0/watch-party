@@ -27,9 +27,12 @@ import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import '../voice/voice_service.dart';
 import 'account_room_guard.dart';
+import 'ad_hold.dart';
 import 'companion_room.dart';
 import 'netflix_episode_sheet.dart';
 import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
+import 'fullscreen_reactions.dart';
+import 'hold_banner.dart';
 import 'party_session.dart';
 import 'reaction_overlay.dart';
 import 'room_chat.dart';
@@ -212,6 +215,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
   late final PartySession session;
   late YoutubePlayerController player;
   late PlayerSync sync;
+  late AdHold adHold;
   late final CloudflareVoice voice;
   late final VoiceAvailability _voiceAvailability;
   bool get _accountCurrent => mounted && widget.isCurrent();
@@ -258,7 +262,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
       voiceOn: _screen.voiceOn,
     );
     player = _newPlayer();
-    sync = PlayerSync(session, player);
+    _startSync();
     voice = CloudflareVoice(
       api: _screen.api,
       code: _screen.code,
@@ -280,6 +284,14 @@ class _PartyScreenState extends State<_ActiveRoom> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_accountCurrent) PushScope.maybeOf(context)?.requestPermissionOnce();
     });
+  }
+
+  void _startSync() {
+    late final PlayerSync next;
+    adHold = AdHold(session, player, loadedMedia: () => next.loadedMedia);
+    final hold = adHold;
+    next = PlayerSync(session, player, adShowing: () => hold.blocking);
+    sync = next;
   }
 
   YoutubePlayerController _newPlayer() =>
@@ -318,10 +330,11 @@ class _PartyScreenState extends State<_ActiveRoom> {
     final replacement = _newPlayer();
     final retired = player;
     // Invalidate old reads and seek continuations before starting a new sync.
+    adHold.dispose();
     sync.dispose();
     setState(() {
       player = replacement;
-      sync = PlayerSync(session, player);
+      _startSync();
       // A restarted renderer starts a fresh measurement window.
       _resetHealth();
     });
@@ -338,6 +351,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
     _voiceAvailability.dispose();
     session.removeListener(_onSession);
     session.voice = null;
+    adHold.dispose();
     sync.dispose();
     unawaited(voice.dispose());
     session.dispose();
@@ -664,19 +678,10 @@ class _PartyScreenState extends State<_ActiveRoom> {
     final surface = YoutubePlayer(
       key: ObjectKey(current),
       controller: current,
-      controlsBuilder: (context, _) => ListenableBuilder(
-        listenable: session,
-        builder: (context, _) {
-          final companion =
-              CompanionApp.forMediaId(session.state.mediaId) != null;
-          final waiting =
-              session.state.mediaId == null &&
-              CompanionApp.forAppId(session.appId ?? _screen.app.id) != null;
-          return companion || waiting
-              ? const SizedBox.shrink()
-              : _YoutubeDecorations(session: session);
-        },
-      ),
+      // Nothing may cover the player, so only its full-screen bars are used.
+      controlsBuilder: (context, fullscreen) => fullscreen
+          ? FullscreenReactions(reactions: session.reactions)
+          : const SizedBox.shrink(),
     );
     return RoomView(
       title: _screen.title,
@@ -886,6 +891,14 @@ class RoomView extends StatelessWidget {
                     !typing &&
                     (roomVoice != null ||
                         (session.isHost && session.members.length > 1));
+                // YouTube forbids drawing over its player, so reactions float
+                // over the chat, or the empty space below the controls.
+                final reactions = waiting || companion || covered
+                    ? null
+                    : ReactionOverlay(
+                        reactions: session.reactions,
+                        maxVisible: 5,
+                      );
                 final conversation = Column(
                   children: [
                     Expanded(
@@ -903,15 +916,21 @@ class RoomView extends StatelessWidget {
                                 ),
                               ),
                             Expanded(
-                              child: _ChatList(
-                                session: session,
-                                events: events,
-                                onMessageAction: covered
-                                    ? null
-                                    : onMessageAction,
-                                onViewportChanged: covered
-                                    ? null
-                                    : onChatViewportChanged,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  _ChatList(
+                                    session: session,
+                                    events: events,
+                                    onMessageAction: covered
+                                        ? null
+                                        : onMessageAction,
+                                    onViewportChanged: covered
+                                        ? null
+                                        : onChatViewportChanged,
+                                  ),
+                                  ?reactions,
+                                ],
                               ),
                             ),
                           ],
@@ -976,6 +995,8 @@ class RoomView extends StatelessWidget {
                                 session.clockReady &&
                                 session.state.playing)
                               _SyncCard(health: health, onResync: onResync),
+                            if (!typing && !companion && !waiting)
+                              HoldBanner(session: session),
                             if (session.isHost && mediaId == null) hostField,
                             if (!typing) _Reactions(onReact: session.react),
                             if (!chatOn && !compactMedia) actions,
@@ -1049,7 +1070,9 @@ class RoomView extends StatelessWidget {
                                     excluding: covered,
                                     child: conversation,
                                   ),
-                                ),
+                                )
+                              else if (reactions != null)
+                                Expanded(child: reactions),
                             ],
                           );
                         },
@@ -1293,6 +1316,9 @@ class _SyncStatus extends StatelessWidget {
     } else if (!session.clockReady) {
       label = 'Calibrating clock…';
       color = s.onSurfaceVariant;
+    } else if (session.held) {
+      label = 'On hold';
+      color = s.primary;
     } else if (session.state.playing && health.drift == null) {
       label = 'Checking playback…';
       color = s.onSurfaceVariant;
@@ -1593,9 +1619,7 @@ class _RoomMediaState extends State<_RoomMedia> {
               reactions: widget.session.reactions,
               maxVisible: 5,
             ),
-          )
-        else if (widget.player is! YoutubePlayer)
-          Positioned.fill(child: _YoutubeDecorations(session: widget.session)),
+          ),
       ],
     ),
   );
@@ -1637,16 +1661,6 @@ class _Stage extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-/// Native YouTube surfaces place decorations inside their overlay portal.
-class _YoutubeDecorations extends StatelessWidget {
-  const _YoutubeDecorations({required this.session});
-  final PartySession session;
-  @override
-  Widget build(BuildContext context) {
-    return ReactionOverlay(reactions: session.reactions, maxVisible: 5);
   }
 }
 
@@ -1930,7 +1944,7 @@ Future<void> _join(
   }
 }
 
-/// Quick reactions; each floats up over everyone's player.
+/// Quick reactions; each floats up over everyone's chat.
 class _Reactions extends StatelessWidget {
   const _Reactions({required this.onReact});
   final ValueChanged<String> onReact;
