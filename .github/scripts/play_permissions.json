@@ -7,6 +7,8 @@
   "android.permission.MODIFY_AUDIO_SETTINGS": "Route call audio to the speaker or headset.",
   "android.permission.BLUETOOTH_CONNECT": "Use a Bluetooth headset in a call.",
   "android.permission.POST_NOTIFICATIONS": "Invites from friends. Optional.",
+  "android.permission.FOREGROUND_SERVICE": "Keeps the voice call running while you watch in another app.",
+  "android.permission.FOREGROUND_SERVICE_MICROPHONE": "Keeps the voice call running while you watch in another app.",
   "android.permission.WAKE_LOCK": "Used by Firebase Messaging to finish handling a notification.",
   "com.google.android.c2dm.permission.RECEIVE": "Receive notifications through Firebase Messaging.",
   "com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE": "Added by Firebase Analytics, which is off unless someone opts in.",
