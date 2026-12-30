@@ -90,6 +90,16 @@ class StreamingApp {
     blurb: 'Live football, cricket & originals',
   );
 
+  /// A service this build doesn't know. Never offered, so not in [all].
+  static const unknown = StreamingApp(
+    id: 'unknown',
+    name: 'Another app',
+    initials: '?',
+    background: Color(0xFF282932),
+    foreground: Color(0xFFE2E1ED),
+    blurb: '',
+  );
+
   /// In the order the create-room grid shows them.
   static const all = [
     jioHotstar,
@@ -100,6 +110,9 @@ class StreamingApp {
     zee5,
     sonyLiv,
   ];
+
+  /// The app a room names, or [unknown] when a newer build added it.
+  static StreamingApp forRoom(String id) => byId(id) ?? unknown;
 
   static StreamingApp? byId(String id) {
     for (final a in all) {
