@@ -120,7 +120,9 @@ class _AutoSyncCardState extends State<AutoSyncCard>
           'Android allows this only with notification access. Yapcorn '
           'doesn’t read your notifications. It checks play, pause and time '
           'in the streaming apps it supports.\n\n'
-          'In Settings, turn on access for this app, then come back.',
+          'Your phone will warn that this access can include your messages. '
+          'On Xiaomi, Redmi and POCO phones it’s a full-screen warning with a '
+          'box to tick. If you’d rather not, the countdown works without it.',
         ),
         actions: [
           TextButton(

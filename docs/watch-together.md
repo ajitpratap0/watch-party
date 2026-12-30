@@ -183,7 +183,11 @@ On Android 8.1 or newer, tap **Follow my Netflix** in the room. JioHotstar
 and SonyLIV work the same way. Each person chooses for their own phone.
 
 1. Read the note and tap **Continue**. Android opens **Notification access**.
-   Turn it on for this app and come back to the room. If the switch is grey
+   Turn it on for this app and come back to the room. Your phone will warn
+   that this kind of access can include your messages. Xiaomi, Redmi and POCO
+   phones show a full-screen warning with a box to tick. The app doesn’t
+   read notifications, but only turn it on if you’re comfortable with what
+   the access allows. If the switch is grey
    on a build installed outside Google Play, open the app’s **App info**
    page, tap **⋮ → Allow restricted settings** and try again.
 2. Open the title and pause at the starting time. The host starts the
