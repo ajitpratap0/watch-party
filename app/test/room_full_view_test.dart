@@ -26,7 +26,7 @@ void main() {
     final heading = find.textContaining('This party is full');
     expect(tester.getSemantics(heading).flagsCollection.isLiveRegion, isTrue);
     expect(find.textContaining('Friday night at the cinema'), findsOneWidget);
-    expect(find.textContaining('reopen the invite'), findsOneWidget);
+    expect(find.textContaining('Reopen the invite'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
     expect(exits, 0);
     final back = find.text('Back');

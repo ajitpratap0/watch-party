@@ -54,9 +54,10 @@ class WatchPlacePrompt extends StatelessWidget {
           style: Theme.of(context).textTheme.titleSmall,
         ),
       ),
+      const SizedBox(height: 6),
       Wrap(
         alignment: WrapAlignment.center,
-        spacing: 6,
+        spacing: 8,
         children: [
           for (final place in WatchPlace.values)
             ChoiceChip(
@@ -68,6 +69,47 @@ class WatchPlacePrompt extends StatelessWidget {
             ),
         ],
       ),
+    ],
+  );
+}
+
+/// The four nudges that line a time up with the streaming app.
+class TimeSteps extends StatelessWidget {
+  const TimeSteps({super.key, required this.onStep, required this.semantics});
+  final ValueChanged<int> onStep;
+
+  /// What the steps change, such as "your time".
+  final String semantics;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      for (final (i, d) in const [-10, -1, 1, 10].indexed) ...[
+        if (i > 0) const SizedBox(width: 8),
+        Expanded(
+          child: TextButton(
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              minimumSize: const Size.square(48),
+              backgroundColor: Theme.of(context)
+                  .colorScheme
+                  .surfaceContainerHigh,
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+            onPressed: () => onStep(d),
+            child: Text(
+              d > 0 ? '+$d' : '−${-d}',
+              semanticsLabel:
+                  "${d > 0 ? 'Add' : 'Subtract'} ${d.abs()} "
+                  "${d.abs() == 1 ? 'second' : 'seconds'} "
+                  "${d > 0 ? 'to' : 'from'} $semantics",
+            ),
+          ),
+        ),
+      ],
     ],
   );
 }
@@ -88,53 +130,33 @@ class TvPosition extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget step(int d) => TextButton(
-      style: TextButton.styleFrom(
-        padding: EdgeInsets.zero,
-        minimumSize: const Size.square(48),
-      ),
-      onPressed: () => onStep(d),
-      child: Text(
-        d > 0 ? '+$d' : '−${-d}',
-        semanticsLabel:
-            "${d > 0 ? 'Add' : 'Subtract'} ${d.abs()} "
-            "${d.abs() == 1 ? 'second' : 'seconds'} "
-            "${d > 0 ? 'to' : 'from'} your time",
-      ),
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FilledButton.tonal(
-          key: const ValueKey('tv-report'),
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(0, 52),
-            shape: const StadiumBorder(),
-          ),
-          onPressed: onSend,
-          child: Text(
-            'I’m at ${formatClock(value)}',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-        ),
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 4,
+        Row(
           children: [
-            step(-10),
-            step(-1),
-            IconButton(
-              tooltip: 'Type your time',
-              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-              onPressed: onEdit,
-              icon: const Icon(Icons.edit_outlined, size: 18),
+            Expanded(
+              child: FilledButton.tonal(
+                key: const ValueKey('tv-report'),
+                onPressed: onSend,
+                child: Text(
+                  'I’m at ${formatClock(value)}',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
             ),
-            step(1),
-            step(10),
+            const SizedBox(width: 10),
+            GlassIconButton(
+              icon: Icons.edit_outlined,
+              tooltip: 'Type your time',
+              size: 52,
+              onPressed: onEdit,
+            ),
           ],
         ),
+        const SizedBox(height: 10),
+        TimeSteps(onStep: onStep, semantics: 'your time'),
       ],
     );
   }
@@ -207,7 +229,7 @@ class _HoldToTalkState extends State<HoldToTalk> with WidgetsBindingObserver {
           ? 'Talking…'
           : muted
           ? 'Hold to talk'
-          : 'Mic on. Tap to mute';
+          : 'Tap to mute';
       final color = muted ? s.onSurface : s.onSecondary;
       // Screen readers cannot hold, so activating it switches the mic instead.
       return Semantics(
@@ -223,12 +245,11 @@ class _HoldToTalkState extends State<HoldToTalk> with WidgetsBindingObserver {
           onPointerCancel: (event) => _release(event.pointer),
           child: Container(
             key: const ValueKey('hold-to-talk'),
-            constraints: const BoxConstraints(minHeight: 48, minWidth: 168),
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 148),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
-              color: muted ? s.surfaceContainerHighest : s.secondary,
+              color: muted ? s.surfaceContainerHigh : s.secondary,
               borderRadius: Glass.pill,
-              border: Border.all(color: muted ? s.outline : s.secondary),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,

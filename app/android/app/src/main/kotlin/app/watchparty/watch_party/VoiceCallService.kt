@@ -79,6 +79,7 @@ class VoiceCallService : Service() {
         }
         return builder
             .setSmallIcon(R.drawable.ic_stat_voice)
+            .setColor(getColor(R.color.yapcorn_mine))
             .setContentTitle(notice.title)
             .setContentText(notice.text)
             .setContentIntent(open)

@@ -115,7 +115,10 @@ void main() {
     ];
     client.incoming.add(MembersUpdate(viewers, host: 'me'));
     await tester.pump();
-    expect(find.text('8 here'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp('People in the room, 8')),
+      findsOneWidget,
+    );
     expect(find.text('Viewer 7 joined the room'), findsOneWidget);
 
     final media = find.byKey(const ValueKey('room-media'));
@@ -181,7 +184,9 @@ void main() {
           ),
         )
         .firstWhere((avatar) => avatar.name == name);
-    expect(avatar('Me').ring, isNotNull);
+    // Your own messages sit on the right without an avatar.
+    expect(() => avatar('Me'), throwsStateError);
+    expect(avatar('Viewer 6').ring, isNull);
     expect(avatar('Viewer 7').ring, isNull);
     for (var i = 0; i < 10; i++) {
       client.incoming.add(const VoiceUpdate([]));
@@ -189,14 +194,17 @@ void main() {
     }
     client.incoming.add(MembersUpdate(viewers, host: 'u7'));
     await tester.pump();
-    expect(avatar('Me').ring, isNull);
+    expect(avatar('Viewer 6').ring, isNull);
     expect(avatar('Viewer 7').ring, isNotNull);
     expect(session.roomChat.orderingCount, chatOrderings);
     client.incoming.add(
       MembersUpdate([...viewers]..remove(_Client.guest), host: 'u7'),
     );
     await tester.pump();
-    expect(find.text('7 here'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp('People in the room, 7')),
+      findsOneWidget,
+    );
     expect(room(tester).events.last.text, 'Guest left');
     expect(tester.element(player), same(playerElement));
     debugOnRebuildDirtyWidget = previous;
@@ -207,6 +215,12 @@ void main() {
       session.roomChat.orderingCount - initialOrderings,
       lessThanOrEqualTo(12),
     );
+    client.incoming.add(
+      MembersUpdate([...viewers]..remove(_Client.guest), host: 'u6'),
+    );
+    await tester.pump();
+    expect(avatar('Viewer 6').ring, isNotNull);
+    expect(avatar('Viewer 7').ring, isNull);
     await dispose(tester);
   });
 
@@ -652,9 +666,9 @@ void main() {
           find.descendant(
             of: find.ancestor(
               of: find.text('Guest'),
-              matching: find.byType(ListTile),
+              matching: find.byType(Row),
             ),
-            matching: find.text('ACTIVE'),
+            matching: find.text('Has the remote now'),
           ),
           findsOneWidget,
         );
@@ -715,7 +729,7 @@ void main() {
     await tester.pumpAndSettle();
     final thirdTile = find.ancestor(
       of: find.text('Third'),
-      matching: find.byType(ListTile),
+      matching: find.byType(Row),
     );
     final passThird = tester
         .widget<FilledButton>(
@@ -728,7 +742,7 @@ void main() {
     Future<void> passTo(String name) async {
       final tile = find.ancestor(
         of: find.text(name),
-        matching: find.byType(ListTile),
+        matching: find.byType(Row),
       );
       await tester.tap(
         find.descendant(

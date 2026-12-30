@@ -26,6 +26,11 @@ const read = (f) => fs.readFileSync(path.join(src, f), 'utf8');
   await shot(dark, 1024, path.join(ios, 'AppIcon-dark.png'));
   await shot(dark, 1024, path.join(ios, 'AppIcon-tinted.png'), 'filter:grayscale(1)');
   await shot(icon, 192, path.join(root, 'app/assets/images/yapcorn-mark.png'));
+  const hero = path.join(src, 'hero.svg'), heroPage = await browser.newPage({ viewport: { width: 1296, height: 800 } });
+  fs.writeFileSync(hero, execFileSync('python3', ['-B', path.join(__dirname, 'hero.py')]));
+  await heroPage.goto('file://' + hero);
+  await heroPage.screenshot({ path: path.join(src, 'hero.png') });
+  execFileSync('convert', [path.join(src, 'hero.png'), '-quality', '88', path.join(root, 'app/assets/images/friends-night.webp')]); // ImageMagick
   for (const f of ['app-icon.svg', 'friends.svg']) fs.copyFileSync(path.join(src, f), path.join(__dirname, f));
   if (process.argv[2]) await shot(icon, 512, path.join(process.argv[2], 'app-icon-512.png'));
   await browser.close();

@@ -258,6 +258,8 @@ void main() {
         100,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.text('Technical details'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Technical details'));
       await tester.pumpAndSettle();
       expect(
@@ -389,6 +391,8 @@ void main() {
           100,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(find.text('Technical details'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Technical details'));
         await tester.pumpAndSettle();
       } else {

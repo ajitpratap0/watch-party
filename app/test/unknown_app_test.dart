@@ -6,6 +6,7 @@ import 'package:watch_party/party/join_party_screen.dart';
 import 'package:watch_party/party/party_screen.dart';
 import 'package:watch_party/party/sync_health.dart';
 import 'package:watch_party/sync/protocol.dart';
+import 'package:watch_party/ui/glass.dart';
 import 'package:watch_party/voice/voice_service.dart';
 
 import 'support/harness.dart';
@@ -90,11 +91,13 @@ void main() {
   ) async {
     await room(tester, appId: 'newflix', mediaId: 'zz:42');
     expect(find.text('YouTube player').hitTestable(), findsNothing);
-    expect(find.text('YouTube'), findsNothing);
-    expect(find.text('Another app'), findsOneWidget);
+    expect(_badge(StreamingApp.youtube), findsNothing);
+    expect(_badge(StreamingApp.unknown), findsOneWidget);
     expect(find.text('New show'), findsOneWidget);
     expect(find.byKey(const ValueKey('host-clock')), findsOneWidget);
-    await tester.tap(find.text('Open in the room’s app'));
+    final open = find.text('Open the room’s app');
+    await tester.ensureVisible(open);
+    await tester.tap(open);
     await tester.pump();
     expect(find.textContaining('Update this app'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -105,9 +108,8 @@ void main() {
     tester,
   ) async {
     await room(tester, appId: 'newflix');
-    expect(find.text('Another app'), findsOneWidget);
+    expect(_badge(StreamingApp.unknown), findsOneWidget);
     expect(find.text('Waiting for the host to pick a title'), findsOneWidget);
-    expect(find.text('YouTube'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -121,7 +123,7 @@ void main() {
     tester,
   ) async {
     await room(tester);
-    expect(find.text('YouTube'), findsOneWidget);
+    expect(find.text('YouTube player'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -150,3 +152,6 @@ void main() {
     });
   }
 }
+
+Finder _badge(StreamingApp app) =>
+    find.byWidgetPredicate((widget) => widget is AppBadge && widget.app == app);

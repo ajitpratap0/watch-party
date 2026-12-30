@@ -1,6 +1,9 @@
+import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/apps/streaming_apps.dart';
 import 'package:watch_party/api/api_client.dart';
+import 'package:watch_party/auth/auth_service.dart';
+import 'package:watch_party/home/welcome_screen.dart';
 import 'package:watch_party/party/create_party_screen.dart';
 import 'package:watch_party/party/join_party_screen.dart';
 import 'package:watch_party/party/party_screen.dart';
@@ -12,6 +15,8 @@ import 'package:watch_party/sync/protocol.dart';
 import 'package:watch_party/voice/voice_service.dart';
 
 import 'harness.dart';
+
+class _SignedOut extends Fake implements AuthService {}
 
 /// Every Figma frame, built with sample data, for the smoke tests and the
 /// screenshot script. Name -> builder.
@@ -114,6 +119,12 @@ Map<String, Future<Widget> Function()> figmaScreens() {
             text: 'Audio is super crisp on my end. Who has the remote?',
             at: now - 30000,
           ),
+          ChatMessage(
+            id: 'c3',
+            from: me,
+            text: 'Me. Popcorn first!',
+            at: now - 20000,
+          ),
         ],
       ],
     );
@@ -144,12 +155,15 @@ Map<String, Future<Widget> Function()> figmaScreens() {
         onResync: () {},
         onStats: () {},
         onInvite: () {},
+        onPeople: () {},
         onPassRemote: () {},
       ),
     );
   }
 
   return {
+    'welcome': () async =>
+        app(await prefs(), WelcomeScreen(auth: _SignedOut(), api: api)),
     'home': () => shell(0),
     'friends': () => shell(1),
     'apps': () => shell(2),
@@ -176,6 +190,8 @@ Map<String, Future<Widget> Function()> figmaScreens() {
             onEdit: () {},
             onLinkGoogle: () {},
             onSignOut: () {},
+            onBlocked: () {},
+            onDelete: () {},
             theme: Theme.of(context),
             errorColor: Colors.red,
           ),

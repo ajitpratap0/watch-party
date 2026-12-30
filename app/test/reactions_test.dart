@@ -278,7 +278,7 @@ void main() {
         home: RoomFullView(title: 'Movie night', onBack: () => back = true),
       ),
     );
-    expect(find.text('This party is full (8 people max)'), findsOneWidget);
+    expect(find.text('This party is full'), findsOneWidget);
     await tester.tap(find.text('Back'));
     expect(back, isTrue);
   });

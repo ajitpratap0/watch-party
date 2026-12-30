@@ -216,9 +216,9 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await mount(tester);
     expect(find.text(label), findsOneWidget);
-    await tester.ensureVisible(find.text('Close'));
+    await tester.ensureVisible(find.byTooltip('Close'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Close'));
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.text(label), findsNothing);
     expect(opened, isEmpty);

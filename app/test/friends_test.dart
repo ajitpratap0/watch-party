@@ -544,7 +544,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('K7Q2MXA'), findsOneWidget);
     expect(find.text('Watching Friday Movie Night'), findsOneWidget);
-    expect(find.text('2 LIVE'), findsOneWidget);
+    expect(find.text('2 watching'), findsOneWidget);
     expect(find.text('Meera'), findsOneWidget);
     expect(find.text('Join'), findsNWidgets(2));
 

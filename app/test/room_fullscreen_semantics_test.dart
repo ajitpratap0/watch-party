@@ -148,7 +148,7 @@ void main() {
     'Play for everyone',
     'Send',
     'Preserved draft',
-    'Paste a YouTube link',
+    'YouTube link',
   ];
 
   List<String> semanticsText(WidgetTester tester) {

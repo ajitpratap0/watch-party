@@ -98,9 +98,12 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Watching on Netflix'), findsOneWidget);
-        expect(find.text('CHAT OFF'), chatOn ? findsNothing : findsOneWidget);
         expect(
-          find.text('VOICE AVAILABLE'),
+          find.text('Chat is off in this room'),
+          chatOn ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.text('Voice is on in this room'),
           voiceOn ? findsOneWidget : findsNothing,
         );
         expect(tester.takeException(), isNull);

@@ -712,10 +712,15 @@ void main() {
             await tester.tap(find.text('Private A friend'));
             await tester.pump();
             final copy = tester
-                .widget<GlassPillButton>(
-                  find.widgetWithText(GlassPillButton, 'Copy room code'),
+                .widget<InkWell>(
+                  find
+                      .ancestor(
+                        of: find.text('ABCDEFGH'),
+                        matching: find.byType(InkWell),
+                      )
+                      .first,
                 )
-                .onPressed!;
+                .onTap!;
             final shareAction = tester
                 .widget<PrimaryPill>(
                   find.widgetWithText(PrimaryPill, 'Share invite'),

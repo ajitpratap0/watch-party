@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../apps/companion.dart';
 import '../sync/protocol.dart' show maxTitleLength;
-import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import 'companion_time.dart';
 
@@ -113,12 +112,12 @@ class NetflixTitleEditor extends StatelessWidget {
     super.key,
     required this.controller,
     this.enabled = true,
-    this.nextAfterTime = false,
+    this.nextAfterLink = false,
   });
 
   final NetflixTitleController controller;
   final bool enabled;
-  final bool nextAfterTime;
+  final bool nextAfterLink;
 
   @override
   Widget build(BuildContext context) {
@@ -143,7 +142,7 @@ class NetflixTitleEditor extends StatelessWidget {
             enabled: enabled,
             hint: hint,
             icon: icon,
-            textInputAction: input == draft._time && !nextAfterTime
+            textInputAction: input == draft._link && !nextAfterLink
                 ? TextInputAction.done
                 : TextInputAction.next,
             textCapitalization: capitalize
@@ -167,63 +166,86 @@ class NetflixTitleEditor extends StatelessWidget {
         final link = draft._link.text.trim();
         final ref = _netflix.refFromLink(link);
         final labelError = draft._labelError;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            field(
-              'title',
-              draft._title,
-              'What are you watching?',
-              'Show or movie',
-              Icons.movie_outlined,
-              capitalize: true,
-            ),
-            const SizedBox(height: SyncRoom.gutterMd),
-            field(
-              'episode',
-              draft._episode,
-              'Episode (optional)',
-              'S2 E3',
-              Icons.tv_rounded,
-              capitalize: true,
-            ),
-            if (labelError != null)
-              error(labelError)
-            else if (draft._title.text.trim().isNotEmpty &&
-                draft._episode.text.trim().isNotEmpty)
-              HelperText(draft._label),
-            const SizedBox(height: SyncRoom.gutterMd),
-            field(
-              'link',
-              draft._link,
-              'Paste a Netflix link (optional)',
-              'netflix.com/title/…',
-              Icons.link,
-            ),
-            HelperText(
-              ref != null
-                  ? 'netflix.com/title/$ref\nCheck the episode in Netflix.'
-                  : link.isEmpty
-                  ? 'Search by title on Netflix.'
-                  : 'Link unrecognized. Search by title on Netflix instead.',
-            ),
-            const SizedBox(height: SyncRoom.gutterMd),
-            field(
-              'position',
-              draft._time,
-              'Start at (optional)',
-              '00:00',
-              Icons.schedule_rounded,
-            ),
-            if (labelError == null &&
-                draft._submitted &&
-                draft._position == null)
-              error('Enter mm:ss or h:mm:ss up to 48:00:00.')
-            else
-              const HelperText(
-                'Use mm:ss or h:mm:ss. Leave blank to start at 00:00.',
+        // Under the box that needs the change.
+        final title = draft._title.text.trim();
+        final onTitle =
+            title.isEmpty ||
+            draft._episode.text.trim().isEmpty ||
+            NetflixTitleController._url.hasMatch(title);
+        const gap = SizedBox(height: 18);
+        final episode = field(
+          'episode',
+          draft._episode,
+          'Episode (optional)',
+          'S2 E3',
+          Icons.tv_rounded,
+          capitalize: true,
+        );
+        final time = field(
+          'position',
+          draft._time,
+          'Start at (optional)',
+          '00:00',
+          Icons.schedule_rounded,
+        );
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        return LayoutBuilder(
+          builder: (context, bounds) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              field(
+                'title',
+                draft._title,
+                'What are you watching?',
+                'Show or movie',
+                Icons.movie_outlined,
+                capitalize: true,
               ),
-          ],
+              if (labelError != null && onTitle) error(labelError),
+              gap,
+              // Two short answers share a line when their labels fit it.
+              if (bounds.maxWidth >= 320 * scale)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: episode),
+                    const SizedBox(width: 12),
+                    Expanded(child: time),
+                  ],
+                )
+              else ...[
+                episode,
+                gap,
+                time,
+              ],
+              if (labelError != null) ...[
+                if (!onTitle) error(labelError),
+              ] else if (draft._title.text.trim().isNotEmpty &&
+                  draft._episode.text.trim().isNotEmpty)
+                HelperText(draft._label),
+              if (labelError == null &&
+                  draft._submitted &&
+                  draft._position == null)
+                error('Enter mm:ss or h:mm:ss up to 48:00:00.')
+              else
+                const HelperText('Start at takes mm:ss or h:mm:ss.'),
+              gap,
+              field(
+                'link',
+                draft._link,
+                'Netflix link (optional)',
+                'netflix.com/title/…',
+                Icons.link_rounded,
+              ),
+              HelperText(
+                ref != null
+                    ? 'netflix.com/title/$ref\nCheck the episode in Netflix.'
+                    : link.isEmpty
+                    ? 'No link? Everyone can search by title on Netflix.'
+                    : 'Link unrecognized. Search by title on Netflix instead.',
+              ),
+            ],
+          ),
         );
       },
     );

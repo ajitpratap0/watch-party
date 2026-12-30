@@ -28,6 +28,7 @@ class PeopleSheet extends StatefulWidget {
 }
 
 class _PeopleSheetState extends State<PeopleSheet> {
+  static const _rowPadding = EdgeInsets.symmetric(vertical: 8);
   bool _busy = false;
   String? _error;
 
@@ -67,80 +68,55 @@ class _PeopleSheetState extends State<PeopleSheet> {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     final session = widget.session;
-    return SafeArea(
-      top: false,
-      child: ListenableBuilder(
-        listenable: Listenable.merge([session, widget.blocks]),
-        builder: (context, _) {
-          final me = session.me?.id;
-          return ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.only(bottom: SyncRoom.gutterMd),
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: SyncRoom.gutterXl,
-                ),
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    'People and safety',
-                    style: theme.textTheme.titleLarge,
-                  ),
-                ),
+    return ListenableBuilder(
+      listenable: Listenable.merge([session, widget.blocks]),
+      builder: (context, _) {
+        final me = session.me?.id;
+        return SheetBody(
+          children: [
+            const SheetHeader(
+              'People and safety',
+              note: 'Tap someone to report, block or remove them.',
+            ),
+            const SizedBox(height: SyncRoom.gutterSm),
+            for (final m in session.members)
+              ListRow(
+                padding: _rowPadding,
+                leading: InitialsAvatar(name: m.name, size: 46),
+                title: m.id == me ? '${m.name} (you)' : m.name,
+                subtitle: switch ([
+                  if (m.id == session.creatorId) 'Created this room',
+                  if (m.id == session.hostId) 'Has the remote',
+                  if (widget.blocks.contains(m.id)) 'Blocked',
+                ]) {
+                  [] => null,
+                  final labels => labels.join(' · '),
+                },
+                trailing: m.id == me
+                    ? null
+                    : Icon(
+                        Icons.chevron_right_rounded,
+                        color: s.onSurfaceVariant,
+                      ),
+                onTap: m.id == me ? null : () => widget.onPerson(m),
               ),
-              const SizedBox(height: SyncRoom.gutterSm),
-              for (final m in session.members)
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: SyncRoom.gutterXl,
-                  ),
-                  leading: InitialsAvatar(
-                    name: m.name,
-                    ring: m.id == session.hostId ? SyncRoom.mint : null,
-                  ),
-                  title: Text(m.id == me ? '${m.name} (you)' : m.name),
-                  subtitle: switch ([
-                    if (m.id == session.creatorId) 'Created this room',
-                    if (m.id == session.hostId) 'Has the remote',
-                    if (widget.blocks.contains(m.id)) 'Blocked',
-                  ]) {
-                    [] => null,
-                    final labels => Text(labels.join(' • ')),
-                  },
-                  trailing: m.id == me ? null : const Icon(Icons.more_vert),
-                  onTap: m.id == me ? null : () => widget.onPerson(m),
-                ),
-              if (me != null && me == session.creatorId) ...[
-                const Divider(),
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: SyncRoom.gutterXl,
-                  ),
-                  enabled: !_busy,
-                  leading: Icon(Icons.meeting_room_outlined, color: s.error),
-                  title: Text(
-                    'End room for everyone',
-                    style: TextStyle(color: s.error),
-                  ),
-                  onTap: _end,
-                ),
-              ],
-              if (_busy) const LinearProgressIndicator(minHeight: 2),
-              if (_error case final error?)
-                Semantics(
-                  liveRegion: true,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: SyncRoom.gutterXl,
-                    ),
-                    child: HelperText(error, color: s.error),
-                  ),
-                ),
+            if (me != null && me == session.creatorId) ...[
+              const SizedBox(height: SyncRoom.gutterMd),
+              DangerButton(
+                label: 'End room for everyone',
+                icon: Icons.meeting_room_outlined,
+                onPressed: _busy ? null : _end,
+              ),
             ],
-          );
-        },
-      ),
+            if (_busy) const LinearProgressIndicator(minHeight: 2),
+            if (_error case final error?)
+              Semantics(
+                liveRegion: true,
+                child: HelperText(error, color: s.error),
+              ),
+          ],
+        );
+      },
     );
   }
 }

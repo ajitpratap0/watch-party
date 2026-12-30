@@ -45,7 +45,7 @@ void main() {
     for (final entry in {
       'title': 'What are you watching?',
       'episode': 'Episode (optional)',
-      'link': 'Paste a Netflix link (optional)',
+      'link': 'Netflix link (optional)',
       'position': 'Start at (optional)',
     }.entries) {
       final input = field(entry.key);
@@ -74,7 +74,13 @@ void main() {
     expect(find.textContaining('Check the episode'), findsOneWidget);
     expect(editor.validate(), isNull);
     await tester.pump();
-    expect(find.text('Add what you’re watching on Netflix.'), findsOneWidget);
+    final missing = find.text('Add what you’re watching on Netflix.');
+    expect(missing, findsOneWidget);
+    // Beside the box to fill in, not under the optional ones.
+    expect(
+      tester.getTopLeft(missing).dy,
+      lessThan(tester.getTopLeft(find.text('Episode (optional)')).dy),
+    );
     await edit(tester, 'title', 'Dark');
     final result = editor.validate()!;
     expect(result.title, 'Dark');
@@ -86,7 +92,10 @@ void main() {
     tester,
   ) async {
     await mount(tester, title: 'Dark', mediaId: 'nf:q-abc');
-    expect(find.textContaining('Search by title'), findsOneWidget);
+    expect(
+      find.textContaining(RegExp('search by title', caseSensitive: false)),
+      findsOneWidget,
+    );
     expect(editor.validate()!.mediaId, startsWith('nf:q-'));
     for (final link in [
       'https://netflix.com.example.org/watch/81231974',
@@ -95,7 +104,10 @@ void main() {
       'not a link',
     ]) {
       await edit(tester, 'link', link);
-      expect(find.textContaining('Search by title'), findsOneWidget);
+      expect(
+        find.textContaining(RegExp('search by title', caseSensitive: false)),
+        findsOneWidget,
+      );
       expect(find.textContaining('unrecognized'), findsOneWidget);
       final result = editor.validate()!;
       expect(result.title, 'Dark');

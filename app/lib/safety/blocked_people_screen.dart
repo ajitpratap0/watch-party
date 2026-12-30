@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -58,7 +59,7 @@ class _BlockedPeopleScreenState extends State<BlockedPeopleScreen> {
     body: AmbientBackdrop(
       child: Column(
         children: [
-          const GlassHeader(leading: BackTitle('Blocked people')),
+          const SafeArea(bottom: false, child: BackTitle('Blocked people')),
           Expanded(
             child: ListenableBuilder(
               listenable: _blocks,
@@ -77,27 +78,52 @@ class _BlockedPeopleScreenState extends State<BlockedPeopleScreen> {
                   );
                 }
                 return ListView(
-                  padding: const EdgeInsets.all(SyncRoom.pageMargin),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: math.max(
+                      SyncRoom.pageMargin,
+                      (MediaQuery.sizeOf(context).width - 640) / 2,
+                    ),
+                    vertical: SyncRoom.gutterSm,
+                  ),
                   children: [
-                    const Text(
+                    Text(
                       'Blocked people can’t add you or join rooms you create. '
                       'You don’t see their messages or hear them.',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                    const SizedBox(height: SyncRoom.gutterMd),
+                    const SizedBox(height: SyncRoom.gutterXl),
                     if (_blocks.people.isEmpty)
-                      const Text('You haven’t blocked anyone.'),
-                    for (final person in _blocks.people)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: InitialsAvatar(name: person.name),
-                        title: Text(person.name),
-                        trailing: TextButton(
-                          onPressed: () => _unblock(person.id),
-                          child: Text(
-                            'Unblock',
-                            semanticsLabel: 'Unblock ${person.name}',
+                      const GroupCard(
+                        children: [
+                          ListRow(
+                            leading: IconTile(
+                              Icons.sentiment_satisfied_rounded,
+                            ),
+                            title: 'You haven’t blocked anyone.',
                           ),
-                        ),
+                        ],
+                      )
+                    else
+                      GroupCard(
+                        children: [
+                          for (final person in _blocks.people)
+                            ListRow(
+                              leading: InitialsAvatar(
+                                name: person.name,
+                                size: 46,
+                              ),
+                              title: person.name,
+                              trailing: TextButton(
+                                onPressed: () => _unblock(person.id),
+                                child: Text(
+                                  'Unblock',
+                                  semanticsLabel: 'Unblock ${person.name}',
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                   ],
                 );

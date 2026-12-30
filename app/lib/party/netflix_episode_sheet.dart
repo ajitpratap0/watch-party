@@ -178,84 +178,65 @@ class _EpisodeSheetState extends State<_EpisodeSheet> {
   Widget build(BuildContext context) {
     final waiting = widget.initial.mediaId == null;
     final busy = _pendingId != null;
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          0,
-          20,
-          MediaQuery.viewInsetsOf(context).bottom + 20,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_stale || !_current) ...[
-              const Text('The room changed. Check the current title and host.'),
-              TextButton(
-                onPressed: () => Navigator.of(context).maybePop(),
-                child: const Text('Close'),
+    return SheetBody(
+      children: [
+        if (_stale || !_current) ...[
+          const SheetHeader('The room changed'),
+          const Text('Check the current title and host.'),
+        ] else ...[
+          SheetHeader(
+            _switching
+                ? 'Watch on YouTube'
+                : widget.sharedNetflixRef != null
+                ? 'Review Netflix link'
+                : waiting
+                ? 'Choose a Netflix title'
+                : 'Change title',
+          ),
+          const SizedBox(height: 16),
+          if (_switching)
+            GlassField(
+              controller: _youtube,
+              enabled: !busy,
+              label: 'YouTube link',
+              hint: 'Paste a YouTube link',
+              icon: Icons.link_rounded,
+              onSubmitted: (_) => _share(),
+            )
+          else
+            NetflixTitleEditor(controller: _editor, enabled: !busy),
+          if (_error != null)
+            Semantics(
+              liveRegion: true,
+              child: HelperText(
+                _error!,
+                color: Theme.of(context).colorScheme.error,
               ),
-            ] else ...[
-              Semantics(
-                header: true,
-                child: Text(
-                  _switching
-                      ? 'Watch on YouTube'
-                      : widget.sharedNetflixRef != null
-                      ? 'Review Netflix link'
-                      : waiting
-                      ? 'Choose a Netflix title'
-                      : 'Change episode',
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (_switching)
-                GlassField(
-                  controller: _youtube,
-                  enabled: !busy,
-                  hint: 'Paste a YouTube link',
-                  icon: Icons.link,
-                  onSubmitted: (_) => _share(),
-                )
-              else
-                NetflixTitleEditor(controller: _editor, enabled: !busy),
-              if (_error != null)
-                Semantics(
-                  liveRegion: true,
-                  child: HelperText(
-                    _error!,
-                    color: Theme.of(context).colorScheme.error,
-                  ),
-                ),
-              const SizedBox(height: 16),
-              PrimaryPill(
-                label: _switching
-                    ? 'Play for everyone'
-                    : waiting || widget.sharedNetflixRef != null
-                    ? 'Share title'
-                    : 'Share episode',
-                busy: busy,
-                onPressed: busy || !session.ready ? null : _share,
-              ),
-              if (!waiting)
-                TextButton(
-                  onPressed: busy
-                      ? null
-                      : () => setState(() {
-                          _switching = !_switching;
-                          _error = null;
-                        }),
-                  child: Text(
-                    _switching ? 'Back to Netflix' : 'Switch to YouTube',
-                  ),
-                ),
-            ],
+            ),
+          const SizedBox(height: 20),
+          PrimaryPill(
+            label: _switching
+                ? 'Play for everyone'
+                : waiting || widget.sharedNetflixRef != null
+                ? 'Share title'
+                : 'Share episode',
+            busy: busy,
+            onPressed: busy || !session.ready ? null : _share,
+          ),
+          if (!waiting) ...[
+            const SizedBox(height: 4),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => setState(() {
+                      _switching = !_switching;
+                      _error = null;
+                    }),
+              child: Text(_switching ? 'Back to Netflix' : 'Switch to YouTube'),
+            ),
           ],
-        ),
-      ),
+        ],
+      ],
     );
   }
 }

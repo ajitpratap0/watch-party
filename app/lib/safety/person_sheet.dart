@@ -25,7 +25,7 @@ Future<bool> confirmSafety(
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Cancel'),
           ),
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(action),
           ),
@@ -140,89 +140,72 @@ class _PersonSheetState extends State<PersonSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SafeArea(
-      top: false,
-      child: ListenableBuilder(
-        listenable: widget.blocks,
-        builder: (context, _) {
-          final blocked = widget.blocks.contains(_person.id);
-          Widget action(IconData icon, String label, VoidCallback onTap) =>
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: SyncRoom.gutterXl,
-                ),
-                enabled: !_busy,
-                leading: Icon(icon),
-                title: Text(label),
-                onTap: onTap,
-              );
-          return ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.only(bottom: SyncRoom.gutterMd),
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: SyncRoom.gutterXl,
-                ),
-                child: Row(
-                  children: [
-                    InitialsAvatar(name: _person.name),
-                    const SizedBox(width: SyncRoom.gutterMd),
-                    Expanded(
-                      child: Text(
-                        _person.name,
-                        style: theme.textTheme.titleLarge,
-                      ),
-                    ),
-                  ],
+    return ListenableBuilder(
+      listenable: widget.blocks,
+      builder: (context, _) {
+        final blocked = widget.blocks.contains(_person.id);
+        Widget action(IconData icon, String label, VoidCallback onTap) =>
+            ListRow(
+              leading: IconTile(icon),
+              title: label,
+              onTap: _busy ? null : onTap,
+            );
+        return SheetBody(
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                InitialsAvatar(name: _person.name, size: 46),
+                const SizedBox(width: 14),
+                Expanded(child: SheetHeader(_person.name)),
+              ],
+            ),
+            const SizedBox(height: SyncRoom.gutterLg),
+            if (_busy) const LinearProgressIndicator(minHeight: 2),
+            if (_notice case final notice?)
+              Semantics(
+                liveRegion: true,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: SyncRoom.gutterMd),
+                  child: Text(notice),
                 ),
               ),
-              const SizedBox(height: SyncRoom.gutterSm),
-              if (_busy) const LinearProgressIndicator(minHeight: 2),
-              if (_notice case final notice?)
-                Semantics(
-                  liveRegion: true,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: SyncRoom.gutterXl,
-                      vertical: SyncRoom.gutterSm,
+            GroupCard(
+              indent: 70,
+              children: [
+                if (widget.message case final message?)
+                  action(
+                    Icons.flag_outlined,
+                    'Report this message',
+                    () => _report(message),
+                  ),
+                action(
+                  Icons.person_search_outlined,
+                  'Report ${_person.name}',
+                  () => _report(null),
+                ),
+                if (blocked)
+                  action(
+                    Icons.lock_open_rounded,
+                    'Unblock ${_person.name}',
+                    () => _run(
+                      () => widget.blocks.unblock(_person.id),
+                      '${_person.name} is unblocked.',
                     ),
-                    child: Text(notice),
+                  )
+                else
+                  action(Icons.block_rounded, 'Block ${_person.name}', _block),
+                if (widget.canRemove?.call() ?? false)
+                  action(
+                    Icons.person_remove_outlined,
+                    'Remove from room',
+                    _remove,
                   ),
-                ),
-              if (widget.message case final message?)
-                action(
-                  Icons.flag_outlined,
-                  'Report this message',
-                  () => _report(message),
-                ),
-              action(
-                Icons.person_search_outlined,
-                'Report ${_person.name}',
-                () => _report(null),
-              ),
-              if (blocked)
-                action(
-                  Icons.lock_open_rounded,
-                  'Unblock ${_person.name}',
-                  () => _run(
-                    () => widget.blocks.unblock(_person.id),
-                    '${_person.name} is unblocked.',
-                  ),
-                )
-              else
-                action(Icons.block_rounded, 'Block ${_person.name}', _block),
-              if (widget.canRemove?.call() ?? false)
-                action(
-                  Icons.person_remove_outlined,
-                  'Remove from room',
-                  _remove,
-                ),
-            ],
-          );
-        },
-      ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }

@@ -4,7 +4,6 @@ import '../api/api_client.dart';
 import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
 import '../prefs/app_prefs.dart';
-import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import 'account_room_guard.dart';
 import 'party_screen.dart';
@@ -118,35 +117,60 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
   @override
   Widget build(BuildContext context) {
     final current = _isCurrentAccount(PrefsScope.of(context));
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final canExit = Navigator.canPop(context);
+    final size = MediaQuery.sizeOf(context);
+    // Phones held sideways show the room and its details side by side.
+    final split = size.height < 600 && Layout.twoPane(size.width, context);
+    // On a phone the button waits under the thumb; a tablet keeps it close.
+    final roomy = size.width >= 600 && size.height >= 700;
+    final card = _RoomCard(party: widget.party, app: widget.service);
+    final details = GroupCard(
+      indent: 70,
+      children: [
+        const ListRow(
+          leading: IconTile(Icons.mic_off_rounded),
+          title: 'You’ll join with your microphone off',
+          subtitle: 'Unmute from the room when you’re ready',
+        ),
+        if (_voice)
+          const ListRow(
+            leading: IconTile(Icons.graphic_eq_rounded),
+            title: 'Voice is on in this room',
+            subtitle: 'Join in whenever you like',
+          ),
+        if (!widget.party.chatOn)
+          const ListRow(
+            leading: IconTile(Icons.speaker_notes_off_outlined),
+            title: 'Chat is off in this room',
+          ),
+      ],
+    );
+    final Widget content = split
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: card),
+              const SizedBox(width: 16),
+              Expanded(child: details),
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [card, const SizedBox(height: 16), details],
+          );
     return Scaffold(
-      body: SafeArea(
+      body: AmbientSafeArea(
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
+            constraints: BoxConstraints(maxWidth: split ? 960 : 560),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 20, 4),
-                  child: Row(
-                    children: [
-                      if (canExit) BackButton(onPressed: _dismissPreview),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            'Room preview',
-                            style: theme.textTheme.titleLarge,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                BackTitle(
+                  'Room preview',
+                  showBack: canExit,
+                  onBack: _dismissPreview,
                 ),
                 if (!current)
                   Expanded(
@@ -162,76 +186,18 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
                   )
                 else ...[
                   Flexible(
+                    fit: roomy ? FlexFit.loose : FlexFit.tight,
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _RoomTicket(party: widget.party, app: widget.service),
-                          const SizedBox(height: 20),
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.mic_off_rounded,
-                                color: colors.tertiary,
-                                size: 22,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  'You’ll join with your microphone off.',
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (_voice || !widget.party.chatOn) ...[
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 16,
-                              runSpacing: 4,
-                              children: [
-                                if (_voice)
-                                  Text(
-                                    'VOICE AVAILABLE',
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: colors.secondary,
-                                    ),
-                                  ),
-                                if (!widget.party.chatOn)
-                                  Text(
-                                    'CHAT OFF',
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                      child: content,
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        PrimaryPill(
-                          label: 'Join watch room',
-                          icon: Icons.play_arrow_rounded,
-                          onPressed: _join,
-                        ),
-                        if (canExit) ...[
-                          const SizedBox(height: 6),
-                          TextButton(
-                            onPressed: _dismissPreview,
-                            child: const Text('Maybe later'),
-                          ),
-                        ],
-                      ],
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                    child: PrimaryPill(
+                      label: 'Join watch room',
+                      icon: Icons.play_arrow_rounded,
+                      onPressed: _join,
                     ),
                   ),
                 ],
@@ -244,8 +210,9 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
   }
 }
 
-class _RoomTicket extends StatelessWidget {
-  const _RoomTicket({required this.party, required this.app});
+/// The room, and where it plays. Enough to decide before anyone sees you.
+class _RoomCard extends StatelessWidget {
+  const _RoomCard({required this.party, required this.app});
   final PartyInfo party;
   final StreamingApp? app;
 
@@ -266,16 +233,15 @@ class _RoomTicket extends StatelessWidget {
     };
     // Private previews omit identity. A legacy creator ID is neither a
     // display name nor proof of who currently has the remote.
-    return Material(
-      color: colors.surfaceContainer,
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
+    return GlassCard(
+      padding: EdgeInsets.zero,
+      radius: 28,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!compact)
             AspectRatio(
-              aspectRatio: 16 / 9,
+              aspectRatio: 2,
               child: Image.asset(
                 service?.playsInApp == true
                     ? 'assets/images/train.webp'
@@ -293,20 +259,20 @@ class _RoomTicket extends StatelessWidget {
               ),
             ),
           Padding(
-            padding: EdgeInsets.fromLTRB(20, compact ? 10 : 22, 20, 16),
+            padding: EdgeInsets.fromLTRB(20, compact ? 14 : 18, 20, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (!compact) ...[
+                // On a short screen with large text the room itself comes first.
+                if (!compact ||
+                    MediaQuery.textScalerOf(context).scale(14) <= 18) ...[
                   Text(
-                    'YOUR INVITATION',
-                    style: theme.textTheme.labelSmall?.copyWith(
+                    'You’re invited to',
+                    style: theme.textTheme.titleSmall?.copyWith(
                       color: colors.primary,
-                      letterSpacing: 1.4,
-                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 2),
                 ],
                 Semantics(
                   header: true,
@@ -314,85 +280,42 @@ class _RoomTicket extends StatelessWidget {
                     title,
                     style: compact
                         ? theme.textTheme.titleLarge
-                        : theme.textTheme.displayMedium,
+                        : theme.textTheme.headlineMedium,
                   ),
                 ),
-                SizedBox(height: compact ? 4 : 12),
+                const SizedBox(height: 4),
                 Text(
-                  'ROOM ${party.id}',
-                  style: SyncRoom.monoSmall(colors.onSurfaceVariant)
-                      .copyWith(letterSpacing: 1.2),
-                ),
-              ],
-            ),
-          ),
-          CustomPaint(
-            size: const Size.fromHeight(24),
-            painter: _Perforation(
-              theme.scaffoldBackgroundColor,
-              colors.outline,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (service != null &&
-                    MediaQuery.textScalerOf(context).scale(14) < 22) ...[
-                  ExcludeSemantics(child: AppBadge(service)),
-                  const SizedBox(width: 12),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        service == null
-                            ? 'Waiting for the host’s selection'
-                            : service == StreamingApp.unknown
-                            ? 'Watching on a newer app'
-                            : 'Watching on ${service.name}',
-                        style: theme.textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        description,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                  'Room ${party.id}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
                   ),
                 ),
               ],
             ),
+          ),
+          Divider(
+            height: 1,
+            thickness: 1,
+            indent: 20,
+            endIndent: 20,
+            color: colors.onSurface.withValues(alpha: .06),
+          ),
+          ListRow(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+            leading:
+                service != null &&
+                    MediaQuery.textScalerOf(context).scale(14) < 22
+                ? ExcludeSemantics(child: AppBadge(service))
+                : null,
+            title: service == null
+                ? 'Waiting for the host’s selection'
+                : service == StreamingApp.unknown
+                ? 'Watching on a newer app'
+                : 'Watching on ${service.name}',
+            subtitle: description,
           ),
         ],
       ),
     );
   }
-}
-
-/// A single paint pass keeps the ticket notches aligned with the dashed seam.
-class _Perforation extends CustomPainter {
-  const _Perforation(this.background, this.line);
-  final Color background;
-  final Color line;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final radius = size.height / 2;
-    final paint = Paint()..color = background;
-    canvas.drawCircle(Offset(0, radius), radius, paint);
-    canvas.drawCircle(Offset(size.width, radius), radius, paint);
-    paint.color = line;
-    for (var x = radius + 5; x + 6 < size.width - radius; x += 11) {
-      canvas.drawLine(Offset(x, radius), Offset(x + 6, radius), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_Perforation oldDelegate) =>
-      oldDelegate.background != background || oldDelegate.line != line;
 }

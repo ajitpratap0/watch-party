@@ -116,6 +116,7 @@ object RoomChat {
         }
         builder
             .setSmallIcon(R.drawable.ic_stat_chat)
+            .setColor(context.getColor(R.color.yapcorn_mine))
             .setContentIntent(launch)
             .setCategory(Notification.CATEGORY_MESSAGE)
             // Android otherwise folds chat and voice together, which hides Reply.

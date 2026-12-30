@@ -112,7 +112,7 @@ void main() {
     show(_state());
     final prefs = await panel(tester);
     expect(find.text('Where are you watching?'), findsOneWidget);
-    expect(find.text('Open in Prime Video'), findsOneWidget);
+    expect(find.text('Open Prime Video'), findsOneWidget);
 
     await tester.tap(find.text('TV'));
     await tester.pump();
@@ -120,7 +120,7 @@ void main() {
     expect((await AppPrefs.load()).watchPlace, WatchPlace.tv);
     expect(voice.muted.value, isTrue);
     expect(find.text('Where are you watching?'), findsNothing);
-    expect(find.text('Open in Prime Video'), findsNothing);
+    expect(find.text('Open Prime Video'), findsNothing);
     expect(find.text('Playing on your TV'), findsOneWidget);
     final clock = tester.widget<Text>(find.byKey(const ValueKey('host-clock')));
     expect(clock.style!.fontSize, 72);
@@ -130,7 +130,7 @@ void main() {
     await tester.tap(find.text('This phone'));
     await tester.pump();
     expect(prefs.watchPlace, WatchPlace.phone);
-    expect(find.text('Open in Prime Video'), findsOneWidget);
+    expect(find.text('Open Prime Video'), findsOneWidget);
     expect(find.text('Where are you watching?'), findsNothing);
     await close(tester);
     session.voice = null;
@@ -287,7 +287,7 @@ void main() {
       );
       await voice.setMuted(false);
       await tester.pump();
-      await tester.tap(find.text('Mic on. Tap to mute'));
+      await tester.tap(find.text('Tap to mute'));
       await tester.pump();
       expect(voice.muted.value, isTrue);
       await close(tester);

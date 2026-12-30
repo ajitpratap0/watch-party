@@ -49,7 +49,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Close'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Done'));
+      await t.tap(find.byTooltip('Close'));
       await t.pumpAndSettle();
       expect(prefs.recentRooms.single.title, 'Second room');
       expect(find.text('Second room'), findsOneWidget);

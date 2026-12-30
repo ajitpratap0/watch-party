@@ -31,39 +31,60 @@ class RoomClosedView extends StatelessWidget {
       ),
     };
     return Scaffold(
-      body: SafeArea(
+      body: AmbientSafeArea(
         child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(icon, size: 48, color: s.primary),
-                  const SizedBox(height: 18),
-                  Semantics(
-                    header: true,
-                    liveRegion: true,
-                    child: Text(
-                      heading,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.headlineSmall,
+                  Expanded(
+                    child: Center(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Center(
+                              child: Container(
+                                width: 88,
+                                height: 88,
+                                decoration: BoxDecoration(
+                                  color: s.surfaceContainerHigh,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(icon, size: 40, color: s.primary),
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+                            Semantics(
+                              header: true,
+                              liveRegion: true,
+                              child: Text(
+                                heading,
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.headlineMedium,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              body,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: s.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    body,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: s.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 12),
                   PrimaryPill(
                     label: 'Back',
-                    icon: Icons.arrow_back_rounded,
                     onPressed: () => Navigator.of(context).maybePop(),
                   ),
                 ],

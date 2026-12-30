@@ -287,7 +287,7 @@ void main() {
     );
     expect(find.text('$host/j/ABCDEFGH'), findsOneWidget);
     expect(find.text('Share invite'), findsOneWidget);
-    expect(find.text('Copy room code'), findsOneWidget);
+    expect(find.bySemanticsLabel('Copy room code'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

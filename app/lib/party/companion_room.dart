@@ -15,13 +15,13 @@ import 'account_room_guard.dart';
 import 'auto_sync_card.dart';
 import 'companion_time.dart';
 import 'companion_time_dialog.dart';
-import 'netflix_banner.dart';
 import 'netflix_episode_sheet.dart';
 import 'netflix_options.dart';
 import 'netflix_title_editor.dart' show netflixShowName;
 import 'party_session.dart';
 import 'tv_mode.dart';
 import 'watch_controls.dart';
+import 'watching_together.dart';
 
 /// Companion mode: the title plays in each viewer's own streaming app.
 /// SyncRoom gives the link, a shared 3-2-1, the host's clock and an
@@ -52,11 +52,11 @@ String offsetAdvice(double diffSeconds) {
   return 'You’re ${_span(-n)} behind, skip ahead ${_span(-n)}';
 }
 
-/// A member chip's offset: "+4s", "−2s", "in sync".
+/// A member chip's offset: "4s ahead", "2s behind", "in sync".
 String offsetChip(double diffSeconds) {
   final n = diffSeconds.round();
   if (n == 0) return 'in sync';
-  return n > 0 ? '+${_span(n)}' : '−${_span(-n)}';
+  return n > 0 ? '${_span(n)} ahead' : '${_span(-n)} behind';
 }
 
 /// How far a report is off the room clock at the moment it was made.
@@ -147,6 +147,9 @@ class _CompanionPanelState extends State<CompanionPanel>
   /// The stepper reads as the room clock plus this many seconds: the
   /// viewer nudges it until it matches their app, and that is the offset.
   double _delta = 0;
+
+  /// The host's chosen countdown, kept while they step the time.
+  int _delay = countdownMs;
 
   /// The state version of the countdown we watched, for the "Go!" beat.
   int? _countdownVersion;
@@ -530,6 +533,7 @@ class _CompanionPanelState extends State<CompanionPanel>
     if (_previousState == null ||
         !sameCompanionPosition(_previousState!, state, now)) {
       _delta = 0;
+      _delay = countdownMs;
       _countdownVersion = null;
     }
     _previousState = state;
@@ -565,7 +569,8 @@ class _CompanionPanelState extends State<CompanionPanel>
     final screen = place == WatchPlace.laptop ? 'your laptop' : 'your TV';
     final player = tv ? screen : app.name;
     final playIn = tv ? 'on $screen' : 'in ${app.name}';
-    final adjust = !netflix || _manual || tv;
+    final manual = _manual;
+    final adjust = !netflix || manual || tv;
     final adjustment = _delta;
     final canAct = _positionReady(source, state);
     final canControl = canAct && source.isHost && _pendingControl == null;
@@ -574,16 +579,14 @@ class _CompanionPanelState extends State<CompanionPanel>
         .where((m) => m.id == source.lastChangeBy)
         .firstOrNull;
     final status = state.playing && !calibrated
-        ? 'Calibrating clock…'
-        : !netflix
-        ? (state.playing ? 'HOST • PLAYING' : 'HOST • PAUSED')
+        ? 'Matching clocks…'
         : state.playing
-        ? 'Room clock running'
+        ? 'Playing'
         : together
         ? watchStatus(source)
         : actor != null && actor.id != source.me?.id
         ? '${actor.name} set the room time'
-        : 'Room clock paused';
+        : 'Paused';
 
     String advice() {
       if (state.playing && !calibrated) {
@@ -598,7 +601,7 @@ class _CompanionPanelState extends State<CompanionPanel>
       }
       if (justStarted) return 'Press play $playIn now.';
       if (adjust && _mine(room) > maxCompanionSeconds) {
-        return 'Choose a manual time up to 48:00:00.';
+        return 'Choose a time up to 48:00:00.';
       }
       if (adjust && _delta.round() != 0) return offsetAdvice(_delta);
       if (together && !state.playing && !adjust) {
@@ -619,10 +622,10 @@ class _CompanionPanelState extends State<CompanionPanel>
       }
       if (session.isHost) {
         return tv && state.playing
-            ? 'If $screen shows another time, match “I’m at” to it.'
+            ? 'Match “I’m at” to $screen if they differ.'
             : tv
             ? 'Match “I’m at” to $screen, then start the countdown.'
-            : 'Match your manual time to ${app.name} before starting the countdown.';
+            : 'Match your time, then count everyone in.';
       }
       return state.playing
           ? 'Match $player to the host clock.'
@@ -645,7 +648,7 @@ class _CompanionPanelState extends State<CompanionPanel>
     final ready = _positionReady(source, state);
     final canShare = ready && _mine(room) <= maxCompanionSeconds;
     final reportLabel = session.positionReports.containsKey(session.me?.id)
-        ? 'Refresh my report'
+        ? 'Share again'
         : 'I’m here';
 
     Widget reportChip(Member member, PositionReport report) {
@@ -674,56 +677,24 @@ class _CompanionPanelState extends State<CompanionPanel>
       final label =
           '${member.id == session.me?.id ? 'You' : member.name} '
           '${offsetChip(offset)}';
-      return Semantics(
-        container: true,
-        label: '$label, $when',
-        excludeSemantics: true,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            StatusPill(
-              label,
-              tone: old
-                  ? PillTone.neutral
-                  : offset.round() == 0
-                  ? PillTone.mint
-                  : PillTone.warn,
-              mono: false,
-            ),
-            Text(
-              when,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: s.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
+      return _ReportChip(
+        name: member.name,
+        label: label,
+        when: when,
+        color: old
+            ? s.onSurfaceVariant
+            : offset.round() == 0
+            ? s.secondary
+            : s.tertiary,
       );
     }
 
     final clock = Text(
       formatClock(room),
       key: const ValueKey('host-clock'),
-      style: SyncRoom.monoSmall(s.onSurface).copyWith(
-        fontSize: tv
-            ? 72
-            : netflix
-            ? 36
-            : 30,
-        height: 1.1,
-        letterSpacing: tv
-            ? -3
-            : netflix
-            ? -1
-            : null,
-      ),
+      style: SyncRoom.clock(s.onSurface, size: tv ? 72 : 56),
     );
     final choosing = _choosingPlace || (place == null && big == null);
-    Widget changePlace(String label) => TextButton(
-      onPressed: () => setState(() => _choosingPlace = true),
-      child: Text(label),
-    );
     final options = !source.ready
         ? null
         : () {
@@ -750,6 +721,7 @@ class _CompanionPanelState extends State<CompanionPanel>
               onSend: onSend,
             )
           : _Stepper(
+              service: app.name,
               value: _mine(room),
               onStep: onStep,
               onEdit: onEdit,
@@ -758,201 +730,226 @@ class _CompanionPanelState extends State<CompanionPanel>
             );
     }
 
-    final watch = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (!netflix || tv) ...[
-          Row(
-            children: [
-              AppBadge(badge, size: 36),
-              const SizedBox(width: SyncRoom.gutterSm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    Text(
-                      tv
-                          ? 'Playing on $screen'
-                          : 'Everyone watches in ${app.name}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: s.onSurfaceVariant,
+    final open = !source.ready
+        ? null
+        : () {
+            if (mounted &&
+                session == source &&
+                identical(source.state, state)) {
+              _open(app);
+            }
+          };
+    final paused = !state.playing;
+    // Someone who only follows the host has one thing to do: open the app.
+    final openFirst = !tv && !source.isHost && !together && remaining == 0;
+    final tiles = [
+      if (!tv && !openFirst)
+        _Tile(
+          icon: Icons.open_in_new_rounded,
+          label: 'Open ${app.name}',
+          onTap: open,
+        ),
+      if (netflix && !tv)
+        _Tile(
+          icon: _manual ? Icons.expand_less_rounded : Icons.schedule_rounded,
+          label: _manual ? 'Hide my time' : 'My time',
+          onTap: () => setState(() => _manual = !_manual),
+        ),
+      if (netflix &&
+          !source.isHost &&
+          (!together || remaining == 0 && !justStarted))
+        _Tile(
+          icon: Icons.fast_forward_rounded,
+          label: 'Catch up',
+          onTap: !canAct
+              ? null
+              : () {
+                  if (_positionReady(source, state) && !source.isHost) {
+                    showCompanionCatchUp(context, source);
+                  }
+                },
+        ),
+      if (netflix && source.isHost)
+        _Tile(
+          icon: Icons.movie_outlined,
+          label: 'Change title',
+          onTap: source.ready && _pendingControl == null
+              ? () {
+                  if (mounted &&
+                      session == source &&
+                      source.isHost &&
+                      identical(source.state, state)) {
+                    showNetflixEpisodeSheet(context, source);
+                  }
+                }
+              : null,
+        ),
+    ];
+    final count = source.members.length;
+    final counting = big != null;
+    // Text over the countdown's violet needs more light than a caption.
+    final quiet = counting ? const Color(0xFFE6DCFF) : s.onSurfaceVariant;
+
+    final header = Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 6, 10),
+      child: Row(
+        children: [
+          ExcludeSemantics(child: AppBadge(badge, size: 40)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(12),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => showWatchingTogether(context, source),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium,
                       ),
+                      Text(
+                        !source.ready
+                            ? 'Reconnecting…'
+                            : tv
+                            ? 'Playing on $screen'
+                            : '$count watching on ${app.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: quiet,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (place != null && !choosing)
+            IconButton(
+              tooltip: 'Change where you’re watching',
+              onPressed: () => setState(() => _choosingPlace = true),
+              color: quiet,
+              icon: Icon(place.icon, size: 22),
+            ),
+          if (netflix)
+            IconButton(
+              tooltip: 'Netflix options',
+              onPressed: options,
+              color: quiet,
+              icon: const Icon(Icons.more_horiz_rounded),
+            ),
+        ],
+      ),
+    );
+
+    final Widget reading;
+    if (big != null) {
+      reading = Text(
+        big,
+        semanticsLabel: justStarted
+            ? 'Play $playIn now'
+            : together
+            ? 'Countdown started. Play at ${watchDeadline(source)} local time.'
+            : null,
+        key: const ValueKey('countdown'),
+        style: SyncRoom.clock(
+          Colors.white,
+          size: int.tryParse(big) == null ? 64 : 120,
+        ).copyWith(fontWeight: FontWeight.w700),
+      );
+    } else {
+      final setTime = netflix && source.isHost;
+      reading = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: _Status(
+              status,
+              color: state.playing && calibrated
+                  ? s.secondary
+                  : s.onSurfaceVariant,
+            ),
+          ),
+          if (setTime)
+            Tooltip(
+              message: 'Set starting time',
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
+                onPressed: !canEdit
+                    ? null
+                    : () {
+                        if (_positionReady(source, state) && source.isHost) {
+                          showCompanionStartTime(context, source);
+                        }
+                      },
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Balances the pencil, so the time itself is centred.
+                    const SizedBox(width: 26),
+                    Flexible(
+                      child: FittedBox(fit: BoxFit.scaleDown, child: clock),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.edit_outlined,
+                      size: 18,
+                      color: canEdit ? s.primary : s.outline,
                     ),
                   ],
                 ),
               ),
-              if (tv && !choosing)
-                IconButton(
-                  tooltip: 'Change where you’re watching',
-                  onPressed: () => setState(() => _choosingPlace = true),
-                  icon: Icon(place!.icon),
-                ),
-              if (tv && netflix)
-                IconButton(
-                  tooltip: 'Netflix options',
-                  onPressed: options,
-                  icon: const Icon(Icons.more_horiz),
-                ),
-            ],
-          ),
-          if (!tv)
-            Wrap(
-              alignment: WrapAlignment.end,
-              children: [
-                if (!choosing) changePlace('On a TV or laptop?'),
-                TextButton(
-                  onPressed: () => _open(app),
-                  child: Text(
-                    'Open in ${app.name}',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ],
-            ),
+            )
+          else
+            FittedBox(fit: BoxFit.scaleDown, child: clock),
         ],
-        if (choosing)
+      );
+    }
+
+    const gap = SizedBox(height: 14);
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (choosing) ...[
           WatchPlacePrompt(selected: place, onSelected: _choosePlace),
-        Semantics(
-          liveRegion: big != null,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 64),
-            child: Center(
-              child: big != null
-                  ? Text(
-                      big,
-                      semanticsLabel: justStarted
-                          ? 'Play $playIn now'
-                          : together
-                          ? 'Countdown started. Play at ${watchDeadline(source)} local time.'
-                          : null,
-                      key: const ValueKey('countdown'),
-                      style: theme.textTheme.displaySmall?.copyWith(
-                        fontSize: tv ? 72 : null,
-                        color: s.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    )
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (!netflix)
-                          Text(
-                            'Room clock',
-                            style: theme.textTheme.labelMedium,
-                          ),
-                        if (netflix)
-                          Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              status,
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.labelLarge?.copyWith(
-                                color: s.secondary,
-                              ),
-                            ),
-                          ),
-                        if (netflix && source.isHost)
-                          Tooltip(
-                            message: 'Set starting time',
-                            child: TextButton(
-                              onPressed: !canEdit
-                                  ? null
-                                  : () {
-                                      if (_positionReady(source, state) &&
-                                          source.isHost) {
-                                        showCompanionStartTime(context, source);
-                                      }
-                                    },
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: clock,
-                                    ),
-                                  ),
-                                  const Icon(Icons.chevron_right_rounded),
-                                ],
-                              ),
-                            ),
-                          )
-                        else
-                          FittedBox(fit: BoxFit.scaleDown, child: clock),
-                        if (!netflix)
-                          Text(
-                            status,
-                            style: SyncRoom.monoSmall(
-                              state.playing ? s.secondary : s.onSurfaceVariant,
-                            ).copyWith(fontSize: 10),
-                          ),
-                      ],
-                    ),
-            ),
-          ),
+          gap,
+        ],
+        Center(
+          child: counting
+              ? FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Semantics(liveRegion: true, child: reading),
+                )
+              : reading,
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
+          padding: EdgeInsets.only(top: counting ? 8 : 4),
           child: Text(
             advice(),
             textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: big != null ? s.primary : s.onSurface,
-            ),
+            style: counting
+                ? theme.textTheme.titleMedium
+                : theme.textTheme.bodyMedium?.copyWith(
+                    color: s.onSurfaceVariant,
+                  ),
           ),
         ),
-        if (netflix)
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 6,
-            children: [
-              if (!tv)
-                TextButton.icon(
-                  onPressed: !source.ready
-                      ? null
-                      : () {
-                          if (mounted &&
-                              session == source &&
-                              identical(source.state, state)) {
-                            _open(app);
-                          }
-                        },
-                  icon: const Icon(Icons.open_in_new_rounded, size: 17),
-                  label: const Text('Open in Netflix'),
-                ),
-              if (!tv && !choosing) changePlace('On a TV or laptop?'),
-              if (!source.isHost &&
-                  (!together || remaining == 0 && !justStarted))
-                FilledButton.tonal(
-                  style: together && !state.playing
-                      ? FilledButton.styleFrom(
-                          backgroundColor: Colors.transparent,
-                          foregroundColor: s.primary,
-                        )
-                      : null,
-                  onPressed: !canAct
-                      ? null
-                      : () {
-                          if (_positionReady(source, state) && !source.isHost) {
-                            showCompanionCatchUp(context, source);
-                          }
-                        },
-                  child: const Text('Catch up'),
-                ),
-            ],
-          ),
         if (adjust) ...[
-          if (!tv) const Divider(),
+          gap,
           stepper((d) {
             if (!mounted ||
                 source != session ||
@@ -967,15 +964,13 @@ class _CompanionPanelState extends State<CompanionPanel>
             setState(() => _delta = target - live);
           }),
           if (_mine(room) > maxReportPosition)
-            const Text(
-              'Reports are limited to 48:00:00. Adjust your manual time.',
-              textAlign: TextAlign.center,
-            ),
+            const HelperText('Times can’t go past 48:00:00.'),
         ],
         if (together &&
             remaining == 0 &&
             !justStarted &&
-            (!state.playing || calibrated))
+            (!state.playing || calibrated)) ...[
+          gap,
           WatchControls(
             key: ValueKey((
               source,
@@ -992,143 +987,313 @@ class _CompanionPanelState extends State<CompanionPanel>
               return adjust ? _mine(live) : live;
             },
             manual: adjust,
+            delay: _delay,
+            onDelay: (ms) => setState(() => _delay = ms),
             canAct: () =>
                 _positionReady(source, state) &&
-                _manual == adjust &&
+                _manual == manual &&
+                _prefs.watchPlace == place &&
                 _delta == adjustment &&
                 source.clockReady &&
                 _pendingControl == null,
             beginControl: () => _beginControl(source, state),
-          )
-        else if (session.isHost && (!together || remaining > 0)) ...[
-          const SizedBox(height: SyncRoom.gutterSm),
+          ),
+        ] else if (session.isHost && (!together || remaining > 0)) ...[
+          gap,
           if (netflix && remaining > 0)
-            OutlinedButton(
-              onPressed: canControl
-                  ? () => _pause(source, state, cancelCountdown: true)
-                  : null,
-              child: const Text('Cancel countdown'),
+            Center(
+              child: FilledButton.tonal(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.white.withValues(alpha: .18),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: canControl
+                    ? () => _pause(source, state, cancelCountdown: true)
+                    : null,
+                child: const Text('Cancel countdown'),
+              ),
             )
           else if (netflix && state.playing && !adjust)
-            Tooltip(
-              message: 'Pause room clock',
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: s.onSurface,
-                  foregroundColor: s.surface,
-                  shape: const StadiumBorder(),
-                ),
-                onPressed: canControl ? () => _pause(source, state) : null,
-                icon: const Icon(Icons.pause_rounded),
-                label: const Text('Pause room clock'),
-              ),
+            FilledButton.tonalIcon(
+              onPressed: canControl ? () => _pause(source, state) : null,
+              icon: const Icon(Icons.pause_rounded, size: 20),
+              label: const Text('Pause for everyone'),
             )
           else
             Row(
               children: [
                 Expanded(
                   child: PrimaryPill(
-                    label: 'Start 3-2-1 from ${formatClock(_mine(room))}',
-                    icon: Icons.timer,
+                    label: _mine(room).floor() == 0
+                        ? 'Start 3-2-1'
+                        : 'Start 3-2-1 from ${formatClock(_mine(room))}',
+                    icon: Icons.timer_outlined,
                     onPressed: !canEdit || !canShare
                         ? null
                         : () => _countdown(source, state),
                   ),
                 ),
                 if (state.playing && remaining == 0) ...[
-                  const SizedBox(width: SyncRoom.gutterSm),
+                  const SizedBox(width: 10),
                   GlassIconButton(
-                    icon: Icons.pause,
-                    tooltip: 'Pause room clock',
-                    size: 48,
+                    icon: Icons.pause_rounded,
+                    tooltip: 'Pause for everyone',
+                    size: 52,
                     onPressed: canControl ? () => _pause(source, state) : null,
                   ),
                 ],
               ],
             ),
+        ] else if (openFirst) ...[
+          gap,
+          if (paused || !netflix)
+            PrimaryPill(
+              label: 'Open ${app.name}',
+              icon: Icons.open_in_new_rounded,
+              onPressed: open,
+            )
+          else
+            FilledButton.tonalIcon(
+              onPressed: open,
+              icon: const Icon(Icons.open_in_new_rounded, size: 20),
+              label: Text('Open ${app.name}'),
+            ),
         ],
-        if (netflix)
+        // While it counts there is nothing else worth tapping.
+        if (tiles.isNotEmpty && !(counting && together)) ...[
+          const SizedBox(height: 10),
+          if (tiles.length == 1)
+            GlassPillButton(
+              icon: tiles.single.icon,
+              label: tiles.single.label,
+              onPressed: tiles.single.onTap,
+            )
+          else
+            _Tiles(tiles),
+        ],
+        // On a TV or laptop, this phone's own app isn't what they're watching.
+        // The key keeps it following while the rows around it come and go.
+        if (!tv && widget.media.supports(app))
+          AutoSyncCard(
+            key: const ValueKey('auto-sync'),
+            session: source,
+            media: widget.media,
+            app: app,
+            offer: !counting,
+          ),
+        if (reports.isNotEmpty && !counting) ...[
+          gap,
           Wrap(
             alignment: WrapAlignment.center,
-            children: [
-              if (!tv)
-                TextButton(
-                  onPressed: () => setState(() => _manual = !_manual),
-                  child: Text(_manual ? 'Hide manual time' : 'Manual time'),
-                ),
-              if (source.isHost)
-                TextButton(
-                  onPressed: source.ready && _pendingControl == null
-                      ? () {
-                          if (mounted &&
-                              session == source &&
-                              source.isHost &&
-                              identical(source.state, state)) {
-                            showNetflixEpisodeSheet(context, source);
-                          }
-                        }
-                      : null,
-                  child: const Text('Change episode'),
-                ),
-              if (!tv && widget.media.supports(app))
-                AutoSyncCard(session: source, media: widget.media, app: app),
-            ],
-          ),
-        // On a TV or laptop, this phone's own app isn't what they're watching.
-        if (!netflix && !tv && widget.media.supports(app))
-          AutoSyncCard(session: source, media: widget.media, app: app),
-        if (reports.isNotEmpty) ...[
-          const SizedBox(height: SyncRoom.gutterSm),
-          Text(
-            tv
-                ? 'Where everyone is, from their last “I’m at”.'
-                : netflix && !adjust
-                ? 'Manual reports · Open Manual time to compare.'
-                : 'Manual snapshots. Match your streaming app, then use '
-                      '$reportLabel to share your position.',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: 8,
+            runSpacing: 8,
             children: [for (final (m, r) in reports) reportChip(m, r)],
           ),
         ],
       ],
     );
-    if (!netflix || tv) {
-      return KeepAwake(
-        enabled: tv && _foreground && keepsScreenAwake(state, room),
-        child: GlassCard(child: watch),
-      );
-    }
-    return GlassCard(
-      padding: EdgeInsets.zero,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          NetflixBanner(session: source, title: title, onOptions: options),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-            child: watch,
+    return KeepAwake(
+      enabled: tv && _foreground && keepsScreenAwake(state, room),
+      child: AnimatedContainer(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 250),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(28),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: counting
+                ? const [Color(0xFF4A22CC), Color(0xFF7A35EE)]
+                : [Glass.fill(s), Glass.fill(s)],
           ),
-        ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ColoredBox(
+                color: counting ? Colors.transparent : s.surfaceContainer,
+                child: header,
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                child: body,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
-/// "I'm at [−10][−1] 12:34 [+1][+10] [Send]".
+/// "Playing" or "Paused", with a dot that says it at a glance.
+class _Status extends StatelessWidget {
+  const _Status(this.text, {required this.color});
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      DecoratedBox(
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        child: const SizedBox.square(dimension: 7),
+      ),
+      const SizedBox(width: 6),
+      Flexible(
+        child: Text(
+          text,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: color, fontWeight: FontWeight.w700),
+        ),
+      ),
+    ],
+  );
+}
+
+/// Secondary actions, equal in weight and one tap away.
+class _Tiles extends StatelessWidget {
+  const _Tiles(this.children);
+  final List<_Tile> children;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+      final fit = ((bounds.maxWidth + 8) / (82 * scale + 8)).floor();
+      final columns = fit.clamp(1, children.length);
+      final width = (bounds.maxWidth - 8 * (columns - 1)) / columns;
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final child in children) SizedBox(width: width, child: child),
+        ],
+      );
+    },
+  );
+}
+
+class _Tile extends StatelessWidget {
+  const _Tile({required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final color = onTap == null ? s.outline : s.onSurface;
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      child: Material(
+        color: s.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 64),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 20, color: color),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(color: color),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Where someone said they were, and how long ago they said it.
+class _ReportChip extends StatelessWidget {
+  const _ReportChip({
+    required this.name,
+    required this.label,
+    required this.when,
+    required this.color,
+  });
+  final String name;
+  final String label;
+  final String when;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    return Semantics(
+      container: true,
+      label: '$label, $when',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsetsDirectional.fromSTEB(6, 6, 14, 6),
+        decoration: BoxDecoration(
+          color: s.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InitialsAvatar(name: name, size: 32),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: theme.textTheme.labelMedium?.copyWith(color: color),
+                  ),
+                  Text(
+                    when,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: s.onSurfaceVariant,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Nudge the time until it matches the streaming app, then share it.
 class _Stepper extends StatelessWidget {
   const _Stepper({
+    required this.service,
     required this.value,
     required this.onStep,
     required this.onEdit,
     required this.onSend,
     required this.reportLabel,
   });
+  final String service;
   final double value;
   final ValueChanged<int> onStep;
   final VoidCallback? onEdit;
@@ -1137,74 +1302,96 @@ class _Stepper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
-    Widget step(int d) => ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-      child: TextButton(
-        style: TextButton.styleFrom(
-          padding: EdgeInsets.zero,
-          minimumSize: const Size(36, 36),
-        ),
-        onPressed: () => onStep(d),
-        child: Text(
-          d > 0 ? '+$d' : '−${-d}',
-          semanticsLabel:
-              "${d > 0 ? 'Add' : 'Subtract'} ${d.abs()} "
-              "${d.abs() == 1 ? 'second' : 'seconds'} "
-              "${d > 0 ? 'to' : 'from'} your manual time",
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final time = Tooltip(
+      message: 'Edit manual time',
+      child: InkWell(
+        onTap: onEdit,
+        borderRadius: BorderRadius.circular(12),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Your time in $service',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: s.onSurfaceVariant,
+                ),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        formatClock(value),
+                        key: const ValueKey('my-clock'),
+                        style: SyncRoom.clock(s.onSurface, size: 26),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(Icons.edit_outlined, size: 18, color: s.primary),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
-    return Column(
-      children: [
-        Text(
-          'Your manual time',
-          style: Theme.of(context).textTheme.labelMedium,
-        ),
-        Tooltip(
-          message: 'Edit manual time',
-          child: TextButton(
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-            onPressed: onEdit,
-            child: Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 6,
-              children: [
-                Text(
-                  formatClock(value),
-                  key: const ValueKey('my-clock'),
-                  textAlign: TextAlign.center,
-                  style: SyncRoom.monoSmall(s.onSurface).copyWith(fontSize: 18),
-                ),
-                const Icon(Icons.edit_outlined, size: 18),
+    final send = Semantics(
+      container: true,
+      label: reportLabel,
+      hint: 'Share your adjusted position in the streaming app',
+      button: true,
+      enabled: onSend != null,
+      onTap: onSend,
+      excludeSemantics: true,
+      child: GlassPillButton(label: reportLabel, onPressed: onSend),
+    );
+    return _Inset(
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (bounds.maxWidth >= 260 * scale)
+                Row(
+                  children: [
+                    Expanded(child: time),
+                    const SizedBox(width: 12),
+                    send,
+                  ],
+                )
+              else ...[
+                time,
+                const SizedBox(height: 8),
+                send,
               ],
-            ),
-          ),
-        ),
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 4,
-          runSpacing: 4,
-          children: [
-            step(-10),
-            step(-1),
-            step(1),
-            step(10),
-            Semantics(
-              container: true,
-              label: reportLabel,
-              hint: 'Share your adjusted position in the streaming app',
-              button: true,
-              enabled: onSend != null,
-              onTap: onSend,
-              excludeSemantics: true,
-              child: GlassPillButton(label: reportLabel, onPressed: onSend),
-            ),
-          ],
-        ),
-      ],
+              const SizedBox(height: 10),
+              TimeSteps(onStep: onStep, semantics: 'your manual time'),
+            ],
+          );
+        },
+      ),
     );
   }
+}
+
+/// A well inside a card for controls that belong together.
+class _Inset extends StatelessWidget {
+  const _Inset({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surface.withValues(alpha: .6),
+    borderRadius: BorderRadius.circular(22),
+    child: Padding(padding: const EdgeInsets.all(14), child: child),
+  );
 }

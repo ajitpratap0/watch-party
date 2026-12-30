@@ -106,7 +106,7 @@ abstract final class RoomFlow {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      showDragHandle: false,
+      useSafeArea: true,
       builder: (sheet) {
         // The modal outlives the signed-in shell. Discard any text entered
         // by the previous account without popping a route above this one.
@@ -230,56 +230,33 @@ class _CodeSheetState extends State<_CodeSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        SyncRoom.gutterXl,
-        0,
-        SyncRoom.gutterXl,
-        SyncRoom.gutterXl + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: SingleChildScrollView(
-        child: SafeArea(
+    return SheetBody(
+      children: [
+        SheetHeader(
+          'Join with code',
+          note: 'Enter the eight-character room code or paste an invitation. You can check the room before joining.',
+          onClose: () {
+            if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+              Navigator.maybePop(context);
+            }
+          },
+        ),
+        const SizedBox(height: 18),
+        MergeSemantics(
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: SyncRoom.gutterSm),
-              Row(
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        'Join with code',
-                        style: theme.textTheme.titleLarge,
-                      ),
-                    ),
-                  ),
-                  CloseButton(
-                    onPressed: () {
-                      if (mounted &&
-                          ModalRoute.of(context)?.isCurrent == true) {
-                        Navigator.maybePop(context);
-                      }
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: SyncRoom.gutterSm),
-              Text(
-                'Enter the eight-character room code or paste an invitation. You can check the room before joining.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: s.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: SyncRoom.gutterLg),
+              const FieldLabel('Code or invite'),
               TextField(
                 controller: _code,
                 autocorrect: false,
                 enableSuggestions: false,
-                decoration: InputDecoration(
-                  fillColor: s.surfaceContainerHigh,
-                  label: const Text('Code or invite'),
+                decoration: const InputDecoration(
+                  hintText: 'K7Q2MXAB',
+                  prefixIcon: Icon(
+                    Icons.confirmation_number_outlined,
+                    size: 20,
+                  ),
                 ),
                 textInputAction: TextInputAction.go,
                 onChanged: (_) => setState(() {
@@ -291,22 +268,17 @@ class _CodeSheetState extends State<_CodeSheet> {
                 style: SyncRoom.monoSmall(s.onSurface)
                     .copyWith(fontSize: 18, letterSpacing: 1),
               ),
-              if (_error != null)
-                Semantics(
-                  liveRegion: true,
-                  child: HelperText(_error!, color: s.error),
-                ),
-              const SizedBox(height: SyncRoom.gutterLg),
-              PrimaryPill(
-                label: 'Preview room',
-                icon: Icons.arrow_forward_rounded,
-                busy: _busy,
-                onPressed: _go,
-              ),
             ],
           ),
         ),
-      ),
+        if (_error != null)
+          Semantics(
+            liveRegion: true,
+            child: HelperText(_error!, color: s.error),
+          ),
+        const SizedBox(height: 18),
+        PrimaryPill(label: 'Preview room', busy: _busy, onPressed: _go),
+      ],
     );
   }
 }
