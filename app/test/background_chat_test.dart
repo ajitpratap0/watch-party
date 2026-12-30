@@ -112,15 +112,45 @@ void main() {
       session.roomChat.add(message('2', me, 'same here'));
       async.flushMicrotasks();
       expect(last()['mine'], isTrue);
-      expect(answers, [true]);
+      expect(answers, ['sent']);
     });
   });
 
-  test('a reply without an echo reports failure', () {
+  test('a slow reply is unconfirmed, and a retry does not send it twice', () {
     fakeAsync((async) {
-      final answers = reply('hello?');
+      final first = reply('hello?');
       async.elapse(BackgroundChat.echoTimeout);
-      expect(answers, [false]);
+      expect(first, ['unconfirmed']);
+      final retry = reply('hello?');
+      async.flushMicrotasks();
+      expect(session.sent, ['hello?']);
+      session.roomChat.add(message('1', me, 'hello?'));
+      async.flushMicrotasks();
+      expect(retry, ['sent']);
+      reply('hello?');
+      async.flushMicrotasks();
+      expect(session.sent.length, 2, reason: 'a later repeat is deliberate');
+      async.elapse(BackgroundChat.echoTimeout);
+    });
+  });
+
+  test('a retry after a lost connection sends again', () {
+    fakeAsync((async) {
+      final first = reply('hello?');
+      void connection(ConnectionStatus status) => session.show(
+        members: [me, priya],
+        me: me,
+        host: me.id,
+        status: status,
+      );
+      connection(ConnectionStatus.reconnecting);
+      async.flushMicrotasks();
+      expect(first, ['unconfirmed']);
+      connection(ConnectionStatus.connected);
+      reply('hello?');
+      async.flushMicrotasks();
+      expect(session.sent.length, 2);
+      async.elapse(BackgroundChat.echoTimeout);
     });
   });
 
@@ -137,9 +167,9 @@ void main() {
       );
       final offline = reply('hello');
       async.flushMicrotasks();
-      expect(empty, [false]);
-      expect(long, [false]);
-      expect(offline, [false]);
+      expect(empty, ['refused']);
+      expect(long, ['refused']);
+      expect(offline, ['refused']);
       expect(session.sent, isEmpty);
     });
   });

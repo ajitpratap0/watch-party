@@ -40,6 +40,7 @@ import 'netflix_episode_sheet.dart';
 import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
 import 'fullscreen_reactions.dart';
 import 'hold_banner.dart';
+import 'match_panel.dart';
 import 'party_session.dart';
 import 'reaction_overlay.dart';
 import 'room_chat.dart';
@@ -1125,6 +1126,7 @@ class RoomView extends StatelessWidget {
                             if (!chatOn && !compactMedia) actions,
                             if (session.isHost &&
                                 mediaId != null &&
+                                !session.isMatch &&
                                 roomApp != StreamingApp.netflix)
                               hostField,
                             if (!chatOn && compactMedia) actions,
@@ -1510,7 +1512,7 @@ class _SyncStatus extends StatelessWidget {
           : 'Share a title to start';
       color = s.onSurfaceVariant;
     } else if (!app.playsInApp) {
-      label = 'Watch together';
+      label = session.isMatch ? 'Live match' : 'Watch together';
       color = s.onSurfaceVariant;
     } else if (!session.clockReady) {
       label = 'Matching clocks…';
@@ -1826,7 +1828,12 @@ class _RoomMediaState extends State<_RoomMedia> {
           key: const ValueKey('companion-stage'),
           offstage: widget.typing,
           child: _card(
-            CompanionPanel(session: widget.session, visible: !widget.typing),
+            widget.session.isMatch
+                ? MatchPanel(session: widget.session)
+                : CompanionPanel(
+                    session: widget.session,
+                    visible: !widget.typing,
+                  ),
           ),
         ),
       if (!widget.showPlayer && !widget.companion && !widget.typing)
@@ -1881,13 +1888,19 @@ class _Stage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final empty = session.state.mediaId == null;
     return ColoredBox(
       color: Colors.black,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Center(child: player),
-          if (session.state.mediaId == null)
+          // On a phone the player paints itself above the page, so nothing here
+          // can show over it. It stays mounted, loading, until there's a video.
+          Offstage(
+            offstage: empty,
+            child: Center(child: player),
+          ),
+          if (empty)
             Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,

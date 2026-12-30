@@ -54,6 +54,10 @@ abstract final class ErrorCodes {
 const countdownMs = 3500;
 const longCountdownMs = 15000;
 const maxReportPosition = 48 * 3600;
+
+/// Furthest behind a screen can be in a live match (server MAX_DELAY_S).
+const maxMatchDelay = 180;
+const maxOver = 20;
 const maxTitleLength = 100;
 
 /// Maximum trimmed chat length in UTF-16 code units, matching the server.
@@ -205,6 +209,7 @@ sealed class ServerMessage {
           },
           holds: j['holds'] == true,
           voiceCalls: j['sfu'] == true,
+          matches: j['matches'] == true,
           serverNow: (j['now'] as num).toInt(),
         );
       case 'pong':
@@ -244,6 +249,8 @@ sealed class ServerMessage {
         );
       case 'watch':
         return WatchSnapshot.fromJson(j);
+      case 'match':
+        return MatchUpdate.fromJson(j);
       case 'hold':
         return RoomHold(
           version: j['version'] as int,
@@ -277,6 +284,7 @@ class Welcome extends ServerMessage {
     this.creator,
     this.holds = false,
     this.voiceCalls = false,
+    this.matches = false,
     required this.serverNow,
   });
   final Member you;
@@ -297,6 +305,9 @@ class Welcome extends ServerMessage {
 
   /// The server answers voice signalling on this socket.
   final bool voiceCalls;
+
+  /// The server can keep each person's delay in a live match.
+  final bool matches;
   final int serverNow;
 }
 
@@ -440,6 +451,51 @@ class RoomHold extends ServerMessage {
   final List<String> from;
 }
 
+/// A live match: how many seconds each person's screen runs behind the
+/// earliest one, and the line-up in progress. People who haven't said are
+/// missing from [delays].
+class MatchUpdate extends ServerMessage {
+  const MatchUpdate({this.delays = const {}, this.line});
+  final Map<String, double> delays;
+  final LineUp? line;
+
+  factory MatchUpdate.fromJson(Map<String, dynamic> j) => MatchUpdate(
+    delays: {
+      for (final MapEntry(:key, :value)
+          in (j['delays'] as Map<String, dynamic>).entries)
+        key: (value as num).toDouble(),
+    },
+    line: switch (j['line']) {
+      final Map<String, dynamic> line => LineUp(
+        id: line['id'] as String,
+        over: (line['over'] as num).toInt(),
+        by: line['by'] as String,
+        until: (line['until'] as num).toInt(),
+        tapped: (line['tapped'] as List).cast<String>().toSet(),
+      ),
+      _ => null,
+    },
+  );
+}
+
+/// Everyone taps when they see the first ball of the same [over].
+class LineUp {
+  const LineUp({
+    required this.id,
+    required this.over,
+    required this.by,
+    required this.until,
+    this.tapped = const {},
+  });
+  final String id;
+  final int over;
+  final String by;
+
+  /// Server time (ms) when it gives up.
+  final int until;
+  final Set<String> tapped;
+}
+
 /// Companion mode: a member's self-reported position [pos] ("I'm at
 /// 12:34"), as of server time [at].
 class PositionReport extends ServerMessage {
@@ -550,6 +606,31 @@ abstract final class Outgoing {
     'on': false,
     'pos': ?pos,
     'at': ?at,
+  };
+
+  /// Live match: my screen runs [seconds] behind; null when I don't know.
+  static Map<String, Object?> matchDelay(double? seconds) => {
+    't': 'match',
+    'op': 'delay',
+    's': seconds,
+  };
+  static Map<String, Object?> lineUp(int over) => {
+    't': 'match',
+    'op': 'line',
+    'over': over,
+  };
+
+  /// I saw the ball at server time [at].
+  static Map<String, Object?> lineUpTap(String id, [int? at]) => {
+    't': 'match',
+    'op': 'tap',
+    'id': id,
+    'at': ?at,
+  };
+  static Map<String, Object?> lineUpStop(String id) => {
+    't': 'match',
+    'op': 'stop',
+    'id': id,
   };
 
   static Map<String, Object?> rate(double rate) => {

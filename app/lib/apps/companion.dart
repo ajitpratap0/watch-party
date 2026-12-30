@@ -105,6 +105,77 @@ class CompanionApp {
       homeUrl: 'https://www.sonyliv.com/',
       searchUrl: 'https://www.sonyliv.com/search?searchTerm={q}',
     ),
+    // No search links for these: none has been checked on a phone yet.
+    CompanionApp(
+      prefix: 'dp',
+      appId: 'disneyplus',
+      name: 'Disney+',
+      androidPackage: 'com.disney.disneyplus',
+      homeUrl: 'https://www.disneyplus.com/',
+    ),
+    CompanionApp(
+      prefix: 'hbo',
+      appId: 'hbomax',
+      name: 'HBO Max',
+      androidPackage: 'com.wbd.stream',
+      homeUrl: 'https://play.hbomax.com/',
+    ),
+    CompanionApp(
+      prefix: 'wl',
+      appId: 'willow',
+      name: 'Willow',
+      androidPackage: 'tv.willow',
+      homeUrl: 'https://www.willow.tv/',
+    ),
+    CompanionApp(
+      prefix: 'sg',
+      appId: 'skygo',
+      name: 'Sky Go',
+      androidPackage: 'com.bskyb.skygo',
+      homeUrl: 'https://www.sky.com/',
+    ),
+    CompanionApp(
+      prefix: 'now',
+      appId: 'now',
+      name: 'NOW',
+      androidPackage: 'com.bskyb.nowtv.beta',
+      homeUrl: 'https://www.nowtv.com/',
+    ),
+    CompanionApp(
+      prefix: 'ky',
+      appId: 'kayo',
+      name: 'Kayo Sports',
+      androidPackage: 'au.com.kayosports',
+      homeUrl: 'https://kayosports.com.au/',
+    ),
+    CompanionApp(
+      prefix: 'sh',
+      appId: 'shahid',
+      name: 'Shahid',
+      androidPackage: 'net.mbc.shahid',
+      homeUrl: 'https://shahid.mbc.net/',
+    ),
+    CompanionApp(
+      prefix: 'sz',
+      appId: 'starzplay',
+      name: 'STARZPLAY',
+      androidPackage: 'com.parsifal.starz',
+      homeUrl: 'https://starzplay.com/',
+    ),
+    CompanionApp(
+      prefix: 'osn',
+      appId: 'osnplus',
+      name: 'OSN+',
+      androidPackage: 'com.osn.go',
+      homeUrl: 'https://osnplus.com/',
+    ),
+    CompanionApp(
+      prefix: 'cb',
+      appId: 'cricbuzz',
+      name: 'Cricbuzz',
+      androidPackage: 'com.cricbuzz.android',
+      homeUrl: 'https://www.cricbuzz.com/',
+    ),
   ];
 
   /// Stands in for a service added after this build shipped. The room clock
@@ -172,6 +243,11 @@ class CompanionApp {
     return '$prefix:${ref ?? 'q-${nowMs.toRadixString(36)}'}';
   }
 
+  /// A media id for a live match, which has no shared clock. Older apps read
+  /// it as an ordinary title. Mirrors isLiveMatch in server/src/match.ts.
+  String liveIdFor({required int nowMs}) =>
+      '$prefix:$_live${nowMs.toRadixString(36)}';
+
   /// Where "Open in (app)" goes: the title itself, else a search for it,
   /// else the app.
   Uri launchUri(String mediaId, [String? title]) {
@@ -188,6 +264,13 @@ class CompanionApp {
     return Uri.parse(homeUrl);
   }
 }
+
+const _live = 'live-';
+
+/// True when the room's title is a live match.
+bool isLiveMatch(String? mediaId) =>
+    CompanionApp.forMediaId(mediaId) != null &&
+    mediaId!.substring(mediaId.indexOf(':') + 1).startsWith(_live);
 
 /// True for ids that play in a streaming app rather than inside SyncRoom.
 bool isCompanionId(String? mediaId) => CompanionApp.forMediaId(mediaId) != null;

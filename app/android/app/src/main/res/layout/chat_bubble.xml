@@ -43,7 +43,7 @@
             android:layout_weight="1"
             android:background="@drawable/chat_field"
             android:hint="@string/chat_hint"
-            android:imeOptions="actionSend"
+            android:imeOptions="actionSend|flagNoExtractUi|flagNoFullscreen"
             android:inputType="textCapSentences|textAutoCorrect"
             android:maxLength="500"
             android:minHeight="48dp"

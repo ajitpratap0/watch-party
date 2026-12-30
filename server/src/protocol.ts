@@ -10,6 +10,7 @@
  */
 
 import { isValidCompanionId } from "./companion";
+import { parseMatch, type MatchAction, type MatchSnapshot } from "./match";
 import type { RoomOptions } from "./room-options";
 
 export const PROTOCOL_VERSION = 1;
@@ -95,6 +96,8 @@ export type ClientMessage =
   /** Companion mode: "I'm at `pos` seconds" in my own streaming app. */
   | { t: "at"; pos: number; version?: number }
   | WatchAction
+  /** Live matches: my delay, and lining up screens. See match.ts. */
+  | MatchAction
   /** This phone is stuck on an ad (`on`), or done with it. See hold.ts. */
   | { t: "hold"; on: true; version: number; pos?: number }
   | { t: "hold"; on: false; pos?: number; at?: number }
@@ -115,6 +118,8 @@ export type ServerMessage =
       holds: true;
       /** The server answers "sfu" calls; older servers omit this. */
       sfu: true;
+      /** The server understands "match"; older servers omit this. */
+      matches: true;
       you: Member;
       host: string | null;
       state: PlaybackState;
@@ -134,6 +139,8 @@ export type ServerMessage =
   /** A member's self-reported position `pos`, as of server time `at`. */
   | { t: "at"; from: string; pos: number; at: number; version?: number }
   | WatchSnapshot
+  /** How far behind each screen runs in a live match. */
+  | MatchSnapshot
   /** Who the room is waiting for, while the state has this `version`. */
   | { t: "hold"; version: number; from: string[] }
   | { t: "err"; code: ErrorCode; msg: string };
@@ -340,6 +347,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return { t: "at", pos: m.pos, ...(m.version !== undefined ? { version: m.version } : {}) };
     case "watch":
       return parseWatch(m);
+    case "match":
+      return parseMatch(m);
     case "hold": {
       if (m.pos !== undefined && !isReportPos(m.pos)) return null;
       const pos = m.pos !== undefined ? { pos: m.pos as number } : {};
