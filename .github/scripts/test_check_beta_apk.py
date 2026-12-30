@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import check_beta_apk as guard
 from test_check_android_telemetry import (
-    APP_ID, BETA_VALUE, COMPILED, FLAGS, LEGACY, OTHER_ID, MODERN, PRODUCTION_VALUE, TABLE,
+    APP_ID, BETA_VALUE, COMPILED, FLAGS, LEGACY, MODERN, PRODUCTION_VALUE, TABLE,
 )
 
 
@@ -405,9 +405,8 @@ class BetaApkTest(unittest.TestCase):
         self.assertIn(f"PASS package={PACKAGE} versionCode=2042 ", out.getvalue())
 
     def test_require_firebase_app_id(self):
-        for table in ("", OTHER_ID):
-            self.output["aapt2"] = TABLE.replace(table, "")
-            self.reject()
+        self.output["aapt2"] = TABLE.replace(APP_ID, "")
+        self.reject()
 
     def test_reject_altered_backup_policy_even_when_manifest_ids_match(self):
         for path in ("/res/xml/backup_rules.xml", "/res/Ab.xml"):
