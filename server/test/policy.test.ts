@@ -5,7 +5,7 @@ import type { Env } from "../src/env";
 import worker from "../src/index";
 import { policyOwner } from "../src/policy";
 
-const OWNER = { POLICY_PUBLISHER: "A & B <Studio>", POLICY_EMAIL: "help@example.com" };
+const OWNER = { POLICY_PUBLISHER: "A & B <Studio>", SUPPORT_EMAIL: "help@example.com" };
 const PATHS = ["/privacy", "/terms", "/child-safety"];
 
 async function get(path: string, overrides: Partial<Env> = {}) {
@@ -18,13 +18,13 @@ async function get(path: string, overrides: Partial<Env> = {}) {
 describe("policy pages", () => {
   it("stay unpublished until a publisher and a valid contact address are set", async () => {
     for (const path of PATHS) {
-      for (const partial of [{}, { POLICY_PUBLISHER: "Studio" }, { ...OWNER, POLICY_EMAIL: "not-an-address" }]) {
+      for (const partial of [{}, { POLICY_PUBLISHER: "Studio" }, { ...OWNER, SUPPORT_EMAIL: "not-an-address" }]) {
         const res = await get(path, partial);
         expect(res.status).toBe(503);
         expect(res.headers.get("cache-control")).toBe("no-store");
       }
     }
-    expect(policyOwner({ POLICY_PUBLISHER: " ", POLICY_EMAIL: "help@example.com" })).toBeUndefined();
+    expect(policyOwner({ POLICY_PUBLISHER: " ", SUPPORT_EMAIL: "help@example.com" })).toBeUndefined();
   });
 
   it("name the publisher and contact on every page without a sign-in, and escape them", async () => {

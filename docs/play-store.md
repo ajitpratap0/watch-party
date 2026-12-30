@@ -37,7 +37,7 @@ same pull request. Then update the privacy page and the table below.
 | Variable | Value |
 | --- | --- |
 | `POLICY_PUBLISHER` | The name shown as the owner. Use the same name as the Play developer account. |
-| `POLICY_EMAIL` | A public address that someone reads |
+| `SUPPORT_EMAIL` | A public address that someone reads. The account deletion page uses it too. |
 
 Set them only when the statements are true of the deployed app. Reporting,
 blocking and account deletion must be live first, because the pages promise
@@ -51,6 +51,7 @@ them.
 | Calls are not recorded | [`sfu.ts`](../server/src/sfu.ts) only connects tracks |
 | Invite and call logs are short-lived | `invite_log` in [`push.ts`](../server/src/push.ts), [`voice-session-limit.ts`](../server/src/voice-session-limit.ts) |
 | Request logs last up to 7 days | `observability` in `wrangler.jsonc` and [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) |
+| Reports last 180 days, and what survives account deletion | The safety and deletion change. Check it against that code before publishing. |
 | Analytics and crash reports are off by default | [`telemetry_settings.dart`](../app/lib/profile/telemetry_settings.dart) |
 
 Changing any of these means changing `policy.ts`, its date, and the Play data

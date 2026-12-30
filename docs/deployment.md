@@ -35,7 +35,7 @@ Firebase project is `watch-party-f3678`.
 | `FCM_SERVICE_ACCOUNT` | Worker secret containing service-account JSON | FCM HTTP v1 sends |
 | `NOTIFY_FRIENDS_ON_START` | Worker `vars`, `"true"` or `"false"` | Optional party-start notifications |
 | `WATCH_TOGETHER` | Optional Worker `vars`, defaults to enabled | Set to `"false"` to disable Netflix check-ins, pause requests and the longer start |
-| `POLICY_PUBLISHER`, `POLICY_EMAIL` | Worker `vars`, unset until launch | Owner named on the [policy pages](play-store.md#policy-pages) |
+| `POLICY_PUBLISHER`, `SUPPORT_EMAIL` | Worker `vars`, unset until launch | Owner named on the [policy pages](play-store.md#policy-pages) |
 | `ANDROID_CERT_SHA256` | Worker `vars`, comma-separated signing fingerprints | Android App Links association |
 | `APPLE_TEAM_ID` | Worker `vars`, ten-character developer team ID | iOS Universal Links association |
 

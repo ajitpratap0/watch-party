@@ -6,7 +6,7 @@ import { APP_NAME, escapeHtml } from "./links";
  * Public policy pages linked from the app and the Play Store listing:
  * /privacy, /terms and /child-safety.
  *
- * They answer 503 until POLICY_PUBLISHER and POLICY_EMAIL are set, so a page
+ * They answer 503 until POLICY_PUBLISHER and SUPPORT_EMAIL are set, so a page
  * without a real, reachable owner is never published. Keep the wording in step
  * with what the code stores: docs/play-store.md lists where each claim comes
  * from and which Play Console answers repeat it.
@@ -23,9 +23,9 @@ export interface PolicyOwner {
 }
 
 /** The named owner of the policies; undefined until both settings are usable. */
-export function policyOwner(env: Pick<Env, "POLICY_PUBLISHER" | "POLICY_EMAIL">): PolicyOwner | undefined {
+export function policyOwner(env: Pick<Env, "POLICY_PUBLISHER" | "SUPPORT_EMAIL">): PolicyOwner | undefined {
   const publisher = (env.POLICY_PUBLISHER ?? "").trim();
-  const email = (env.POLICY_EMAIL ?? "").trim();
+  const email = (env.SUPPORT_EMAIL ?? "").trim();
   return publisher && EMAIL.test(email) ? { publisher, email } : undefined;
 }
 
@@ -61,7 +61,7 @@ function privacy({ publisher, email }: PolicyOwner): string {
   const owner = escapeHtml(publisher);
   return `
 <p>${APP_NAME} lets friends watch together from their own phones. ${owner} runs it and decides how your data is used. This page lists what is collected, why, and how to remove it.</p>
-<p><strong>In short:</strong> no ads, no sale of data, no recording of calls, and chat is passed along without being saved on our server.</p>
+<p><strong>In short:</strong> no ads, no sale of data, no recording of calls, and chat is passed along without being saved on our server unless someone reports a message.</p>
 
 <h2>What we collect and why</h2>
 ${table(
@@ -71,15 +71,26 @@ ${table(
     ["Rooms you create: code, name, chosen service and time", "To open the room and let people join", "Until you delete your account"],
     ["What the room is playing: title or video, position, who holds the remote", "To keep everyone at the same moment", "The latest state is kept with the room"],
     ["Friends, friend code, the room you are in now and when you were last in one", "To show friends when you are watching. Accepted friends can see this.", "Until you remove the friend or delete your account"],
-    ["Chat messages and reactions", "To deliver them to people in the room", "Not saved on our server when delivered. Phones in the room show recent messages until they leave."],
+    ["Chat messages and reactions", "To deliver them to people in the room", "Not saved on our server when delivered, unless someone reports a message. Phones in the room show recent messages until they leave."],
     ["Voice, only while you are in a call with the microphone on", "To carry your voice to people in the room", "Not recorded"],
     ["Notification token for your phone", "To deliver invites, if you allow notifications", "Until you sign out, delete your account or the token expires"],
     ["Short logs of invites sent and calls joined", "To prevent spam and overuse", "Kept only to apply short limits, then cleared as the service is used"],
     ["Technical request logs, which can include your IP address and phone type", "To keep the service working and secure", "Up to 7 days"],
+    ["Reports you send: who and what you reported, the room, your reason and any message text or details", "To review abuse and keep people safe", "180 days"],
     ["Usage events, crash reports and performance timings", "To fix problems and improve the app. <strong>Off unless you turn them on</strong> in Profile → Optional sharing.", "As set by Google Firebase"],
   ],
 )}
 <p>The app does not ask for your location, contacts, photos or streaming-service passwords.</p>
+
+<h2>When you delete your account</h2>
+<p>Delete your account in the app, or see <a href="/delete-account">how to ask without the app</a>. Guests can do this too. Your name, picture, friends, notification token, invites, rooms and sign-in record are deleted at once. We keep only:</p>
+<ul>
+<li>reports about you, including your name and any reported message, for 180 days from the report, so that deleting an account can’t hide abuse</li>
+<li>reports you made, for the same time, without your account ID</li>
+<li>your random account ID for up to two days, so an old sign-in can’t bring the profile back</li>
+<li>that same ID, without your name, in a room someone else created, until that room ends</li>
+</ul>
+<p>Optional usage and crash reports already sent to Google Firebase are not removed by this. Write to us about those.</p>
 
 <h2>Your permissions</h2>
 <ul>
@@ -97,7 +108,7 @@ ${table(
 <p>Netflix and other streaming services open in their own apps under their own policies. Cloudflare and Google may process data outside your country. We share data with authorities only when the law requires it.</p>
 
 <h2>Your choices and rights</h2>
-<p>You can ask for a copy of your data, correct it, delete it, withdraw consent, or name someone to act for you. Change your name in Profile. For anything else, write to ${mailto(email)}. We may ask you to confirm the account is yours. We aim to answer within 30 days and will always answer within 90.</p>
+<p>You can ask for a copy of your data, correct it, withdraw consent, or name someone to act for you. You can change your name in Profile and delete your account yourself. For anything else, write to ${mailto(email)}. We may ask you to confirm the account is yours. We aim to answer within 30 days and will always answer within 90.</p>
 <p>If you are in India and our answer does not resolve your concern, you can complain to the Data Protection Board of India. Elsewhere, you can contact your local data protection authority.</p>
 
 <h2>Age</h2>
