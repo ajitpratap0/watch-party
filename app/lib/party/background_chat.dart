@@ -27,13 +27,17 @@ class BackgroundChat with WidgetsBindingObserver {
   /// A reply counts as sent once the room echoes it.
   static const echoTimeout = Duration(seconds: 6);
 
+  /// Messages Android keeps, as in RoomChatLog.kt. The room keeps more, so a
+  /// message missing from it was removed rather than aged out.
+  static const nativeLimit = 30;
+
   // Android shows one conversation, for the latest room opened.
   static BackgroundChat? _owner;
 
   final bool _supported =
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   final _waiting = <(String, Completer<bool>)>[];
-  String? _lastId;
+  final _shown = <String>[];
   bool _disposed = false;
 
   bool get _owned => !_disposed && identical(_owner, this);
@@ -43,23 +47,26 @@ class BackgroundChat with WidgetsBindingObserver {
   void _onChat() {
     if (!_owned) return;
     final messages = session.chat;
-    if (messages.isEmpty) {
-      // The room turned chat off.
-      _lastId = null;
+    final present = {for (final message in messages) message.id};
+    final removed = _shown.any((id) => !present.contains(id));
+    if (removed) {
+      // Chat was turned off, or someone was blocked. Android must forget
+      // those messages too, without announcing the rest again.
+      _shown.clear();
       _invoke('open');
-      return;
     }
-    final fresh = messages.reversed
-        .takeWhile((message) => message.id != _lastId)
-        .toList()
-        .reversed;
-    _lastId = messages.last.id;
-    for (final message in fresh) {
-      _forward(message);
+    final recent = messages.length > nativeLimit
+        ? messages.sublist(messages.length - nativeLimit)
+        : messages;
+    for (final message in recent) {
+      if (_shown.contains(message.id)) continue;
+      _shown.add(message.id);
+      if (_shown.length > nativeLimit) _shown.removeAt(0);
+      _forward(message, notify: !removed && !_foreground);
     }
   }
 
-  void _forward(ChatMessage message) {
+  void _forward(ChatMessage message, {required bool notify}) {
     final mine = message.from.id == session.me?.id;
     _invoke('message', {
       'id': message.id,
@@ -67,7 +74,7 @@ class BackgroundChat with WidgetsBindingObserver {
       'text': message.text,
       'at': message.at,
       'mine': mine,
-      'notify': !_foreground,
+      'notify': notify,
     });
     if (!mine) return;
     final index = _waiting.indexWhere((w) => w.$1 == message.text);

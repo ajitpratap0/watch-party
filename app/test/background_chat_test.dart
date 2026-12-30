@@ -11,6 +11,9 @@ import 'support/harness.dart';
 
 class _Session extends FakeSession {
   final sent = <String>[];
+  List<ChatMessage>? kept;
+  @override
+  List<ChatMessage> get chat => kept ?? super.chat;
   @override
   void sendChat(String text) => sent.add(text);
 }
@@ -142,6 +145,27 @@ void main() {
       expect(offline, [false]);
       expect(session.sent, isEmpty);
     });
+  });
+
+  test('removed messages leave Android without announcing the rest', () {
+    leaveApp();
+    session.roomChat.add(message('1', me, 'hi'));
+    session.roomChat.add(message('2', priya, 'rude'));
+    calls.clear();
+    // Blocking someone keeps only the others' messages.
+    session.kept = [message('1', me, 'hi')];
+    session.roomChat.notifyListeners();
+    expect(calls.map((c) => c.method), ['open', 'message']);
+    expect(last()['id'], '1');
+    expect(last()['notify'], isFalse);
+  });
+
+  test('a long chat sends each message once', () {
+    for (var i = 0; i < 250; i++) {
+      session.roomChat.add(message('$i', priya, 'hi'));
+    }
+    expect(ids().length, 250);
+    expect(calls.where((c) => c.method == 'open').length, 1);
   });
 
   test('closing the room clears its chat, but not a newer room', () {
