@@ -107,8 +107,18 @@ class CompanionApp {
     ),
   ];
 
-  /// The registry entry for a companion media id, or null (YouTube ids have
-  /// no colon).
+  /// Stands in for a service added after this build shipped. The room clock
+  /// still works; only opening the service needs an update.
+  static const unknown = CompanionApp(
+    prefix: '',
+    appId: 'unknown',
+    name: 'the room’s app',
+    androidPackage: '',
+    homeUrl: '',
+  );
+
+  /// The registry entry for a companion media id, [unknown] for a prefix this
+  /// build doesn't know, or null (YouTube ids have no colon).
   static CompanionApp? forMediaId(String? mediaId) {
     if (mediaId == null) return null;
     final i = mediaId.indexOf(':');
@@ -117,7 +127,7 @@ class CompanionApp {
     for (final a in all) {
       if (a.prefix == prefix) return a;
     }
-    return null;
+    return unknown;
   }
 
   /// The primary entry for a `StreamingApp.id` (JioHotstar over JioCinema).

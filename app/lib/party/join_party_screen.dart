@@ -19,11 +19,12 @@ class JoinPartyScreen extends StatefulWidget {
     final mediaId = party.mediaId;
     if (mediaId == null) {
       final appId = party.appId;
-      return appId == null ? null : StreamingApp.byId(appId);
+      return appId == null ? null : StreamingApp.forRoom(appId);
     }
     final companion = CompanionApp.forMediaId(mediaId);
-    if (companion != null) return StreamingApp.byId(companion.appId);
-    return mediaId.contains(':') ? null : StreamingApp.youtube;
+    return companion == null
+        ? StreamingApp.youtube
+        : StreamingApp.forRoom(companion.appId);
   }
 
   @override
@@ -257,6 +258,7 @@ class _RoomTicket extends StatelessWidget {
     // Keep the room identity above the fixed actions on short displays.
     final compact = MediaQuery.sizeOf(context).height < 600;
     final description = switch (service?.playsInApp) {
+      _ when service == StreamingApp.unknown => 'Update this app to open it from here. You can still join and follow the host’s countdown.',
       true => 'Watch here. The host controls playback for everyone.',
       false =>
         'Open ${service!.name} separately. Press Play yourself when the host’s countdown ends.',
@@ -348,6 +350,8 @@ class _RoomTicket extends StatelessWidget {
                       Text(
                         service == null
                             ? 'Waiting for the host’s selection'
+                            : service == StreamingApp.unknown
+                            ? 'Watching on a newer app'
                             : 'Watching on ${service.name}',
                         style: theme.textTheme.titleLarge,
                       ),
