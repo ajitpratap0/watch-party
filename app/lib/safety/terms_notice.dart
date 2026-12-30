@@ -44,7 +44,7 @@ class TermsNotice extends StatelessWidget {
             TextButton(
               style: TextButton.styleFrom(
                 minimumSize: const Size(48, 48),
-                padding: const EdgeInsets.only(right: 16),
+                padding: const EdgeInsetsDirectional.only(end: 12),
               ),
               onPressed: () => _open(context, path),
               child: Text(label),

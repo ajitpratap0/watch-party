@@ -101,21 +101,24 @@ interface Landing {
 }
 
 export const STYLE = `
-:root{color-scheme:dark;--bg:#0f0d1b;--card:rgba(255,255,255,.06);--ring:rgba(255,255,255,.12);--fg:#fff8ef;--muted:#bcb9d0;--accent:#ffb477;--lilac:#c6b6ff}
+:root{color-scheme:dark;--bg:#120b30;--card:rgba(255,255,255,.06);--ring:rgba(255,255,255,.12);--fg:#fff8ec;--muted:#c6bdea;--ink:#2a1247;--accent:#ff9db6;--butter:#ffd8a0}
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}body{min-height:100dvh}
-body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:radial-gradient(120% 80% at 10% 0%,#35294b 0%,transparent 60%),radial-gradient(100% 70% at 100% 100%,#492c26 0%,transparent 55%),var(--bg);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:clamp(12px,5vw,24px)}
+body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:radial-gradient(120% 80% at 10% 0%,#4a22cc 0%,transparent 60%),radial-gradient(100% 70% at 100% 100%,#3a1aba 0%,transparent 55%),var(--bg);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:clamp(12px,5vw,24px)}
 main{width:100%;max-width:420px;background:var(--card);border:1px solid var(--ring);border-radius:28px;padding:28px 24px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.02em;margin-bottom:24px}
-.logo{width:36px;height:36px;border-radius:50%;background:var(--accent);color:var(--bg);display:grid;place-items:center;font-size:16px}
+.logo{width:44px;height:44px;flex:none}
 h1{font-size:26px;line-height:1.2;letter-spacing:-.02em;margin:0 0 8px}
 p{margin:0 0 16px;color:var(--muted)}
 .title{color:var(--fg);font-weight:600}
 .code{font:600 22px/1 ui-monospace,"Roboto Mono",monospace;letter-spacing:clamp(.09em,1vw,.3em);overflow-wrap:anywhere;text-align:center;padding:16px 0 16px .3em;border-radius:18px;border:1px solid var(--ring);background:rgba(0,0,0,.25);margin:20px 0}
-.btn{display:block;text-align:center;text-decoration:none;font-weight:700;color:var(--bg);background:var(--accent);border-radius:18px;padding:14px 20px;margin:8px 0 16px}
+.btn{display:block;text-align:center;text-decoration:none;font-weight:700;color:var(--ink);background:linear-gradient(135deg,#ffb59a,#ff8db6);border-radius:999px;padding:14px 20px;margin:8px 0 16px}
 .note{font-size:14px}
-.note b{color:var(--lilac)}
+.note b{color:var(--butter)}
 `;
+
+/** The two popcorn friends from docs/icon/friends.svg, simplified for a small inline mark. */
+const LOGO = `<svg class="logo" aria-hidden="true" viewBox="21 26 66 56"><defs><linearGradient id="i" x2=".6" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#ffd8a0"/></linearGradient><linearGradient id="k" y1="1" x2="1" y2="0"><stop stop-color="#ff7480"/><stop offset="1" stop-color="#d9b0ff"/></linearGradient><clipPath id="c"><path d="M33.76,44.42a9.87,9.87 0 1,0 19.74,0a9.87,9.87 0 1,0 -19.74,0zM23.03,52.54a9.03,9.03 0 1,0 18.06,0a9.03,9.03 0 1,0 -18.06,0zM28.20,64.39a9.35,9.35 0 1,0 18.69,0a9.35,9.35 0 1,0 -18.69,0zM37.26,58.04a11.55,11.55 0 1,0 23.10,0a11.55,11.55 0 1,0 -23.10,0zM32.48,54.95a9.45,9.45 0 1,0 18.90,0a9.45,9.45 0 1,0 -18.90,0z"/></clipPath></defs><path d="M54.50,44.42a9.87,9.87 0 1,0 19.74,0a9.87,9.87 0 1,0 -19.74,0zM66.91,52.54a9.03,9.03 0 1,0 18.06,0a9.03,9.03 0 1,0 -18.06,0zM61.11,64.39a9.35,9.35 0 1,0 18.69,0a9.35,9.35 0 1,0 -18.69,0zM47.64,58.04a11.55,11.55 0 1,0 23.10,0a11.55,11.55 0 1,0 -23.10,0zM56.62,54.95a9.45,9.45 0 1,0 18.90,0a9.45,9.45 0 1,0 -18.90,0z" fill="url(#k)"/><path d="M33.76,44.42a9.87,9.87 0 1,0 19.74,0a9.87,9.87 0 1,0 -19.74,0zM23.03,52.54a9.03,9.03 0 1,0 18.06,0a9.03,9.03 0 1,0 -18.06,0zM28.20,64.39a9.35,9.35 0 1,0 18.69,0a9.35,9.35 0 1,0 -18.69,0zM37.26,58.04a11.55,11.55 0 1,0 23.10,0a11.55,11.55 0 1,0 -23.10,0zM32.48,54.95a9.45,9.45 0 1,0 18.90,0a9.45,9.45 0 1,0 -18.90,0z" fill="url(#i)"/><path d="M54.50,44.42a9.87,9.87 0 1,0 19.74,0a9.87,9.87 0 1,0 -19.74,0zM66.91,52.54a9.03,9.03 0 1,0 18.06,0a9.03,9.03 0 1,0 -18.06,0zM61.11,64.39a9.35,9.35 0 1,0 18.69,0a9.35,9.35 0 1,0 -18.69,0zM47.64,58.04a11.55,11.55 0 1,0 23.10,0a11.55,11.55 0 1,0 -23.10,0zM56.62,54.95a9.45,9.45 0 1,0 18.90,0a9.45,9.45 0 1,0 -18.90,0z" clip-path="url(#c)" fill="#ff8f86"/><path d="M33.66,53.81a1.35,1.35 0 1,0 2.70,0a1.35,1.35 0 1,0 -2.70,0zM41.04,54.19a1.35,1.35 0 1,0 2.70,0a1.35,1.35 0 1,0 -2.70,0z" fill="#2a1247"/><path d="M37.10,56.12A1.6,1.52 3 0,0 40.30,56.28" stroke="#2a1247" stroke-width="1.6" fill="none" stroke-linecap="round"/><path d="M64.26,54.19a1.35,1.35 0 1,0 2.70,0a1.35,1.35 0 1,0 -2.70,0zM71.64,53.81a1.35,1.35 0 1,0 2.70,0a1.35,1.35 0 1,0 -2.70,0z" fill="#2a1247"/><path d="M67.70,56.28A1.6,1.52 -3 0,0 70.90,56.12" stroke="#2a1247" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>`;
 
 function renderPage(p: Landing): string {
   const e = escapeHtml;
@@ -134,7 +137,7 @@ function renderPage(p: Landing): string {
 <title>${e(p.ogTitle)}</title>
 <meta name="description" content="${e(p.ogDescription)}">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#0f0d1b">
+<meta name="theme-color" content="#120b30">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="${p.appName}">
 <meta property="og:title" content="${e(p.ogTitle)}">
@@ -146,7 +149,7 @@ function renderPage(p: Landing): string {
 </head>
 <body>
 <main>
-<div class="brand"><span class="logo" aria-hidden="true">▶</span>${p.appName}</div>
+<div class="brand">${LOGO}${p.appName}</div>
 <h1>${e(p.heading)}</h1>
 <p>${p.subtitle}</p>
 ${code}

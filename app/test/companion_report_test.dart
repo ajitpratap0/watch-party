@@ -92,9 +92,9 @@ void main() {
         ),
       ),
     );
-    await tester.ensureVisible(find.text('Manual time'));
+    await tester.ensureVisible(find.text('My time'));
     await tester.pump();
-    await tester.tap(find.text('Manual time'));
+    await tester.tap(find.text('My time'));
     await tester.pump();
     return (socket, session);
   }
@@ -105,7 +105,7 @@ void main() {
     final (socket, session) = await mount(tester);
     socket.frames.add(const PositionReport(from: 'other', pos: 64, at: 10000));
     await tester.pump();
-    expect(find.text('Priya +4s'), findsOneWidget);
+    expect(find.text('Priya 4s ahead'), findsOneWidget);
     expect(find.text('Reported just now'), findsOneWidget);
 
     session.now += 29000;
@@ -117,14 +117,14 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Older report · 30s ago'), findsOneWidget);
     expect(
-      find.bySemanticsLabel('Priya +4s, Older report · 30s ago'),
+      find.bySemanticsLabel('Priya 4s ahead, Older report · 30s ago'),
       findsOneWidget,
     );
 
     session.now += 60000;
     await tester.pump(const Duration(seconds: 60));
     expect(find.text('Older report · 1m 30s ago'), findsOneWidget);
-    expect(find.text('Priya +4s'), findsOneWidget);
+    expect(find.text('Priya 4s ahead'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -137,14 +137,14 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('+10'));
       await tester.pump();
-      await tester.tap(find.text('Refresh my report'));
+      await tester.tap(find.text('Share again'));
       expect(socket.sent, [Outgoing.at(70)]);
       await tester.pump();
       expect(find.text('Older report · 30s ago'), findsOneWidget);
 
       socket.frames.add(PositionReport(from: 'me', pos: 70, at: session.now));
       await tester.pump();
-      expect(find.text('You +10s'), findsOneWidget);
+      expect(find.text('You 10s ahead'), findsOneWidget);
       expect(find.text('Reported just now'), findsOneWidget);
       expect(find.textContaining('Older report'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -172,7 +172,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '42:18');
     await tester.pump();
     final confirm = tester
-        .widget<TextButton>(find.widgetWithText(TextButton, 'Use time'))
+        .widget<FilledButton>(find.widgetWithText(FilledButton, 'Use time'))
         .onPressed!;
     socket.connection(ConnectionStatus.reconnecting);
     socket.connection(ConnectionStatus.connected);
@@ -213,13 +213,10 @@ void main() {
     expect(tester.takeException(), isNull);
     final age = tester.widget<Text>(find.text('Older report · 1m 30s ago'));
     expect(age.maxLines, isNull);
-    await tester.ensureVisible(find.text('Refresh my report'));
-    await tester.tap(find.text('Refresh my report'));
+    await tester.ensureVisible(find.text('Share again'));
+    await tester.tap(find.text('Share again'));
     expect(socket.sent, [Outgoing.at(60)]);
-    expect(
-      tester.getSize(find.text('Refresh my report')).height,
-      greaterThan(0),
-    );
+    expect(tester.getSize(find.text('Share again')).height, greaterThan(0));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -231,7 +228,7 @@ void main() {
     await tester.pump();
     final refresh = tester
         .widget<GlassPillButton>(
-          find.widgetWithText(GlassPillButton, 'Refresh my report'),
+          find.widgetWithText(GlassPillButton, 'Share again'),
         )
         .onPressed!;
     socket.connection(ConnectionStatus.reconnecting);
@@ -239,22 +236,22 @@ void main() {
     refresh();
     expect(find.text('Before reconnect · just now'), findsOneWidget);
     expect(
-      tester.getSemantics(find.text('Refresh my report')),
+      tester.getSemantics(find.text('Share again')),
       matchesSemantics(
-        label: 'Refresh my report',
+        label: 'Share again',
         hint: 'Share your adjusted position in the streaming app',
         isButton: true,
         hasEnabledState: true,
         isEnabled: false,
       ),
     );
-    await tester.tap(find.text('Refresh my report'));
+    await tester.tap(find.text('Share again'));
     expect(socket.sent, isEmpty);
     socket.connection(ConnectionStatus.connected);
     socket.welcome();
     await tester.pump();
     expect(find.text('Before reconnect · just now'), findsOneWidget);
-    await tester.tap(find.text('Refresh my report'));
+    await tester.tap(find.text('Share again'));
     expect(socket.sent, [Outgoing.at(60)]);
     session.now += 1000;
     socket.frames.add(PositionReport(from: 'me', pos: 60, at: session.now));
@@ -274,10 +271,10 @@ void main() {
     socket.welcome(title: 'Episode 2', version: 2);
     await tester.pump();
     expect(find.text('Episode 2'), findsOneWidget);
-    expect(find.text('Priya +4s'), findsNothing);
+    expect(find.text('Priya 4s ahead'), findsNothing);
     socket.frames.add(const PositionReport(from: 'other', pos: 62, at: 10000));
     await tester.pump();
-    expect(find.text('Priya +2s'), findsOneWidget);
+    expect(find.text('Priya 2s ahead'), findsOneWidget);
     socket.frames.add(const MembersUpdate([_me], host: 'me'));
     await tester.pump();
     socket.frames.add(const MembersUpdate([_me, _other], host: 'me'));
@@ -310,7 +307,7 @@ void main() {
       await tester.pump();
       final refresh = tester
           .widget<GlassPillButton>(
-            find.widgetWithText(GlassPillButton, 'Refresh my report'),
+            find.widgetWithText(GlassPillButton, 'Share again'),
           )
           .onPressed!;
       socket.welcome(title: 'Episode 2', version: 2);
@@ -332,12 +329,13 @@ void main() {
           Scaffold(
             body: ValueListenableBuilder<PartySession>(
               valueListenable: current,
-              builder: (_, room, _) => CompanionPanel(session: room),
+              builder: (_, room, _) =>
+                  SingleChildScrollView(child: CompanionPanel(session: room)),
             ),
           ),
         ),
       );
-      await tester.tap(find.text('Manual time'));
+      await tester.tap(find.text('My time'));
       await tester.pump();
       await tester.tap(find.text('+10'));
       await tester.pump();
@@ -354,7 +352,7 @@ void main() {
       await tester.pump();
       previousReport();
       expect(nextSocket.sent, isEmpty);
-      await tester.tap(find.text('Manual time'));
+      await tester.tap(find.text('My time'));
       await tester.pump();
       await tester.tap(find.text('I’m here'));
       expect(nextSocket.sent, [Outgoing.at(60)]);

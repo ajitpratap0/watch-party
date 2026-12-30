@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -198,12 +199,25 @@ class ProfileView extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = theme.colorScheme;
     final apps = prefs.linkedApps.length;
+    // The list scrolls edge to edge, with its rows at a readable width.
+    final side = math.max(
+      SyncRoom.pageMargin,
+      (MediaQuery.sizeOf(context).width - 640) / 2,
+    );
+    final roomy =
+        MediaQuery.sizeOf(context).width >= 340 &&
+        MediaQuery.textScalerOf(context).scale(14) <= 18;
+    final edit = GlassPillButton(
+      label: 'Edit',
+      icon: Icons.edit_rounded,
+      onPressed: busy ? null : onEdit,
+    );
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: AmbientBackdrop(
         child: Column(
           children: [
-            const GlassHeader(leading: BackTitle('Profile')),
+            const SafeArea(bottom: false, child: BackTitle('Profile')),
             if (busy) const LinearProgressIndicator(),
             if (error != null)
               Semantics(
@@ -217,53 +231,53 @@ class ProfileView extends StatelessWidget {
               ),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(
-                  SyncRoom.pageMargin,
-                  SyncRoom.gutterLg,
-                  SyncRoom.pageMargin,
-                  SyncRoom.section,
+                padding: EdgeInsets.fromLTRB(
+                  side,
+                  SyncRoom.gutterSm,
+                  side,
+                  SyncRoom.section + MediaQuery.paddingOf(context).bottom,
                 ),
                 children: [
-                  Center(
-                    child: InitialsAvatar(
-                      name: name,
-                      size: 76,
-                      ring: scheme.primary,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    name.isEmpty ? 'No name yet' : name,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.headlineLarge,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '$how • $apps ${apps == 1 ? 'app' : 'apps'} saved',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 12,
-                    runSpacing: 10,
+                  Row(
                     children: [
-                      GlassPillButton(
-                        label: 'Edit',
-                        icon: Icons.edit_outlined,
-                        onPressed: busy ? null : onEdit,
-                      ),
-                      if (isGuest && AuthService.googleAvailable)
-                        FilledButton.icon(
-                          icon: const Icon(Icons.link_rounded),
-                          label: const Text('Link Google'),
-                          onPressed: busy ? null : onLinkGoogle,
+                      InitialsAvatar(name: name, size: 76),
+                      const SizedBox(width: SyncRoom.gutterLg),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              name.isEmpty ? 'No name yet' : name,
+                              style: theme.textTheme.headlineMedium,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '$how\n$apps ${apps == 1 ? 'app' : 'apps'} saved',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
+                      ),
+                      if (roomy) ...[
+                        const SizedBox(width: SyncRoom.gutterSm),
+                        edit,
+                      ],
                     ],
                   ),
+                  if (!roomy) ...[
+                    const SizedBox(height: SyncRoom.gutterMd),
+                    edit,
+                  ],
+                  if (isGuest && AuthService.googleAvailable) ...[
+                    const SizedBox(height: SyncRoom.gutterLg),
+                    FilledButton.icon(
+                      icon: const Icon(Icons.link_rounded),
+                      label: const Text('Link Google'),
+                      onPressed: busy ? null : onLinkGoogle,
+                    ),
+                  ],
                   if (isGuest) ...[
                     const SizedBox(height: 12),
                     Text(
@@ -273,29 +287,39 @@ class ProfileView extends StatelessWidget {
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
-                      textAlign: TextAlign.center,
                     ),
                   ],
                   const SizedBox(height: SyncRoom.section),
                   const SectionHeader('Watch party defaults'),
-                  _ToggleRow(
-                    title: 'Join rooms muted',
-                    subtitle: 'Keep your mic off until you tap unmute',
-                    value: prefs.joinMuted,
-                    onChanged: prefs.setJoinMuted,
+                  GroupCard(
+                    indent: 70,
+                    children: [
+                      ToggleRow(
+                        icon: Icons.mic_off_rounded,
+                        title: 'Join rooms muted',
+                        subtitle: 'Keep your mic off until you tap unmute',
+                        value: prefs.joinMuted,
+                        onChanged: prefs.setJoinMuted,
+                      ),
+                      const ListRow(
+                        leading: IconTile(Icons.sync_rounded),
+                        title: 'Automatic sync',
+                        subtitle:
+                            'Playback catches up automatically when it drifts by more than ${DriftPolicy.defaultSeekThreshold}s.',
+                      ),
+                    ],
                   ),
                   const SizedBox(height: SyncRoom.section),
-                  const SectionHeader('Playback & notifications'),
-                  _ValueRow(
-                    title: 'Automatic sync',
-                    subtitle:
-                        'Playback catches up automatically when it drifts by more than ${DriftPolicy.defaultSeekThreshold}s.',
-                    trailing: Icon(Icons.sync_rounded, color: scheme.tertiary),
-                  ),
+                  const SectionHeader('Notifications'),
                   if (androidBeta)
-                    const ListTile(
-                      title: Text('Invite notifications are off in this beta'),
-                      subtitle: Text('Use a room link or code to join.'),
+                    const GroupCard(
+                      children: [
+                        ListRow(
+                          leading: IconTile(Icons.notifications_off_rounded),
+                          title: 'Invite notifications are off in this beta',
+                          subtitle: 'Use a room link or code to join.',
+                        ),
+                      ],
                     )
                   else
                     const _NotificationSettings(),
@@ -328,42 +352,34 @@ class ProfileView extends StatelessWidget {
                       ),
                   ],
                   const SizedBox(height: SyncRoom.section),
-                  const SectionHeader('Privacy & safety'),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.block_rounded),
-                    title: const Text('Blocked people'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: busy ? null : onBlocked,
+                  const SectionHeader('Privacy and safety'),
+                  GroupCard(
+                    children: [
+                      ListRow(
+                        leading: const IconTile(Icons.block_rounded),
+                        title: 'Blocked people',
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                        onTap: busy ? null : onBlocked,
+                      ),
+                    ],
                   ),
                   const SizedBox(height: SyncRoom.section),
-                  GlassCard(
-                    radius: SyncRoom.radiusXl,
-                    color: scheme.surfaceContainerLowest.withValues(alpha: 0.6),
-                    onTap: busy ? null : onSignOut,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.logout, size: 18, color: scheme.tertiary),
-                        const SizedBox(width: SyncRoom.gutterSm),
-                        Text(
-                          'Sign out',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: scheme.tertiary,
-                          ),
-                        ),
-                      ],
-                    ),
+                  GroupCard(
+                    children: [
+                      ListRow(
+                        leading: const IconTile(Icons.logout_rounded),
+                        title: 'Sign out',
+                        onTap: busy ? null : onSignOut,
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: SyncRoom.gutterSm),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      foregroundColor: scheme.error,
-                      minimumSize: const Size(48, 48),
-                    ),
+                  const SizedBox(height: SyncRoom.gutterMd),
+                  DangerButton(
+                    label: 'Delete account',
                     onPressed: busy ? null : onDelete,
-                    child: const Text('Delete account'),
                   ),
                 ],
               ),
@@ -485,120 +501,68 @@ class _NotificationSettingsState extends State<_NotificationSettings>
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS);
     return GlassCard(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Column(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Room invites', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Semantics(
-            liveRegion: true,
-            child: Text(_label, style: theme.textTheme.bodyMedium),
-          ),
-          const SizedBox(height: SyncRoom.gutterSm),
-          Text(
-            'Permission does not confirm delivery of an invite. '
-            'Invite codes and links still work.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          if (hasSettingsPath || _push != null)
-            Wrap(
-              spacing: SyncRoom.gutterSm,
+          const IconTile(Icons.notifications_rounded),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (hasSettingsPath)
-                  TextButton(
-                    onPressed: _settingsHelp,
-                    child: const Text('Notification settings'),
+                Text('Room invites', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 2),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(_label, style: theme.textTheme.bodySmall),
+                ),
+                const SizedBox(height: SyncRoom.gutterSm),
+                Text(
+                  'Permission does not confirm delivery of an invite. '
+                  'Invite codes and links still work.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
-                if (_push != null)
-                  TextButton(
-                    onPressed: _checking ? null : _refresh,
-                    child: const Text('Refresh status'),
-                  ),
+                ),
+                if (hasSettingsPath || _push != null)
+                  Wrap(
+                    children: [
+                      if (hasSettingsPath)
+                        _TextLink('Notification settings', _settingsHelp),
+                      if (_push != null)
+                        _TextLink(
+                          'Refresh status',
+                          _checking ? null : _refresh,
+                        ),
+                    ],
+                  )
+                else
+                  const SizedBox(height: 6),
               ],
             ),
+          ),
         ],
       ),
     );
   }
 }
 
-class _ToggleRow extends StatelessWidget {
-  const _ToggleRow({
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    this.onChanged,
-  });
-  final String title;
-  final String subtitle;
-  final bool value;
-  final ValueChanged<bool>? onChanged;
+/// A text button whose words, not its padding, line up with the text above.
+class _TextLink extends StatelessWidget {
+  const _TextLink(this.label, this.onPressed);
+  final String label;
+  final VoidCallback? onPressed;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return GlassCard(
-      padding: EdgeInsets.zero,
-      child: SwitchListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        title: Text(title, style: theme.textTheme.titleMedium),
-        subtitle: Text(
-          subtitle,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        value: value,
-        onChanged: onChanged,
-      ),
-    );
-  }
-}
-
-class _ValueRow extends StatelessWidget {
-  const _ValueRow({
-    required this.title,
-    required this.subtitle,
-    required this.trailing,
-  });
-  final String title;
-  final String subtitle;
-  final Widget trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: SyncRoom.gutterSm),
-      child: GlassCard(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: SyncRoom.gutterSm),
-            trailing,
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => TextButton(
+    style: TextButton.styleFrom(
+      padding: const EdgeInsetsDirectional.only(end: 20),
+      textStyle: Theme.of(context).textTheme.titleSmall,
+    ),
+    onPressed: onPressed,
+    child: Text(label),
+  );
 }
 
 /// Owns its text controller, so it lives exactly as long as the dialog.
@@ -640,29 +604,43 @@ class _NameDialogState extends State<_NameDialog> {
       // In landscape a keyboard can leave less height than the action row.
       // Let actions scroll with the field so they never cover the input.
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(SyncRoom.pageMargin),
+        padding: const EdgeInsets.all(SyncRoom.gutterXl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              textCapitalization: TextCapitalization.words,
-              maxLength: 40,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _save(),
-              onChanged: (value) {
-                if (_missing && _current && value.trim().isNotEmpty) {
-                  setState(() => _missing = false);
-                }
-              },
-              decoration: InputDecoration(
-                labelText: 'Your name',
-                floatingLabelBehavior: FloatingLabelBehavior.always,
-                hintText: 'Name your crew sees',
-                errorText: _missing ? 'Enter a name' : null,
-                errorMaxLines: 2,
+            // Leave the field in view above a landscape keyboard.
+            if (MediaQuery.sizeOf(context).height -
+                    MediaQuery.viewInsetsOf(context).bottom >=
+                240) ...[
+              ExcludeSemantics(
+                child: Text(
+                  'Your name',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+              ),
+              const SizedBox(height: SyncRoom.gutterMd),
+            ],
+            Semantics(
+              label: 'Your name',
+              child: TextField(
+                controller: _controller,
+                autofocus: true,
+                textCapitalization: TextCapitalization.words,
+                maxLength: 40,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _save(),
+                onChanged: (value) {
+                  if (_missing && _current && value.trim().isNotEmpty) {
+                    setState(() => _missing = false);
+                  }
+                },
+                decoration: InputDecoration(
+                  fillColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+                  hintText: 'Name your crew sees',
+                  errorText: _missing ? 'Enter a name' : null,
+                  errorMaxLines: 2,
+                ),
               ),
             ),
             const SizedBox(height: SyncRoom.gutterLg),

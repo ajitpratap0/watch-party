@@ -91,97 +91,78 @@ class _ReportSheetState extends State<ReportSheet> {
     final muted = theme.textTheme.bodyMedium?.copyWith(
       color: s.onSurfaceVariant,
     );
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        SyncRoom.gutterXl,
-        0,
-        SyncRoom.gutterXl,
-        SyncRoom.gutterXl + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(
-                widget.message == null
-                    ? 'Report ${widget.person.name}'
-                    : 'Report message from ${widget.person.name}',
-                style: theme.textTheme.titleLarge,
-              ),
-            ),
-            const SizedBox(height: SyncRoom.gutterSm),
-            Text(
-              widget.message == null
-                  ? 'The Yapcorn team sees this report. ${widget.person.name} isn’t told.'
-                  : 'The Yapcorn team sees this report and the message. ${widget.person.name} isn’t told.',
-              style: muted,
-            ),
-            if (widget.message case final message?) ...[
-              const SizedBox(height: SyncRoom.gutterMd),
-              GlassCard(
-                child: Text(
-                  message,
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-            const SizedBox(height: SyncRoom.gutterSm),
-            RadioGroup<String>(
-              groupValue: _reason,
-              onChanged: (value) => setState(() {
-                _reason = value;
-                _error = null;
-              }),
-              child: Column(
-                children: [
-                  for (final MapEntry(:key, :value)
-                      in ReportSheet.reasons.entries)
-                    RadioListTile<String>(
-                      contentPadding: EdgeInsets.zero,
-                      value: key,
-                      enabled: !_busy,
-                      title: Text(value),
-                    ),
-                ],
-              ),
-            ),
-            if (_reason == 'child_safety')
-              Text(
-                'If someone is in danger now, contact your local police too.',
-                style: muted,
-              ),
-            const SizedBox(height: SyncRoom.gutterSm),
-            TextField(
-              controller: _details,
-              enabled: !_busy,
-              minLines: 2,
-              maxLines: 4,
-              maxLength: _maxDetails,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'What happened? (optional)',
-              ),
-            ),
-            if (_error != null)
-              Semantics(
-                liveRegion: true,
-                child: HelperText(_error!, color: s.error),
-              ),
-            const SizedBox(height: SyncRoom.gutterMd),
-            PrimaryPill(
-              label: 'Send report',
-              icon: Icons.flag_outlined,
-              busy: _busy,
-              onPressed: _send,
-            ),
-          ],
+    return SheetBody(
+      children: [
+        SheetHeader(
+          widget.message == null
+              ? 'Report ${widget.person.name}'
+              : 'Report message from ${widget.person.name}',
+          note: widget.message == null
+              ? 'The Yapcorn team sees this report. ${widget.person.name} isn’t told.'
+              : 'The Yapcorn team sees this report and the message. ${widget.person.name} isn’t told.',
         ),
-      ),
+        if (widget.message case final message?) ...[
+          const SizedBox(height: SyncRoom.gutterLg),
+          GlassCard(
+            padding: const EdgeInsets.all(16),
+            child: Text(message, maxLines: 4, overflow: TextOverflow.ellipsis),
+          ),
+        ],
+        const SizedBox(height: SyncRoom.gutterMd),
+        RadioGroup<String>(
+          groupValue: _reason,
+          onChanged: (value) => setState(() {
+            _reason = value;
+            _error = null;
+          }),
+          child: GroupCard(
+            indent: 16,
+            children: [
+              for (final MapEntry(:key, :value) in ReportSheet.reasons.entries)
+                RadioListTile<String>(
+                  contentPadding: const EdgeInsetsDirectional.only(
+                    start: 16,
+                    end: 8,
+                  ),
+                  controlAffinity: ListTileControlAffinity.trailing,
+                  value: key,
+                  enabled: !_busy,
+                  title: Text(value, style: theme.textTheme.titleMedium),
+                ),
+            ],
+          ),
+        ),
+        if (_reason == 'child_safety')
+          Text(
+            'If someone is in danger now, contact your local police too.',
+            style: muted,
+          ),
+        const SizedBox(height: SyncRoom.gutterLg),
+        const FieldLabel('What happened? (optional)'),
+        TextField(
+          controller: _details,
+          enabled: !_busy,
+          minLines: 2,
+          maxLines: 4,
+          maxLength: _maxDetails,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            hintText: 'Anything that helps us understand',
+          ),
+        ),
+        if (_error != null)
+          Semantics(
+            liveRegion: true,
+            child: HelperText(_error!, color: s.error),
+          ),
+        const SizedBox(height: SyncRoom.gutterMd),
+        PrimaryPill(
+          label: 'Send report',
+          icon: Icons.flag_outlined,
+          busy: _busy,
+          onPressed: _send,
+        ),
+      ],
     );
   }
 }

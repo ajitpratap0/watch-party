@@ -101,7 +101,7 @@ class _TelemetrySettingsState extends State<TelemetrySettings> {
               Text(
                 'Both options are off by default and apply to everyone on this device. '
                 'If enabled, Firebase receives the selected data and installation identifiers.',
-                style: theme.textTheme.bodyMedium,
+                style: detail,
               ),
               const SizedBox(height: SyncRoom.gutterSm),
               toggle(

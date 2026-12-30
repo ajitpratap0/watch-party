@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../apps/companion.dart';
 import '../prefs/app_prefs.dart';
+import '../ui/glass.dart';
 import 'account_room_guard.dart';
 import 'netflix_title_editor.dart';
 import 'party_session.dart';
@@ -73,57 +74,49 @@ Future<void> showNetflixOptions(
       });
     }
 
-    Widget action(String text, IconData icon, {Uri? destination}) => ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(icon),
-      title: Text(text),
+    Widget action(String text, IconData icon, {Uri? destination}) => ListRow(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      leading: IconTile(icon),
+      title: text,
+      trailing: Icon(
+        destination == null ? null : Icons.chevron_right_rounded,
+        color: Theme.of(sheet).colorScheme.onSurfaceVariant,
+      ),
       onTap: busy ? null : () => perform(destination: destination),
     );
 
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (current()) ...[
-              Semantics(
-                header: true,
-                child: Text(
-                  label.isEmpty ? 'Netflix' : label,
-                  style: Theme.of(sheet).textTheme.titleLarge,
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Choose your Netflix profile and check the episode before pressing play.',
-              ),
-              const SizedBox(height: 12),
-              if (title.isNotEmpty) ...[
-                action('Search by title', Icons.search, destination: search),
-                action('Copy title', Icons.copy_rounded),
-              ],
-              if (store != null)
-                action(
-                  store.host == 'apps.apple.com'
-                      ? 'Open App Store'
-                      : 'Open Google Play',
-                  Icons.open_in_new,
-                  destination: store,
-                ),
-              if (message != null)
-                Semantics(liveRegion: true, child: Text(message!)),
-            ] else
-              const Text('Return to the room to check the current title.'),
-            TextButton(
-              onPressed: () => Navigator.of(sheet).pop(),
-              child: const Text('Close'),
+    return SheetBody(
+      children: [
+        if (current()) ...[
+          SheetHeader(
+            label.isEmpty ? 'Netflix' : label,
+            note: 'Choose your Netflix profile and check the episode before pressing play.',
+          ),
+          const SizedBox(height: 10),
+          if (title.isNotEmpty) ...[
+            action(
+              'Search by title',
+              Icons.search_rounded,
+              destination: search,
             ),
+            action('Copy title', Icons.content_copy_rounded),
           ],
-        ),
-      ),
+          if (store != null)
+            action(
+              store.host == 'apps.apple.com'
+                  ? 'Open App Store'
+                  : 'Open Google Play',
+              Icons.shop_outlined,
+              destination: store,
+            ),
+          if (message != null)
+            Semantics(liveRegion: true, child: HelperText(message!)),
+        ] else
+          const SheetHeader(
+            'Netflix',
+            note: 'Return to the room to check the current title.',
+          ),
+      ],
     );
   }
 

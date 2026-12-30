@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches the surface in lib/theme/syncroom.dart, so opening the app doesn't flash. -->
+    <color name="yapcorn_night">#120B30</color>
+    <!-- The chat bubble is native, so it repeats the few colours it needs. -->
+    <color name="yapcorn_field">#231A55</color>
+    <color name="yapcorn_mine">#4A2CC4</color>
+    <color name="yapcorn_pink">#FF9DB6</color>
+    <color name="yapcorn_ink">#2A1247</color>
+    <color name="yapcorn_text">#FFF8EC</color>
+    <color name="yapcorn_muted">#C6BDEA</color>
+    <color name="yapcorn_butter">#FFD8A0</color>
+</resources>

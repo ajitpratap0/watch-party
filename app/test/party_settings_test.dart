@@ -51,7 +51,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('ROOM ABCDEFGH'), findsOneWidget);
+    expect(find.text('Room ABCDEFGH'), findsOneWidget);
     expect(find.text('Watching on Prime Video'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -181,10 +181,10 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(
-            find.text('VOICE AVAILABLE'),
+            find.text('Voice is on in this room'),
             globalVoice && roomVoice ? findsOneWidget : findsNothing,
           );
-          expect(find.text('CHAT OFF'), findsOneWidget);
+          expect(find.text('Chat is off in this room'), findsOneWidget);
         },
       );
     }
@@ -271,7 +271,7 @@ void main() {
       expect(find.textContaining('Creating your room'), findsOneWidget);
       await tester.tap(find.text('SonyLIV'));
       await tester.pump();
-      expect(find.text('Paste a Netflix link (optional)'), findsOneWidget);
+      expect(find.text('Netflix link (optional)'), findsOneWidget);
       expect(bodies.single, {
         'title': 'Watch party',
         'appId': 'netflix',
@@ -296,7 +296,7 @@ void main() {
       expect(find.textContaining('Room settings are saved'), findsOneWidget);
       await tester.tap(find.text('SonyLIV'));
       await tester.pump();
-      expect(find.text('Paste a Netflix link (optional)'), findsOneWidget);
+      expect(find.text('Netflix link (optional)'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Live chat'),
         250,

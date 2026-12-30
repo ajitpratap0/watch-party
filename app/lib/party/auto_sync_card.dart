@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../apps/companion.dart';
 import '../prefs/app_prefs.dart';
 import '../sync/media_sync.dart';
-import '../theme/syncroom.dart';
 import 'auto_sync.dart';
 import 'party_session.dart';
 
@@ -17,7 +16,11 @@ class AutoSyncCard extends StatefulWidget {
     required this.session,
     required this.media,
     required this.app,
+    this.offer = true,
   });
+
+  /// Whether to show the way to turn it on. Not worth a tap mid-countdown.
+  final bool offer;
   final PartySession session;
   final MediaSync media;
   final CompanionApp app;
@@ -189,64 +192,135 @@ class _AutoSyncCardState extends State<AutoSyncCard>
     };
   }
 
+  /// Mint in step, butter when it needs a look, quiet otherwise.
+  Color _tone(AutoSync sync, ColorScheme s) => switch (sync.status) {
+    AutoSyncStatus.inSync => s.secondary,
+    AutoSyncStatus.holding ||
+    AutoSyncStatus.noPosition ||
+    AutoSyncStatus.drifted ||
+    AutoSyncStatus.farApart ||
+    AutoSyncStatus.mismatch => s.tertiary,
+    AutoSyncStatus.waiting ||
+    AutoSyncStatus.ready ||
+    AutoSyncStatus.live ||
+    AutoSyncStatus.jumping => s.onSurface,
+  };
+
   @override
   Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
     final sync = _sync;
     if (!_prefs.autoSync) {
-      return TextButton.icon(
-        onPressed: _turnOn,
-        icon: const Icon(Icons.sync_rounded, size: 17),
-        label: Text('Follow my ${widget.app.name}'),
+      if (!widget.offer) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Center(
+          child: TextButton.icon(
+            onPressed: _turnOn,
+            icon: const Icon(Icons.sync_rounded, size: 18),
+            label: Text(
+              'Follow my ${widget.app.name}',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
       );
     }
     if (sync == null) {
       if (_access == null) return const SizedBox.shrink();
-      return _row(
+      return _status(
         'Notification access is off, so the room can’t follow '
         '${widget.app.name}.',
-        [TextButton(onPressed: _openSettings, child: const Text('Settings'))],
+        s.tertiary,
+        icon: Icons.sync_disabled_rounded,
+        action: FilledButton.tonal(
+          onPressed: _openSettings,
+          child: const Text('Settings'),
+        ),
       );
     }
     return ListenableBuilder(
       listenable: Listenable.merge([sync, widget.session]),
-      builder: (context, _) => _row(_describe(sync), [
-        if (!widget.session.isHost &&
-            sync.canJump &&
-            (sync.status == AutoSyncStatus.drifted ||
-                sync.status == AutoSyncStatus.farApart ||
-                sync.status == AutoSyncStatus.mismatch))
-          FilledButton.tonal(
-            onPressed: sync.jump,
-            child: const Text('Jump to the room'),
-          ),
-      ]),
+      builder: (context, _) => _status(
+        _describe(sync),
+        _tone(sync, s),
+        action:
+            !widget.session.isHost &&
+                sync.canJump &&
+                (sync.status == AutoSyncStatus.drifted ||
+                    sync.status == AutoSyncStatus.farApart ||
+                    sync.status == AutoSyncStatus.mismatch)
+            ? FilledButton.tonal(
+                onPressed: sync.jump,
+                child: const Text('Jump to the room'),
+              )
+            : null,
+      ),
     );
   }
 
-  Widget _row(String text, List<Widget> actions) => Padding(
-    padding: const EdgeInsets.only(top: SyncRoom.gutterSm),
-    child: Column(
-      children: [
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            text,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall,
+  Widget _status(
+    String text,
+    Color tone, {
+    IconData icon = Icons.sync_rounded,
+    Widget? action,
+  }) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHigh.withValues(alpha: .6),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 14, 8, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 20, color: tone),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        text,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: tone,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ),
+              // The thing to do sits first when the two need a line each.
+              OverflowBar(
+                alignment: action == null
+                    ? MainAxisAlignment.end
+                    : MainAxisAlignment.spaceBetween,
+                overflowAlignment: OverflowBarAlignment.end,
+                overflowDirection: VerticalDirection.up,
+                spacing: 4,
+                children: [
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: theme.colorScheme.onSurfaceVariant,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: _turnOff,
+                    child: Text('Stop following ${widget.app.name}'),
+                  ),
+                  ?action,
+                ],
+              ),
+              const SizedBox(height: 4),
+            ],
           ),
         ),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 6,
-          children: [
-            ...actions,
-            TextButton(
-              onPressed: _turnOff,
-              child: Text('Stop following ${widget.app.name}'),
-            ),
-          ],
-        ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }

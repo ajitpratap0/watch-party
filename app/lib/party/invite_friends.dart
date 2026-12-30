@@ -216,8 +216,11 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Invite friends', style: theme.textTheme.titleMedium),
-        const SizedBox(height: SyncRoom.gutterSm),
+        Semantics(
+          header: true,
+          child: Text('Invite friends', style: theme.textTheme.titleMedium),
+        ),
+        const SizedBox(height: 4),
         body,
         if (_message != null || _busy)
           Semantics(
@@ -229,16 +232,13 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
           ),
         if (friends.isNotEmpty) ...[
           const SizedBox(height: SyncRoom.gutterSm),
-          Center(
-            child: GlassPillButton(
-              icon: Icons.notifications_active_outlined,
-              label: n == 0
-                  ? 'Send invite'
-                  : n == 1
-                  ? 'Send invite to 1 friend'
-                  : 'Send invites to $n friends',
-              onPressed: n == 0 || _busy ? null : _send,
-            ),
+          GlassPillButton(
+            label: n == 0
+                ? 'Send invite'
+                : n == 1
+                ? 'Send invite to 1 friend'
+                : 'Send invites to $n friends',
+            onPressed: n == 0 || _busy ? null : _send,
           ),
         ],
       ],
@@ -266,10 +266,11 @@ class _FriendTile extends StatelessWidget {
       value: checked,
       onChanged: onChanged == null ? null : (v) => onChanged!(v ?? false),
       contentPadding: EdgeInsets.zero,
-      dense: true,
       controlAffinity: ListTileControlAffinity.trailing,
-      secondary: InitialsAvatar(name: friend.name, size: 32),
-      title: Text(friend.name, style: theme.textTheme.bodyLarge),
+      checkboxShape: const CircleBorder(),
+      horizontalTitleGap: 14,
+      secondary: InitialsAvatar(name: friend.name, size: 40),
+      title: Text(friend.name, style: theme.textTheme.titleMedium),
       subtitle: note == null
           ? null
           : Text(

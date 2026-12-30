@@ -76,10 +76,10 @@ void main() {
       return result.future;
     });
     session.current = false;
-    await tester.tap(find.text('Open in Netflix'));
+    await tester.tap(find.text('Open Netflix'));
     expect(opened, isEmpty);
     session.current = true;
-    await tester.tap(find.text('Open in Netflix'));
+    await tester.tap(find.text('Open Netflix'));
     session.current = false;
     result.complete(false);
     await tester.pump();
@@ -98,7 +98,7 @@ void main() {
           opened.add(url);
           return opened.length == 2;
         });
-        await tester.tap(find.text('Open in Netflix'));
+        await tester.tap(find.text('Open Netflix'));
         await tester.pump();
         expect(opened.map((uri) => uri.toString()), [
           'https://www.netflix.com/title/80100172',
@@ -136,7 +136,7 @@ void main() {
         opened.clear();
         session.loadTitle('${service.prefix}:q-abc');
         await tester.pump();
-        await tester.tap(find.text('Open in ${service.name}'));
+        await tester.tap(find.text('Open ${service.name}'));
         await tester.pump();
         expect(opened, hasLength(2), reason: service.name);
         expect(
@@ -153,7 +153,7 @@ void main() {
     tester,
   ) async {
     await mount(tester, (_) async => false);
-    await tester.tap(find.text('Open in Netflix'));
+    await tester.tap(find.text('Open Netflix'));
     await tester.pump();
     expect(find.text('Couldn’t open Netflix on this device'), findsOneWidget);
   });
@@ -166,7 +166,7 @@ void main() {
     });
     session.loadTitle('pv:q-abc', title: 'Worlds & Wonders');
     await tester.pump();
-    await tester.tap(find.text('Open in Prime Video'));
+    await tester.tap(find.text('Open Prime Video'));
     await tester.pump();
     expect(opened.single.host, 'www.primevideo.com');
     expect(opened.single.queryParameters['phrase'], 'Worlds & Wonders');
@@ -182,7 +182,7 @@ void main() {
           opened.add(url);
           return result.future;
         });
-        await tester.tap(find.text('Open in Netflix'));
+        await tester.tap(find.text('Open Netflix'));
         if (leave) {
           await tester.pumpWidget(const SizedBox.shrink());
         } else {
@@ -214,7 +214,7 @@ void main() {
     expect(find.text('Press play in Netflix now.'), findsOneWidget);
     session.now += 2000;
     await tester.pump(const Duration(milliseconds: 2000));
-    expect(find.text('Room clock running'), findsOneWidget);
+    expect(find.text('Playing'), findsOneWidget);
     expect(find.text('Press play in Netflix now.'), findsNothing);
   });
 }

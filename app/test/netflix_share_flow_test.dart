@@ -214,7 +214,7 @@ void main() {
     // Use the shipped label widths. The square test font wraps both
     // countdown choices onto their own rows at this viewport.
     await tester.runAsync(() async {
-      for (final font in ['NunitoSans', 'SpaceGrotesk']) {
+      for (final font in ['NunitoSans', 'Outfit']) {
         final loader = FontLoader(font)
           ..addFont(rootBundle.load('assets/fonts/$font-Bold.ttf'));
         await loader.load();

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart' show ValueKey;
 import 'package:watch_party/friends/friend_models.dart';
 import 'package:watch_party/links/invite_links.dart';
 import 'package:watch_party/party/join_party_screen.dart';
@@ -56,7 +57,7 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(await figmaScreens()['room_companion']!());
-    expect(find.text('Netflix'), findsWidgets);
+    expect(find.textContaining('watching on Netflix'), findsWidgets);
     final room = tester.widget<RoomView>(find.byType(RoomView));
     final session = room.session as FakeSession;
     session.show(
@@ -73,8 +74,8 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('YouTube'), findsOneWidget);
-    expect(find.text('Netflix'), findsNothing);
+    expect(find.byKey(const ValueKey('youtube-stage')), findsOneWidget);
+    expect(find.textContaining('Netflix'), findsNothing);
   });
 
   for (final MapEntry(key: name, value: build) in figmaScreens().entries) {

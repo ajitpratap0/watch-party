@@ -66,6 +66,13 @@ Font rendering varies across machines, so CI leaves this comparison to the
 reviewer. The sample room has a simulated player. For a playback claim, check
 the native player on a device.
 
+For layout work, the [size check](screenshots/audit_test.dart) saves every
+screen, sheet and dialog as a picture, at any size and text scale:
+
+```sh
+SIZE=844x390 TEXT=1.6 SHOTS=/tmp/shots flutter test screenshots/audit_test.dart
+```
+
 ## Before sending a change
 
 ```sh

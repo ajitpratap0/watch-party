@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../apps/streaming_apps.dart';
 import '../theme/syncroom.dart';
+import 'kernel.dart';
 
 /// Surfaces shared by the room, navigation and forms.
 abstract final class Glass {
@@ -13,7 +14,7 @@ abstract final class Glass {
   static const pill = BorderRadius.all(Radius.circular(999));
 }
 
-/// A single pool of light keeps the focus on the room content.
+/// Light falling from the top keeps the focus on the room content.
 class AmbientBackdrop extends StatelessWidget {
   const AmbientBackdrop({super.key, required this.child});
   final Widget child;
@@ -21,23 +22,51 @@ class AmbientBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment.bottomRight,
-          radius: .82,
-          colors: [
-            Color.alphaBlend(s.tertiary.withValues(alpha: 0.045), s.surface),
-            s.surface,
-          ],
-        ),
+    return ColoredBox(
+      color: s.surface,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              height: 300,
+              width: double.infinity,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      s.brightness == Brightness.dark
+                          ? const Color(0xFF2A1466)
+                          : s.surfaceContainerHigh,
+                      s.surface,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Ripples land on this layer, above the painted light.
+          Material(type: MaterialType.transparency, child: child),
+        ],
       ),
-      child: SizedBox.expand(child: child),
     );
   }
 }
 
-/// Rounded glass surface with a hairline ring.
+/// The backdrop for screens without the shared header, clear of the notch.
+class AmbientSafeArea extends StatelessWidget {
+  const AmbientSafeArea({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      AmbientBackdrop(child: SafeArea(child: child));
+}
+
+/// A filled, rounded surface. Pass [borderColor] only to mark a selection.
 class GlassCard extends StatelessWidget {
   const GlassCard({
     super.key,
@@ -60,9 +89,10 @@ class GlassCard extends StatelessWidget {
     final s = Theme.of(context).colorScheme;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(radius),
-      side: BorderSide(
-        color: borderColor ?? s.onSurface.withValues(alpha: .08),
-      ),
+      side: switch (borderColor) {
+        final color? => BorderSide(color: color, width: 2),
+        null => BorderSide.none,
+      },
     );
     return Material(
       color: color ?? Glass.fill(s),
@@ -85,7 +115,7 @@ class StatusPill extends StatelessWidget {
     super.key,
     this.tone = PillTone.neutral,
     this.icon,
-    this.mono = true,
+    this.mono = false,
   });
   final String label;
   final PillTone tone;
@@ -95,34 +125,18 @@ class StatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
-    final (Color fg, Color bg, Color ring) = switch (tone) {
-      PillTone.neutral => (s.onSurface, Glass.fill(s), Glass.ring),
-      PillTone.mint => (
-        s.secondary,
-        s.secondary.withValues(alpha: 0.15),
-        s.secondary.withValues(alpha: 0.4),
-      ),
-      PillTone.primary => (
-        s.primary,
-        s.primary.withValues(alpha: 0.14),
-        s.primary.withValues(alpha: 0.4),
-      ),
-      PillTone.warn => (
-        s.tertiary,
-        s.tertiary.withValues(alpha: 0.12),
-        s.tertiary.withValues(alpha: 0.4),
-      ),
+    final (Color fg, Color bg) = switch (tone) {
+      PillTone.neutral => (s.onSurface, s.surfaceContainerHigh),
+      PillTone.mint => (s.secondary, s.secondary.withValues(alpha: 0.15)),
+      PillTone.primary => (s.primary, s.primary.withValues(alpha: 0.14)),
+      PillTone.warn => (s.tertiary, s.tertiary.withValues(alpha: 0.12)),
     };
     final style = mono
         ? SyncRoom.monoSmall(fg).copyWith(letterSpacing: 0.6)
-        : Theme.of(context).textTheme.labelMedium?.copyWith(color: fg);
+        : SyncRoom.label(fg).copyWith(letterSpacing: 0.4);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: Glass.pill,
-        border: Border.all(color: ring),
-      ),
+      decoration: BoxDecoration(color: bg, borderRadius: Glass.pill),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -168,8 +182,8 @@ class GlassIconButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: color ?? s.surfaceContainerHigh.withValues(alpha: 0.7),
-        shape: const CircleBorder(side: BorderSide(color: Glass.ring)),
+        color: color ?? s.surfaceContainerHigh,
+        shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onPressed,
@@ -207,18 +221,15 @@ class GlassPillButton extends StatelessWidget {
     final s = theme.colorScheme;
     final fg = onPressed == null ? s.outline : s.onSurface;
     return Material(
-      color: Glass.raised(s),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: s.onSurface.withValues(alpha: .15)),
-      ),
+      color: s.surfaceContainerHigh,
+      shape: const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onPressed,
         child: Container(
-          constraints: BoxConstraints(minHeight: dense ? 36 : 48),
+          constraints: BoxConstraints(minHeight: dense ? 40 : 52),
           padding: EdgeInsets.symmetric(
-            horizontal: dense ? 12 : 16,
+            horizontal: dense ? 14 : 18,
             vertical: dense ? 6 : 10,
           ),
           child: Row(
@@ -226,8 +237,8 @@ class GlassPillButton extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (icon != null) ...[
-                Icon(icon, size: 16, color: fg),
-                const SizedBox(width: 6),
+                Icon(icon, size: dense ? 18 : 20, color: fg),
+                const SizedBox(width: 8),
               ],
               Flexible(
                 child: Text(
@@ -235,7 +246,7 @@ class GlassPillButton extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style:
                       (dense
-                              ? theme.textTheme.labelMedium
+                              ? theme.textTheme.titleSmall
                               : theme.textTheme.labelLarge)
                           ?.copyWith(color: fg),
                 ),
@@ -257,12 +268,7 @@ class GlassDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Color.lerp(s.surface, s.surfaceContainer, .55),
-        border: Border(
-          top: BorderSide(color: s.onSurface.withValues(alpha: .10)),
-        ),
-      ),
+      decoration: BoxDecoration(color: SyncRoom.bar(s)),
       child: SafeArea(
         top: false,
         child: Center(
@@ -280,7 +286,7 @@ class GlassDock extends StatelessWidget {
   }
 }
 
-/// The top bar blends into the first frame of the artwork.
+/// The top bar of the three tabs: a mark or title, and the profile.
 class GlassHeader extends StatelessWidget implements PreferredSizeWidget {
   const GlassHeader({super.key, required this.leading, this.trailing});
   final Widget leading;
@@ -291,24 +297,20 @@ class GlassHeader extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(color: s.surface),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            SyncRoom.pageMargin,
-            8,
-            SyncRoom.pageMargin,
-            8,
-          ),
-          child: Row(
-            children: [
-              Expanded(child: leading),
-              ?trailing,
-            ],
-          ),
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          SyncRoom.pageMargin,
+          8,
+          SyncRoom.pageMargin - 6,
+          8,
+        ),
+        child: Row(
+          children: [
+            Expanded(child: leading),
+            ?trailing,
+          ],
         ),
       ),
     );
@@ -317,28 +319,69 @@ class GlassHeader extends StatelessWidget implements PreferredSizeWidget {
 
 /// Back button and title for pushed screens ("Start watch party").
 class BackTitle extends StatelessWidget {
-  const BackTitle(this.title, {super.key, this.icon = Icons.arrow_back});
+  const BackTitle(
+    this.title, {
+    super.key,
+    this.icon = Icons.arrow_back_rounded,
+    this.onBack,
+    this.trailing,
+    this.showBack = true,
+  });
   final String title;
   final IconData icon;
 
+  /// Defaults to popping the screen.
+  final VoidCallback? onBack;
+  final Widget? trailing;
+  final bool showBack;
+
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      GlassIconButton(
-        icon: icon,
-        size: 48,
-        tooltip: 'Back',
-        onPressed: () => Navigator.of(context).maybePop(),
-      ),
-      const SizedBox(width: SyncRoom.gutterSm),
-      Flexible(
-        child: Text(
-          title,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.titleLarge,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(8, 4, 12, 4),
+    child: Row(
+      children: [
+        if (showBack)
+          IconButton(
+            icon: Icon(icon),
+            tooltip: 'Back',
+            onPressed: onBack ?? () => Navigator.of(context).maybePop(),
+          )
+        else
+          const SizedBox(width: 12, height: 48),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+          ),
         ),
+        ?trailing,
+      ],
+    ),
+  );
+}
+
+/// The padding, scrolling and keyboard room every sheet needs.
+class SheetBody extends StatelessWidget {
+  const SheetBody({super.key, required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        0,
+        20,
+        20 + MediaQuery.viewInsetsOf(context).bottom,
       ),
-    ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    ),
   );
 }
 
@@ -376,7 +419,7 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
-/// Mono caption on the right of a section header (`2 ROOMS`).
+/// Caption on the right of a section header (`2 ROOMS`).
 class MonoLabel extends StatelessWidget {
   const MonoLabel(this.text, {super.key, this.color});
   final String text;
@@ -385,8 +428,8 @@ class MonoLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: SyncRoom.monoSmall(color ?? Theme.of(context).colorScheme.secondary)
-        .copyWith(letterSpacing: 0.6),
+    style: SyncRoom.label(color ?? Theme.of(context).colorScheme.secondary)
+        .copyWith(letterSpacing: 0.4),
   );
 }
 
@@ -403,7 +446,7 @@ class AppBadge extends StatelessWidget {
     alignment: Alignment.center,
     decoration: BoxDecoration(
       color: app.background,
-      borderRadius: BorderRadius.circular(size >= 40 ? 16 : 12),
+      borderRadius: BorderRadius.circular(size * .32),
     ),
     child: Text(
       app.initials,
@@ -411,7 +454,7 @@ class AppBadge extends StatelessWidget {
       style: TextStyle(
         fontFamily: SyncRoom.heading,
         fontWeight: FontWeight.w700,
-        fontSize: size >= 40 ? 16 : 12,
+        fontSize: size * .34,
         color: app.foreground,
       ),
     ),
@@ -435,51 +478,43 @@ class AppTag extends StatelessWidget {
   );
 }
 
-/// Initials avatar with an optional mint "live" ring.
+/// A person: their initial on a popcorn kernel, with an optional ring.
 class InitialsAvatar extends StatelessWidget {
   const InitialsAvatar({
     super.key,
     required this.name,
     this.size = 40,
     this.ring,
+    this.gap,
     this.badge,
   });
   final String name;
   final double size;
   final Color? ring;
+
+  /// The colour behind, when avatars overlap and need telling apart.
+  final Color? gap;
   final Widget? badge;
 
   @override
   Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
     final n = name.trim();
-    final avatar = Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.alphaBlend(
-              (ring ?? s.tertiary).withValues(alpha: .24),
-              s.surface,
+    final avatar = SizedBox.square(
+      dimension: size,
+      child: CustomPaint(
+        painter: KernelPainter(colors: Kernel.coat(n), ring: ring, gap: gap),
+        child: Center(
+          child: Text(
+            n.isEmpty ? '?' : n.characters.first.toUpperCase(),
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+              fontFamily: SyncRoom.heading,
+              fontWeight: FontWeight.w700,
+              fontSize: size * 0.36,
+              height: 1,
+              color: Kernel.ink,
             ),
-            s.surfaceContainerLow,
-          ],
-        ),
-        border: Border.all(color: ring ?? s.outlineVariant, width: 2),
-      ),
-      child: Text(
-        n.isEmpty ? '?' : n.characters.first.toUpperCase(),
-        textScaler: TextScaler.noScaling,
-        style: TextStyle(
-          fontFamily: SyncRoom.heading,
-          fontWeight: FontWeight.w700,
-          fontSize: size * 0.38,
-          color: s.onSurface,
+          ),
         ),
       ),
     );
@@ -518,8 +553,17 @@ class PrimaryPill extends StatelessWidget {
       style: FilledButton.styleFrom(
         backgroundColor: s.primary,
         foregroundColor: s.onPrimary,
-        minimumSize: const Size(0, 48),
+        minimumSize: const Size(0, 52),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        backgroundBuilder: (context, states, child) => Ink(
+          decoration: BoxDecoration(
+            borderRadius: Glass.pill,
+            gradient: states.contains(WidgetState.disabled)
+                ? null
+                : SyncRoom.blush,
+          ),
+          child: child,
+        ),
       ),
       onPressed: busy ? null : onPressed,
       child: Row(
@@ -534,7 +578,7 @@ class PrimaryPill extends StatelessWidget {
               ),
             )
           else if (icon != null)
-            Icon(icon, size: 18),
+            Icon(icon, size: 20),
           if (busy || icon != null) const SizedBox(width: 8),
           Flexible(
             child: Text(
@@ -546,6 +590,35 @@ class PrimaryPill extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Full-width button for something that can't be undone.
+class DangerButton extends StatelessWidget {
+  const DangerButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+  });
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return TextButton.icon(
+      style: TextButton.styleFrom(
+        foregroundColor: s.error,
+        backgroundColor: s.error.withValues(alpha: .1),
+        minimumSize: const Size(0, 52),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      ),
+      onPressed: onPressed,
+      icon: icon == null ? null : Icon(icon, size: 20),
+      label: Text(label, textAlign: TextAlign.center),
     );
   }
 }
@@ -580,12 +653,7 @@ class GlassField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
-    final ring = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
-      borderSide: BorderSide(color: s.outline),
-    );
-    return TextField(
+    final field = TextField(
       controller: controller,
       enabled: enabled,
       onSubmitted: onSubmitted,
@@ -595,24 +663,19 @@ class GlassField extends StatelessWidget {
       style: style,
       decoration: InputDecoration(
         hintText: hint,
-        labelText: label,
-        floatingLabelBehavior: label == null
-            ? FloatingLabelBehavior.auto
-            : FloatingLabelBehavior.always,
-        isDense: true,
-        fillColor: Glass.fill(s),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 12,
-        ),
-        prefixIcon: icon == null ? null : Icon(icon, size: 18),
+        prefixIcon: icon == null ? null : Icon(icon, size: 20),
         suffixIcon: suffix,
-        border: ring,
-        enabledBorder: ring,
-        disabledBorder: ring,
-        focusedBorder: ring.copyWith(borderSide: BorderSide(color: s.primary)),
       ),
     );
+    final name = label;
+    if (name == null) return field;
+    final labelled = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [FieldLabel(name), field],
+    );
+    // Read the label with its field, unless the field has its own button.
+    return suffix == null ? MergeSemantics(child: labelled) : labelled;
   }
 }
 
@@ -622,10 +685,30 @@ class FieldLabel extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 4),
-    child: Text(text, style: Theme.of(context).textTheme.labelMedium),
-  );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // "(optional)" is an aside, so it steps back.
+    final at = text.indexOf(' (optional)');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text.rich(
+        TextSpan(
+          text: at < 0 ? text : text.substring(0, at),
+          children: [
+            if (at >= 0)
+              TextSpan(
+                text: text.substring(at),
+                style: TextStyle(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+          ],
+        ),
+        style: theme.textTheme.titleSmall,
+      ),
+    );
+  }
 }
 
 /// Muted helper text under a field.
@@ -638,7 +721,7 @@ class HelperText extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.only(top: 8),
       child: Text(
         text,
         style: theme.textTheme.bodySmall?.copyWith(
@@ -647,4 +730,246 @@ class HelperText extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Rows that belong together share one surface, split by hairlines.
+class GroupCard extends StatelessWidget {
+  const GroupCard({super.key, required this.children, this.indent = 76});
+  final List<Widget> children;
+
+  /// Lines start where the text does, clear of the avatar or icon.
+  final double indent;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return GlassCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (index, child) in children.indexed) ...[
+            if (index > 0)
+              Divider(
+                height: 1,
+                thickness: 1,
+                indent: indent,
+                color: s.onSurface.withValues(alpha: .06),
+              ),
+            child,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// One row of a [GroupCard] or a sheet.
+class ListRow extends StatelessWidget {
+  const ListRow({
+    super.key,
+    this.leading,
+    required this.title,
+    this.subtitle,
+    this.subtitleColor,
+    this.trailing,
+    this.onTap,
+    this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+  });
+  final Widget? leading;
+  final String title;
+  final String? subtitle;
+  final Color? subtitleColor;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final row = Padding(
+      padding: padding,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Row(
+          children: [
+            if (leading case final leading?) ...[
+              leading,
+              const SizedBox(width: 14),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(title, style: theme.textTheme.titleMedium),
+                  if (subtitle case final subtitle?) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: subtitleColor ?? s.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (trailing case final trailing?) ...[
+              const SizedBox(width: 8),
+              trailing,
+            ],
+          ],
+        ),
+      ),
+    );
+    final tap = onTap;
+    if (tap == null) return MergeSemantics(child: row);
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: InkWell(onTap: tap, child: row),
+      ),
+    );
+  }
+}
+
+/// A setting inside a [GroupCard].
+class ToggleRow extends StatelessWidget {
+  const ToggleRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    required this.value,
+    this.onChanged,
+  });
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SwitchListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      secondary: IconTile(icon),
+      horizontalTitleGap: 14,
+      title: Text(title, style: theme.textTheme.titleMedium),
+      subtitle: switch (subtitle) {
+        final text? => Text(
+          text,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        null => null,
+      },
+      value: value,
+      onChanged: onChanged,
+    );
+  }
+}
+
+/// The rounded tile behind an icon at the start of a settings row.
+class IconTile extends StatelessWidget {
+  const IconTile(this.icon, {super.key});
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 40,
+    height: 40,
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(13),
+    ),
+    child: Icon(
+      icon,
+      size: 20,
+      color: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFFD9C8FF)
+          : null,
+    ),
+  );
+}
+
+/// The top of every sheet: its name, an optional note and a close button.
+class SheetHeader extends StatelessWidget {
+  const SheetHeader(this.title, {super.key, this.note, this.onClose});
+  final String title;
+  final String? note;
+
+  /// Defaults to popping the sheet.
+  final VoidCallback? onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Semantics(
+                  header: true,
+                  child: Text(title, style: theme.textTheme.headlineSmall),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Transform.translate(
+              offset: const Offset(6, 0),
+              child: IconButton(
+                tooltip: 'Close',
+                onPressed: onClose ?? () => Navigator.of(context).maybePop(),
+                icon: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHigh,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.close_rounded, size: 20),
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (note case final note?) ...[
+          const SizedBox(height: 4),
+          Text(
+            note,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// How a screen divides its space. Widths follow Material's window classes,
+/// so a foldable, a split screen and a tablet are all judged by the room
+/// they give the app and not by the kind of device.
+abstract final class Layout {
+  /// Navigation moves to the side: tablets, open foldables, and phones held
+  /// sideways, where a bottom bar would take a quarter of the height.
+  static bool rail(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return size.width >= 600;
+  }
+
+  /// Two columns of content fit side by side.
+  static bool twoPane(double width, BuildContext context) =>
+      width >= 640 && MediaQuery.textScalerOf(context).scale(14) <= 21;
 }

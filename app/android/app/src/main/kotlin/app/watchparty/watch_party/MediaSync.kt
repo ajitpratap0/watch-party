@@ -218,6 +218,7 @@ class MediaSync(private val context: Context, messenger: BinaryMessenger) :
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
         val builder = Notification.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_media_play)
+            .setColor(context.getColor(R.color.yapcorn_mine))
             .setContentTitle(text)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)

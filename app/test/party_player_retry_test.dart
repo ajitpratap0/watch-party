@@ -422,7 +422,7 @@ void main() {
         delayed.completeError(PlatformException(code: 'retired-seek'));
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));
-        expect(find.text('Calibrating clock…'), findsOneWidget);
+        expect(find.text('Matching clocks…'), findsOneWidget);
         expect(player.targets, hasLength(1));
         expect(player.plays, 0);
         expect(player.pauses, 0);
@@ -712,11 +712,11 @@ void main() {
     final room = _RoomHarness([_Player(), replacement]);
     await room.mount(tester, playing: true);
     final retry = await room.offer(tester);
-    expect(find.textContaining('Synced •'), findsNothing);
+    expect(find.textContaining('Synced ·'), findsNothing);
     expect(find.text('Checking playback…'), findsOneWidget);
     retry();
     await tester.pump();
-    expect(find.textContaining('Synced •'), findsNothing);
+    expect(find.textContaining('Synced ·'), findsNothing);
     final reading = Completer<double>();
     replacement.pendingRead = reading.future;
     replacement.emit(PlayerState.playing);
@@ -737,20 +737,20 @@ void main() {
     );
     sample(5000);
     await tester.pump(const Duration(seconds: 1));
-    expect(find.textContaining('Synced •'), findsNothing);
+    expect(find.textContaining('Synced ·'), findsNothing);
     sample(0);
     await tester.pump(const Duration(seconds: 1));
-    expect(find.textContaining('Synced •'), findsOneWidget);
+    expect(find.textContaining('Synced ·'), findsOneWidget);
     room.client.clock.reset();
     room.client.statuses.add(ConnectionStatus.reconnecting);
     room.client.statuses.add(ConnectionStatus.connected);
     room.welcome(playing: true, version: 2);
     await tester.pump();
-    expect(find.textContaining('Synced •'), findsNothing);
+    expect(find.textContaining('Synced ·'), findsNothing);
     room.client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
     room.client.incoming.add(const Pong(clientSent: 0, serverTime: 0));
     await tester.pump(const Duration(seconds: 1));
-    expect(find.textContaining('Synced •'), findsNothing);
+    expect(find.textContaining('Synced ·'), findsNothing);
     expect(stats.samples, hasLength(2));
     await room.dispose(tester);
     reading.complete(245);
@@ -764,9 +764,9 @@ void main() {
       final room = _RoomHarness([_Player()]);
       room.client.clock.reset();
       await room.mount(tester, playing: playing);
-      expect(find.text('Calibrating clock…'), findsOneWidget);
-      expect(find.textContaining('Synced •'), findsNothing);
-      expect(find.textContaining('Paused •'), findsNothing);
+      expect(find.text('Matching clocks…'), findsOneWidget);
+      expect(find.textContaining('Synced ·'), findsNothing);
+      expect(find.textContaining('Paused ·'), findsNothing);
       final session = tester.widget<RoomView>(find.byType(RoomView)).session;
       var notifications = 0;
       session.addListener(() => notifications++);
@@ -777,9 +777,9 @@ void main() {
 
       pong();
       await tester.pump();
-      expect(find.text('Calibrating clock…'), findsNothing);
+      expect(find.text('Matching clocks…'), findsNothing);
       expect(
-        find.textContaining(playing ? 'Checking playback' : 'Paused •'),
+        find.textContaining(playing ? 'Checking playback' : 'Paused ·'),
         findsOneWidget,
       );
       expect(notifications, 1);
@@ -795,11 +795,11 @@ void main() {
       room.client.statuses.add(ConnectionStatus.connected);
       room.welcome(playing: playing, version: 2);
       await tester.pump();
-      expect(find.text('Calibrating clock…'), findsOneWidget);
+      expect(find.text('Matching clocks…'), findsOneWidget);
       final beforePong = notifications;
       pong();
       await tester.pump();
-      expect(find.text('Calibrating clock…'), findsNothing);
+      expect(find.text('Matching clocks…'), findsNothing);
       expect(notifications, beforePong + 1);
       await room.dispose(tester);
     });

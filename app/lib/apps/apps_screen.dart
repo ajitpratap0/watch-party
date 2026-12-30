@@ -8,8 +8,16 @@ import 'streaming_apps.dart';
 /// Streaming apps saved as preferences on this phone.
 ///
 /// Viewers control playback in their own apps during the shared countdown.
-class AppsScreen extends StatelessWidget {
+class AppsScreen extends StatefulWidget {
   const AppsScreen({super.key});
+
+  @override
+  State<AppsScreen> createState() => _AppsScreenState();
+}
+
+class _AppsScreenState extends State<AppsScreen> {
+  // A row keeps its keyboard focus when saving moves it to the other list.
+  final _rows = {for (final app in StreamingApp.all) app: GlobalKey()};
 
   @override
   Widget build(BuildContext context) {
@@ -20,47 +28,80 @@ class AppsScreen extends StatelessWidget {
     final available = StreamingApp.all
         .where((a) => !prefs.isLinked(a))
         .toList();
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        SyncRoom.pageMargin,
-        SyncRoom.gutterLg,
-        SyncRoom.pageMargin,
-        SyncRoom.gutterXl,
-      ),
+    final note = theme.textTheme.bodyMedium?.copyWith(
+      color: s.onSurfaceVariant,
+    );
+    final saved = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionHeader(
-          'Your streaming apps',
-          large: MediaQuery.textScalerOf(context).scale(14) <= 21,
-        ),
-        Text(
-          'YouTube plays here. For other services, use the shared countdown and press Play in your own app.',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: s.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: SyncRoom.section),
         const SectionHeader('Saved on this phone'),
-        for (final app in linked)
-          _AppRow(key: ValueKey(app.id), app: app, saved: true),
-        if (available.isNotEmpty) ...[
-          const SizedBox(height: SyncRoom.section),
-          const SectionHeader('More apps to save'),
-          Text(
-            'Save a shortcut on this phone without connecting a streaming account. Each person needs their own subscription where required.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: s.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: SyncRoom.gutterMd),
-          for (final app in available)
-            _AppRow(key: ValueKey(app.id), app: app, saved: false),
-        ],
-        const SizedBox(height: SyncRoom.gutterLg),
-        Text(
-          'Yapcorn never asks for your streaming passwords.',
-          style: theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant),
+        GroupCard(
+          children: [
+            for (final app in linked)
+              _AppRow(key: _rows[app], app: app, saved: true),
+          ],
         ),
       ],
+    );
+    final more = available.isEmpty
+        ? null
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SectionHeader('More apps to save'),
+              GroupCard(
+                children: [
+                  for (final app in available)
+                    _AppRow(key: _rows[app], app: app, saved: false),
+                ],
+              ),
+              const SizedBox(height: SyncRoom.gutterMd),
+              Text(
+                'Save a shortcut on this phone without connecting a streaming account. Each person needs their own subscription where required.',
+                style: note?.copyWith(fontSize: 13, height: 1.4),
+              ),
+            ],
+          );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = Layout.twoPane(box.maxWidth, context) && more != null;
+        final margin = Layout.rail(context)
+            ? SyncRoom.gutterXl
+            : SyncRoom.pageMargin;
+        return ListView(
+          padding: EdgeInsets.fromLTRB(margin, 4, margin, SyncRoom.gutterXl),
+          children: [
+            Text(
+              'YouTube plays here. For other services, use the shared countdown and press Play in your own app.',
+              style: note,
+            ),
+            const SizedBox(height: SyncRoom.section),
+            if (wide)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: saved),
+                  const SizedBox(width: SyncRoom.gutterXl),
+                  Expanded(child: more),
+                ],
+              )
+            else ...[
+              saved,
+              if (more != null) ...[
+                const SizedBox(height: SyncRoom.section),
+                more,
+              ],
+            ],
+            const SizedBox(height: SyncRoom.gutterLg),
+            Text(
+              'Yapcorn never asks for your streaming passwords.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: s.onSurfaceVariant,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -77,31 +118,28 @@ class _AppRow extends StatelessWidget {
     final s = theme.colorScheme;
     final stacked = MediaQuery.textScalerOf(context).scale(14) > 21;
     final subtitle = app.playsInApp
-        ? 'Ready • plays inside Yapcorn'
+        ? 'Plays inside Yapcorn'
         : saved
-        ? 'Saved • play in your own app'
-        : 'Watch in your app';
+        ? 'Play in your own app'
+        : 'Save a shortcut';
     final action = saved
         ? 'Remove ${app.name} from saved apps'
         : 'Save ${app.name} on this phone';
     final row = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 6, 10),
       child: Row(
         children: [
-          if (!stacked) ...[
-            AppBadge(app),
-            const SizedBox(width: SyncRoom.gutterLg),
-          ],
+          if (!stacked) ...[AppBadge(app), const SizedBox(width: 14)],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(app.name, style: theme.textTheme.titleMedium),
-                const SizedBox(height: 3),
+                const SizedBox(height: 2),
                 Text(
                   subtitle,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: app.playsInApp ? s.secondary : s.onSurfaceVariant,
+                    color: s.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -111,11 +149,12 @@ class _AppRow extends StatelessWidget {
           SizedBox.square(
             dimension: 48,
             child: app.playsInApp
-                ? Icon(Icons.check_circle, color: s.secondary, size: 20)
+                ? Icon(Icons.check_circle_rounded, color: s.secondary, size: 22)
                 : Icon(
                     saved
                         ? Icons.bookmark_rounded
                         : Icons.bookmark_add_outlined,
+                    size: 22,
                     color: saved ? s.primary : s.onSurfaceVariant,
                   ),
           ),
@@ -135,11 +174,7 @@ class _AppRow extends StatelessWidget {
       excludeSemantics: true,
       child: Tooltip(
         message: action,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
-          onTap: toggle,
-          child: row,
-        ),
+        child: InkWell(onTap: toggle, child: row),
       ),
     );
   }

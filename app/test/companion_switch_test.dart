@@ -50,11 +50,9 @@ class _Session extends FakeSession {
 }
 
 void main() {
-  void expectManualReset(WidgetTester tester, String appName) {
+  void expectManualReset(WidgetTester tester) {
     expect(
-      find.text(
-        'Match your manual time to $appName before starting the countdown.',
-      ),
+      find.text('Match your time, then count everyone in.'),
       findsOneWidget,
     );
     final manual = tester.widget<Text>(find.byKey(const ValueKey('my-clock')));
@@ -77,7 +75,7 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('Manual time'));
+    await tester.tap(find.text('My time'));
     await tester.pump();
     return session;
   }
@@ -118,7 +116,7 @@ void main() {
         await tester.enterText(find.byType(TextField), '4218');
         await tester.pump();
         final confirm = tester
-            .widget<TextButton>(find.widgetWithText(TextButton, 'Use time'))
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Use time'))
             .onPressed!;
         switch (change) {
           case 'episode':
@@ -166,10 +164,7 @@ void main() {
 
       session.showTitle(next, version: 2);
       await tester.pump();
-      expectManualReset(
-        tester,
-        next.startsWith('pv:') ? 'Prime Video' : 'Netflix',
-      );
+      expectManualReset(tester);
       await tester.tap(find.text('I’m here'));
       await tester.tap(find.textContaining('Start 3-2-1'));
       expect(session.reports, [10, 0]);
@@ -187,7 +182,7 @@ void main() {
     await tester.pump();
     session.showTitle('nf:first', title: 'Episode 2', version: 2);
     await tester.pump();
-    expectManualReset(tester, 'Netflix');
+    expectManualReset(tester);
     await tester.tap(find.text('I’m here'));
     expect(session.reports, [0]);
   });
@@ -253,6 +248,6 @@ void main() {
     session.showTitle('nf:second', playing: true);
     await tester.pump();
     expect(find.text('Play!'), findsNothing);
-    expect(find.text('Room clock running'), findsOneWidget);
+    expect(find.text('Playing'), findsOneWidget);
   });
 }

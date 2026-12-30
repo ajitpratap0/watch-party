@@ -74,9 +74,7 @@ void main() {
   }
 
   final chatField = find.byWidgetPredicate(
-    (w) =>
-        w is TextField &&
-        w.decoration?.hintText == 'Say something to the crew…',
+    (w) => w is TextField && w.decoration?.hintText == 'Message the crew…',
   );
 
   for (final keyboard in [false, true]) {

@@ -12,6 +12,7 @@ import '../safety/person_sheet.dart';
 import '../sync/protocol.dart' show Member;
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
+import '../ui/kernel.dart';
 import 'friend_models.dart';
 import 'friends_repository.dart';
 
@@ -36,23 +37,26 @@ void showRoomHistory(BuildContext context) {
             shrinkWrap: true,
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
             children: [
-              const SectionHeader('Recent rooms'),
+              const SheetHeader(
+                'Recent rooms',
+                note: 'Forgetting a room only removes it from this phone.',
+              ),
+              const SizedBox(height: SyncRoom.gutterSm),
               if (rooms.isEmpty) const Text('No recent rooms on this phone.'),
               for (final room in rooms)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(prefs.recentRoomLabel(room)),
+                  title: Text(
+                    prefs.recentRoomLabel(room),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                   trailing: IconButton(
                     tooltip: 'Forget ${prefs.recentRoomLabel(room)}',
                     onPressed: () =>
                         _forgetShortcut(context, prefs, room, generation),
-                    icon: const Icon(Icons.bookmark_remove_outlined),
+                    icon: const Icon(Icons.delete_outline_rounded),
                   ),
                 ),
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Done'),
-              ),
             ],
           );
         },
@@ -293,229 +297,232 @@ class _FriendsScreenState extends State<FriendsScreen>
     final generation = prefs.accountGeneration;
     final data = _repo.data;
     final watching = data?.watching ?? const <Friend>[];
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(
-        SyncRoom.pageMargin,
-        SyncRoom.gutterLg,
-        SyncRoom.pageMargin,
-        SyncRoom.gutterXl,
-      ),
-      children: [
-        const SectionHeader('Your crew', large: true),
-        const SizedBox(height: SyncRoom.gutterSm),
-        if (data != null)
-          _CodeCard(code: data.code, onAdd: _addFriend)
-        else
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _FriendPillButton(
-              icon: Icons.person_add_alt,
-              label: 'Add friend',
-              onPressed: _addFriend,
-            ),
+    final note = theme.textTheme.bodyMedium?.copyWith(
+      color: s.onSurfaceVariant,
+    );
+    final yours = [
+      if (data != null)
+        _CodeCard(code: data.code, onAdd: _addFriend)
+      else
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: _FriendPillButton(
+            icon: Icons.person_add_rounded,
+            label: 'Add friend',
+            onPressed: _addFriend,
           ),
-        if (_repo.error != null) ...[
-          const SizedBox(height: SyncRoom.gutterSm),
-          GlassCard(
-            child: Row(
-              children: [
-                Icon(Icons.cloud_off, color: s.error, size: 20),
-                const SizedBox(width: SyncRoom.gutterMd),
-                Expanded(
-                  child: Text(
-                    _repo.error!,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: s.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => _repo.refresh(force: true),
-                  child: const Text('Retry'),
-                ),
-              ],
-            ),
-          ),
-        ],
-        if (data != null && data.incoming.isNotEmpty) ...[
-          const SizedBox(height: SyncRoom.section),
-          SectionHeader(
-            'Friend requests',
-            trailing: MonoLabel('${data.incoming.length} NEW'),
-          ),
-          for (final r in data.incoming)
-            _PersonRow(
-              name: r.name,
-              subtitle: 'Sent a friend request',
-              actions: [
-                Semantics(
-                  container: true,
-                  button: true,
-                  label: 'Block or report ${r.name}',
-                  child: GlassIconButton(
-                    size: 48,
-                    icon: Icons.shield_outlined,
-                    tooltip: 'Block or report',
-                    onPressed: () => _safety(r.id, r.name),
-                  ),
-                ),
-                _FriendPillButton(
-                  label: 'Decline',
-                  semanticsLabel: 'Decline friend request from ${r.name}',
-                  onPressed: () => _run(_repo.remove(r.id)),
-                ),
-                _SmallFilled(
-                  label: 'Accept',
-                  semanticsLabel: 'Accept friend request from ${r.name}',
-                  onPressed: () => _run(_repo.accept(r.id)),
-                ),
-              ],
-            ),
-        ],
-        if (data != null || _repo.error == null) ...[
-          const SizedBox(height: SyncRoom.section),
-          SectionHeader(
-            'Friends',
-            trailing: data == null
-                ? null
-                : MonoLabel(
-                    watching.isEmpty
-                        ? '${data.friends.length} FRIENDS'
-                        : '${watching.length} LIVE',
-                  ),
-          ),
-        ],
-        if (data == null && _repo.error == null)
-          const Padding(
-            padding: EdgeInsets.all(SyncRoom.gutterLg),
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else if (data != null && data.friends.isEmpty)
-          GlassCard(
-            padding: const EdgeInsets.all(SyncRoom.gutterLg),
-            child: Text(
-              'No friends yet. Share your code, or add a friend with '
-              'theirs, to see what they’re watching and jump in.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: s.onSurfaceVariant,
-              ),
-            ),
-          ),
-        for (final f in data?.friends ?? const <Friend>[])
-          _FriendRow(
-            friend: f,
-            joining: switch (f.presence) {
-              Watching(:final partyId) => _joining == partyId,
-              Offline() => false,
-            },
-            announceBusy: _joiningFriendId == f.id,
-            onJoin: switch (f.presence) {
-              Watching(:final partyId) => () => _join(
-                partyId,
-                generation,
-                friendId: f.id,
-              ),
-              Offline() => null,
-            },
-            onRemove: () => _confirmRemove(f),
-          ),
-        if (data != null && data.outgoing.isNotEmpty) ...[
-          const SizedBox(height: SyncRoom.section),
-          SectionHeader(
-            'Sent requests',
-            trailing: MonoLabel('${data.outgoing.length} WAITING'),
-          ),
-          for (final r in data.outgoing)
-            _PersonRow(
-              name: r.name,
-              subtitle: 'Request sent',
-              actions: [
-                _FriendPillButton(
-                  label: 'Cancel',
-                  semanticsLabel: 'Cancel friend request to ${r.name}',
-                  onPressed: () => _run(_repo.remove(r.id)),
-                ),
-              ],
-            ),
-        ],
-        const SizedBox(height: SyncRoom.section),
-        SectionHeader(
-          'Rooms you’ve watched in',
-          trailing: MonoLabel('${rooms.length} ROOMS'),
         ),
-        if (rooms.isEmpty)
-          GlassCard(
-            padding: const EdgeInsets.all(SyncRoom.gutterLg),
-            child: Text(
-              'Rooms you start or join show up here, so you can hop back '
-              'in with one tap.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: s.onSurfaceVariant,
-              ),
-            ),
-          ),
-        for (final r in rooms)
-          _PersonRow(
-            name: prefs.recentRoomLabel(r),
-            subtitle: 'Room ${r.code}',
-            mono: true,
-            ring: s.secondary,
-            actions: [
-              _SmallFilled(
-                label: 'Join',
-                semanticsLabel: 'Join ${prefs.recentRoomLabel(r)}',
-                busy: _joining == r.code,
-                busyLabel: 'Joining ${prefs.recentRoomLabel(r)}',
-                announceBusy: _joiningFriendId == null,
-                onPressed: () => _join(r.code, generation),
-              ),
-              Semantics(
-                container: true,
-                label: 'Forget ${prefs.recentRoomLabel(r)}',
-                button: true,
-                child: GlassIconButton(
-                  size: 48,
-                  icon: Icons.bookmark_remove_outlined,
-                  tooltip: 'Forget ${prefs.recentRoomLabel(r)}',
-                  onPressed: () => _confirmForget(r, generation),
-                ),
+      if (_repo.error != null) ...[
+        const SizedBox(height: SyncRoom.gutterMd),
+        GlassCard(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 4, 8),
+          child: Row(
+            children: [
+              Icon(Icons.cloud_off_rounded, color: s.error, size: 20),
+              const SizedBox(width: SyncRoom.gutterMd),
+              Expanded(child: Text(_repo.error!, style: note)),
+              TextButton(
+                onPressed: () => _repo.refresh(force: true),
+                child: const Text('Retry'),
               ),
             ],
           ),
-        if (data != null) ...[
-          const SizedBox(height: SyncRoom.section),
-          GlassCard(
-            padding: const EdgeInsets.all(SyncRoom.gutterLg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Invite a friend', style: theme.textTheme.titleLarge),
-                const SizedBox(height: 6),
-                const Text(
-                  'They can enter your friend code in Friends → Add friend. Room invitations are separate.',
-                ),
-                const SizedBox(height: 12),
-                _FriendPillButton(
-                  icon: Icons.content_copy,
-                  label: 'Copy friend invite',
-                  onPressed: () {
-                    Clipboard.setData(
-                      ClipboardData(
-                        text: FriendsScreen.inviteText(
-                          widget.userName,
-                          code: data.code,
-                        ),
-                      ),
-                    );
-                    _toast('Friend invite copied');
-                  },
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ],
+      if (data != null && data.incoming.isNotEmpty) ...[
+        const SizedBox(height: SyncRoom.section),
+        SectionHeader(
+          'Friend requests',
+          trailing: _Count('${data.incoming.length} new'),
+        ),
+        GroupCard(
+          children: [
+            for (final r in data.incoming)
+              _PersonRow(
+                name: r.name,
+                subtitle: 'Sent a friend request',
+                actions: [
+                  _FriendPillButton(
+                    label: 'Decline',
+                    semanticsLabel: 'Decline friend request from ${r.name}',
+                    onPressed: () => _run(_repo.remove(r.id)),
+                  ),
+                  _SmallFilled(
+                    label: 'Accept',
+                    semanticsLabel: 'Accept friend request from ${r.name}',
+                    onPressed: () => _run(_repo.accept(r.id)),
+                  ),
+                  _QuietIcon(
+                    icon: Icons.shield_outlined,
+                    label: 'Block or report ${r.name}',
+                    tooltip: 'Block or report',
+                    onPressed: () => _safety(r.id, r.name),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    ];
+    final crew = [
+      if (data != null || _repo.error == null)
+        SectionHeader(
+          'Friends',
+          trailing: data == null || watching.isEmpty
+              ? null
+              : _Count('${watching.length} watching', live: true),
+        ),
+      if (data == null && _repo.error == null)
+        const Padding(
+          padding: EdgeInsets.all(SyncRoom.gutterLg),
+          child: Center(child: CircularProgressIndicator()),
+        )
+      else if (data != null && data.friends.isEmpty)
+        const _NoFriends(),
+      if (data != null && data.friends.isNotEmpty)
+        GroupCard(
+          children: [
+            for (final f in data.friends)
+              _FriendRow(
+                friend: f,
+                joining: switch (f.presence) {
+                  Watching(:final partyId) => _joining == partyId,
+                  Offline() => false,
+                },
+                announceBusy: _joiningFriendId == f.id,
+                onJoin: switch (f.presence) {
+                  Watching(:final partyId) => () => _join(
+                    partyId,
+                    generation,
+                    friendId: f.id,
+                  ),
+                  Offline() => null,
+                },
+                onRemove: () => _confirmRemove(f),
+              ),
+          ],
+        ),
+      if (data != null && data.outgoing.isNotEmpty) ...[
+        const SizedBox(height: SyncRoom.section),
+        const SectionHeader('Sent requests'),
+        GroupCard(
+          children: [
+            for (final r in data.outgoing)
+              _PersonRow(
+                name: r.name,
+                subtitle: 'Waiting for them to accept',
+                actions: [
+                  _FriendPillButton(
+                    label: 'Cancel',
+                    semanticsLabel: 'Cancel friend request to ${r.name}',
+                    onPressed: () => _run(_repo.remove(r.id)),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    ];
+    final history = [
+      const SectionHeader('Rooms you’ve watched in'),
+      if (rooms.isEmpty)
+        Text(
+          'Rooms you start or join show up here, so you can hop back '
+          'in with one tap.',
+          style: note,
+        )
+      else
+        GroupCard(
+          indent: 16,
+          children: [
+            for (final r in rooms)
+              _PersonRow(
+                name: prefs.recentRoomLabel(r),
+                subtitle: 'Room ${r.code}',
+                person: false,
+                actions: [
+                  _SmallFilled(
+                    label: 'Join',
+                    semanticsLabel: 'Join ${prefs.recentRoomLabel(r)}',
+                    busy: _joining == r.code,
+                    busyLabel: 'Joining ${prefs.recentRoomLabel(r)}',
+                    announceBusy: _joiningFriendId == null,
+                    onPressed: () => _join(r.code, generation),
+                  ),
+                  _QuietIcon(
+                    icon: Icons.delete_outline_rounded,
+                    label: 'Forget ${prefs.recentRoomLabel(r)}',
+                    tooltip: 'Forget ${prefs.recentRoomLabel(r)}',
+                    onPressed: () => _confirmForget(r, generation),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      if (data != null) ...[
+        const SizedBox(height: SyncRoom.section),
+        GlassCard(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Invite a friend', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 4),
+              Text(
+                'They tap Add friend here and enter your code. Room invitations are separate.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: s.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 14),
+              _FriendPillButton(
+                icon: Icons.content_copy_rounded,
+                label: 'Copy friend invite',
+                onPressed: () {
+                  Clipboard.setData(
+                    ClipboardData(
+                      text: FriendsScreen.inviteText(
+                        widget.userName,
+                        code: data.code,
+                      ),
+                    ),
+                  );
+                  _toast('Friend invite copied');
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
+    ];
+    const gap = SizedBox(height: SyncRoom.section);
+    Widget column(List<Widget> children) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = Layout.twoPane(box.maxWidth, context);
+        final margin = Layout.rail(context)
+            ? SyncRoom.gutterXl
+            : SyncRoom.pageMargin;
+        return ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(margin, 4, margin, SyncRoom.gutterXl),
+          children: wide
+              ? [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: column(crew)),
+                      const SizedBox(width: SyncRoom.gutterXl),
+                      Expanded(child: column([...yours, gap, ...history])),
+                    ],
+                  ),
+                ]
+              : [...yours, gap, ...crew, gap, ...history],
+        );
+      },
     );
   }
 
@@ -577,7 +584,11 @@ class _FriendsScreenState extends State<FriendsScreen>
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Keep'),
           ),
-          TextButton(
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Remove'),
           ),
@@ -618,6 +629,7 @@ class _CodeCard extends StatelessWidget {
     final s = theme.colorScheme;
     final stacked = _stackActions(context);
     return GlassCard(
+      padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
       child: Flex(
         direction: stacked ? Axis.vertical : Axis.horizontal,
         mainAxisSize: MainAxisSize.min,
@@ -628,10 +640,11 @@ class _CodeCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'YOUR FRIEND CODE',
-                  style: SyncRoom.monoSmall(s.onSurfaceVariant),
+                  'Your friend code',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: s.onSurfaceVariant,
+                  ),
                 ),
-                const SizedBox(height: 2),
                 Row(
                   children: [
                     Flexible(
@@ -650,7 +663,11 @@ class _CodeCard extends StatelessWidget {
                         minWidth: 48,
                         minHeight: 48,
                       ),
-                      icon: const Icon(Icons.content_copy, size: 18),
+                      icon: Icon(
+                        Icons.content_copy_rounded,
+                        size: 18,
+                        color: s.onSurfaceVariant,
+                      ),
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: code));
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -664,7 +681,7 @@ class _CodeCard extends StatelessWidget {
             ),
           ),
           _FriendPillButton(
-            icon: Icons.person_add_alt,
+            icon: Icons.person_add_rounded,
             label: 'Add friend',
             onPressed: onAdd,
           ),
@@ -690,12 +707,10 @@ class _FriendRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
     final live = friend.watching;
     return _PersonRow(
       name: friend.name,
       subtitle: presenceLabel(friend.presence),
-      ring: live ? s.secondary : null,
       live: live,
       onLongPress: onRemove,
       actions: [
@@ -716,16 +731,11 @@ class _FriendRow extends StatelessWidget {
             announceBusy: announceBusy,
           ),
         if (onRemove != null)
-          Semantics(
-            container: true,
-            button: true,
+          _QuietIcon(
+            icon: Icons.person_remove_outlined,
             label: 'Remove ${friend.name} from friends',
-            child: GlassIconButton(
-              size: 48,
-              icon: Icons.person_remove_outlined,
-              tooltip: 'Remove friend',
-              onPressed: onRemove,
-            ),
+            tooltip: 'Remove friend',
+            onPressed: onRemove,
           ),
       ],
     );
@@ -737,101 +747,199 @@ class _PersonRow extends StatelessWidget {
     required this.name,
     required this.subtitle,
     this.actions = const [],
-    this.ring,
     this.live = false,
-    this.mono = false,
+    this.person = true,
     this.onLongPress,
   });
   final String name;
   final String subtitle;
   final List<Widget> actions;
-  final Color? ring;
   final bool live;
-  final bool mono;
+
+  /// Rooms use the same row, without someone's popcorn beside them.
+  final bool person;
   final VoidCallback? onLongPress;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      LayoutBuilder(builder: (context, box) => _row(context, box.maxWidth));
+
+  Widget _row(BuildContext context, double width) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     final stacked =
         _stackActions(context) ||
-        (actions.length > 1 &&
-            MediaQuery.sizeOf(context).width < (live ? 370 : 460));
+        (actions.length > 1 && person && width < (live ? 330 : 390));
     final identity = Row(
       children: [
-        InitialsAvatar(
-          name: name,
-          size: 48,
-          ring: ring,
-          badge: live
-              ? Container(
-                  width: 14,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    color: s.secondary,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: s.surface, width: 2),
-                  ),
-                )
-              : null,
-        ),
-        const SizedBox(width: SyncRoom.gutterMd, height: SyncRoom.gutterMd),
+        if (person) ...[
+          InitialsAvatar(name: name, size: 46),
+          const SizedBox(width: 14),
+        ],
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(name, style: theme.textTheme.titleMedium),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Text(
                 subtitle,
                 maxLines: stacked || live ? null : 2,
                 overflow: stacked || live ? null : TextOverflow.ellipsis,
-                style: mono
-                    ? SyncRoom.monoSmall(s.onSurfaceVariant)
-                    : theme.textTheme.bodySmall?.copyWith(
-                        color: live ? s.secondary : s.onSurfaceVariant,
-                      ),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: live ? s.secondary : s.onSurfaceVariant,
+                ),
               ),
             ],
           ),
         ),
       ],
     );
-    return Padding(
-      padding: const EdgeInsets.only(bottom: SyncRoom.gutterSm),
-      child: GestureDetector(
-        onLongPress: onLongPress,
-        child: GlassCard(
-          padding: const EdgeInsets.all(14),
-          child: stacked
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    identity,
-                    const SizedBox(height: 12),
-                    Wrap(
-                      alignment: WrapAlignment.end,
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: actions,
-                    ),
-                  ],
-                )
-              : Row(
-                  children: [
-                    Expanded(child: identity),
-                    const SizedBox(width: 8),
-                    for (final (index, action) in actions.indexed) ...[
-                      if (index > 0) const SizedBox(width: 8),
-                      action,
-                    ],
-                  ],
-                ),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPress: onLongPress,
+      child: Padding(
+        // A quiet icon at the end brings its own margin.
+        padding: EdgeInsetsDirectional.fromSTEB(
+          16,
+          12,
+          !stacked && actions.lastOrNull is _QuietIcon ? 4 : 14,
+          12,
         ),
+        child: stacked
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  identity,
+                  const SizedBox(height: 10),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: actions,
+                  ),
+                ],
+              )
+            : Row(
+                children: [
+                  Expanded(child: identity),
+                  const SizedBox(width: 8),
+                  for (final (index, action) in actions.indexed) ...[
+                    if (index > 0 && action is! _QuietIcon)
+                      const SizedBox(width: 8),
+                    action,
+                  ],
+                ],
+              ),
       ),
     );
   }
+}
+
+/// How many, on the right of a section. A dot says it is happening now.
+class _Count extends StatelessWidget {
+  const _Count(this.text, {this.live = false});
+  final String text;
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (live) ...[
+          CircleAvatar(radius: 4, backgroundColor: s.secondary),
+          const SizedBox(width: 6),
+        ],
+        MonoLabel(text, color: live ? s.secondary : s.onSurfaceVariant),
+      ],
+    );
+  }
+}
+
+/// Rare actions stay reachable without competing with Join.
+class _QuietIcon extends StatelessWidget {
+  const _QuietIcon({
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.onPressed,
+  });
+  final IconData icon;
+  final String label;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      label: label,
+      child: IconButton(
+        style: IconButton.styleFrom(minimumSize: const Size.square(48)),
+        icon: Icon(icon, size: 22),
+        color: Theme.of(context).colorScheme.outline,
+        tooltip: tooltip,
+        onPressed: onPressed,
+      ),
+    ),
+  );
+}
+
+class _NoFriends extends StatelessWidget {
+  const _NoFriends();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return GlassCard(
+      padding: const EdgeInsets.all(SyncRoom.gutterXl),
+      child: Column(
+        children: [
+          const ExcludeSemantics(
+            child: SizedBox(
+              width: 102,
+              height: 60,
+              child: Stack(
+                children: [
+                  _BlankKernel(coat: 0),
+                  Positioned(right: 0, child: _BlankKernel(coat: 1)),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: SyncRoom.gutterMd),
+          Text(
+            'No friends yet',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleLarge,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Share your code, or add a friend with theirs, to see what they’re watching and jump in.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BlankKernel extends StatelessWidget {
+  const _BlankKernel({required this.coat});
+  final int coat;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size.square(60),
+    painter: KernelPainter(
+      colors: Kernel.coats[coat],
+      gap: Theme.of(context).colorScheme.surfaceContainerLow,
+    ),
+  );
 }
 
 bool _stackActions(BuildContext context) =>
@@ -895,6 +1003,7 @@ class _SmallFilled extends StatelessWidget {
         minimumSize: const Size(48, 48),
         visualDensity: VisualDensity.standard,
         padding: const EdgeInsets.symmetric(horizontal: 18),
+        textStyle: Theme.of(context).textTheme.titleSmall,
       ),
       onPressed: busy ? null : onPressed,
       child: Stack(
@@ -988,10 +1097,10 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
     final mine = widget.repo.data?.code;
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        SyncRoom.gutterXl,
+        SyncRoom.pageMargin,
         0,
-        SyncRoom.gutterXl,
-        SyncRoom.gutterXl + MediaQuery.viewInsetsOf(context).bottom,
+        SyncRoom.pageMargin,
+        SyncRoom.pageMargin + MediaQuery.viewInsetsOf(context).bottom,
       ),
       child: SingleChildScrollView(
         child: SafeArea(
@@ -999,16 +1108,12 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Add a friend', style: theme.textTheme.titleLarge),
-              const SizedBox(height: SyncRoom.gutterSm),
-              Text(
-                mine == null
+              SheetHeader(
+                'Add a friend',
+                note: mine == null
                     ? 'Enter the 7-character friend code they shared with you.'
                     : 'Enter the 7-character friend code they shared with you. '
                           'Yours is $mine.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: s.onSurfaceVariant,
-                ),
               ),
               const SizedBox(height: SyncRoom.gutterLg),
               GlassField(
@@ -1019,7 +1124,7 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
                   _edit++;
                   if (_error != null) setState(() => _error = null);
                 },
-                icon: Icons.person_add_alt,
+                icon: Icons.person_add_rounded,
                 textCapitalization: TextCapitalization.characters,
                 textInputAction: TextInputAction.go,
                 onSubmitted: (_) => _go(),
@@ -1032,12 +1137,7 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
                   child: HelperText(_error!, color: s.error),
                 ),
               const SizedBox(height: SyncRoom.gutterLg),
-              PrimaryPill(
-                label: 'Send request',
-                icon: Icons.send,
-                busy: _busy,
-                onPressed: _go,
-              ),
+              PrimaryPill(label: 'Send request', busy: _busy, onPressed: _go),
             ],
           ),
         ),
