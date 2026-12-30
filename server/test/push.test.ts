@@ -55,7 +55,7 @@ interface Sent {
 // Lock-screen copy is generic. Only routing and grouping metadata carry the code.
 function expectPrivateAlert({ message }: Sent, code: string, type: "invite" | "party_started") {
   const title = type === "invite" ? "You’re invited to a watch party" : "A watch party has started";
-  expect(message.notification).toEqual({ title, body: "Open SyncRoom to join." });
+  expect(message.notification).toEqual({ title, body: "Open Yapcorn to join." });
   expect(message.data).toEqual({ type, partyId: code, url: `${BASE}/j/${code}` });
   // Platform overrides must not reintroduce display text.
   expect(message.android.notification).toEqual({ channel_id: "party_invites", tag: `party-${code}` });

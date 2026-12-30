@@ -1,4 +1,4 @@
-# SyncRoom
+# Yapcorn
 
 Watch together on Android and iPhone in rooms of up to eight people.
 For YouTube, one person holds the remote and everyone’s player follows.
@@ -35,7 +35,7 @@ Anyone with the code can join while there’s space. Share it privately.
 
 ## Which player do we use?
 
-| What you’re watching | Where it plays | What SyncRoom does |
+| What you’re watching | Where it plays | What Yapcorn does |
 | --- | --- | --- |
 | YouTube | Inside the room | Follows the host’s play, pause and seek actions. Corrects drift on guest phones. Pauses the room while someone’s video is stuck on an ad. |
 | [Netflix](docs/watch-together.md#watch-together-on-netflix) | Each person’s own Netflix app | Review a shared title link on Android or [configured iPhones](docs/deployment.md#netflix-sharing-on-iphone), or enter a title manually. Check in, count down, request a pause or catch up privately. Each viewer operates their own player. |

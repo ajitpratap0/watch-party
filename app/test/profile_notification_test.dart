@@ -244,7 +244,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.textContaining('Watch Party'), findsOneWidget);
+        expect(find.textContaining('Yapcorn'), findsOneWidget);
         await tester.ensureVisible(find.widgetWithText(TextButton, 'Done'));
         await tester.pumpAndSettle();
         await tester.tap(find.widgetWithText(TextButton, 'Done'));

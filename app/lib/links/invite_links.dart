@@ -47,11 +47,11 @@ String? inviteCodeFrom(Uri uri, {Uri? base}) {
 
 /// Share sheet text omits room titles, which may contain personal information.
 String inviteMessage(String code) =>
-    'Join my watch party on SyncRoom: ${inviteUri(code)}';
+    'Join my watch party on Yapcorn: ${inviteUri(code)}';
 
 /// Opens the system share sheet with the party's invite link.
 Future<void> shareInvite(String code) => SharePlus.instance.share(
-  ShareParams(text: inviteMessage(code), subject: 'SyncRoom invitation'),
+  ShareParams(text: inviteMessage(code), subject: 'Yapcorn invitation'),
 );
 
 /// Party codes from opened invite links, kept until someone signed in can

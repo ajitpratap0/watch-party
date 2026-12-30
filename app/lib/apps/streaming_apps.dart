@@ -37,7 +37,7 @@ class StreamingApp {
     initials: 'YT',
     background: Color(0xFFFFB59C),
     foreground: Color(0xFF5C1900),
-    blurb: 'Plays right inside SyncRoom',
+    blurb: 'Plays right inside Yapcorn',
     playsInApp: true,
   );
   static const jioHotstar = StreamingApp(

@@ -51,7 +51,7 @@ def parse_args(argv):
         parser.add_argument(flag, required=True, action="append", help=help_text)
     parser.add_argument(
         "--isolated-beta", action="append_const", const=ISOLATED_PACKAGE,
-        help="Require the separate SyncRoom Beta package and staging configuration",
+        help="Require the separate Yapcorn Beta package and staging configuration",
     )
     args = parser.parse_args(argv)
     if any(values is not None and len(values) != 1 for values in vars(args).values()):
@@ -128,7 +128,7 @@ def check_entry_points(app, package):
     if package == ISOLATED_PACKAGE:
         label = app.get(ANDROID + "label")
         overrides = [activities[0], *activities[0].findall("intent-filter")]
-        if label != "SyncRoom Beta" or any(
+        if label != "Yapcorn Beta" or any(
             node.get(ANDROID + "label", label) != label for node in overrides
         ):
             raise SystemExit("Unexpected isolated beta application label.")

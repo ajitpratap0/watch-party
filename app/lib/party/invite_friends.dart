@@ -113,7 +113,7 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
       message = inviteErrorMessage(e);
     } catch (_) {
       failed = true;
-      message = 'Couldn’t reach SyncRoom. Try again.';
+      message = 'Couldn’t reach Yapcorn. Try again.';
     }
     if (!_current) return;
     setState(() {
