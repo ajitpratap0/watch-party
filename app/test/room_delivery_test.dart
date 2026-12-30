@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/party/background_chat.dart';
 import 'package:watch_party/party/party_screen.dart';
 import 'package:watch_party/party/reaction_overlay.dart';
 import 'package:watch_party/sync/party_client.dart';
@@ -102,6 +104,56 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   }
+
+  testWidgets('a reply that failed over another app is kept for review', (
+    tester,
+  ) async {
+    Object? unsent = ['On my way'];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      BackgroundChat.channel,
+      (MethodCall call) async => call.method == 'hide' ? unsent : null,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        BackgroundChat.channel,
+        null,
+      ),
+    );
+    await mount(tester);
+    Future<void> switchApps() async {
+      for (final state in const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      await tester.pump();
+    }
+
+    final review = find.byTooltip('Review messages');
+    expect(review, findsNothing);
+    await switchApps();
+    expect(review, findsOneWidget);
+    expect(find.textContaining('may not have been sent'), findsOneWidget);
+
+    client.incoming.add(
+      const ChatReceived(
+        ChatMessage(id: 'late', from: _Client.me, text: 'On my way', at: 1),
+      ),
+    );
+    await tester.pump();
+    expect(review, findsNothing, reason: 'it arrived after all');
+
+    unsent = null;
+    await switchApps();
+    expect(review, findsNothing);
+    await dispose(tester);
+  });
 
   testWidgets('returning after a long silence says chat may be missing', (
     tester,

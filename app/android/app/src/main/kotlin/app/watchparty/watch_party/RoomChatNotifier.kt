@@ -247,7 +247,12 @@ class RoomChatBridge(private val context: Context, messenger: BinaryMessenger) :
         when (call.method) {
             "open" -> RoomChat.open(context)
             "close" -> RoomChat.close(context)
-            "hide" -> RoomChat.hide(context)
+            "hide" -> {
+                // The room's own chat box takes over the unsent words.
+                val unsent = RoomChat.log.unsent.map { it.text }
+                RoomChat.hide(context)
+                return result.success(unsent)
+            }
             "message" -> RoomChat.add(
                 context,
                 RoomChatLine(

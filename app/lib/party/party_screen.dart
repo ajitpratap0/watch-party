@@ -285,7 +285,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
     );
     session.voice = voice;
     _backgroundVoice = BackgroundVoice(voice);
-    _backgroundChat = BackgroundChat(session);
+    _backgroundChat = BackgroundChat(session, onUnsent: _reviewReplies);
     _lifecycle = AppLifecycleListener(onResume: _probe);
     _pathSubscription = (_screen.networkChanges ?? _pathChanges).listen(
       (_) => _probe(),
@@ -548,6 +548,21 @@ class _PartyScreenState extends State<_ActiveRoom> {
     session.sendChat(text);
     if (_roomInputReady(context, session)) _chatInput.clear();
     if (!session.ready) _chatUnknown();
+  }
+
+  /// Replies typed over another app that the room never confirmed.
+  void _reviewReplies(List<String> texts) {
+    if (!mounted || !_accountCurrent) return;
+    final added = texts.where((t) => !_recoverableChats.contains(t)).toList();
+    if (added.isEmpty) return;
+    setState(() => _recoverableChats.addAll(added));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'A reply may not have been sent. Check chat before sending again.',
+        ),
+      ),
+    );
   }
 
   void _chatUnknown({bool announce = true}) {
