@@ -37,11 +37,6 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final prefs = await testPrefs();
     await tester.pumpWidget(app(prefs, const Scaffold(body: AppsScreen())));
-    expect(
-      tester.getSize(find.text('Your streaming apps')).height,
-      lessThan(568 / 3),
-      reason: 'Leave space for the playback guidance at large text',
-    );
     await tester.scrollUntilVisible(find.text('Netflix'), 200);
     await tester.pumpAndSettle();
     final action = find.bySemanticsLabel('Netflix');
@@ -72,7 +67,6 @@ void main() {
       final prefs = await testPrefs();
       await tester.pumpWidget(app(prefs, const Scaffold(body: AppsScreen())));
 
-      expect(find.text('Your streaming apps'), findsOneWidget);
       expect(find.text('Saved on this phone'), findsOneWidget);
       expect(find.textContaining('shared countdown'), findsOneWidget);
       expect(find.textContaining('own subscription'), findsOneWidget);
@@ -86,7 +80,7 @@ void main() {
       await tester.tap(find.byTooltip('Save Netflix on this phone'));
       await tester.pumpAndSettle();
       expect(prefs.isLinked(StreamingApp.netflix), isTrue);
-      expect(find.text('Saved • play in your own app'), findsOneWidget);
+      expect(find.text('Play in your own app'), findsOneWidget);
 
       expect(find.byTooltip('Remove YouTube from saved apps'), findsNothing);
       await tester.tap(find.byTooltip('Remove Netflix from saved apps'));

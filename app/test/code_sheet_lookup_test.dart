@@ -94,7 +94,9 @@ void main() {
   ) async {
     final navigator = await mount(tester, (_) async => _party('ABCDEFGH'));
     final close = tester
-        .widget<CloseButton>(find.byType(CloseButton))
+        .widget<IconButton>(
+          find.widgetWithIcon(IconButton, Icons.close_rounded),
+        )
         .onPressed!;
     final covered = cover(tester, navigator);
     close();
@@ -139,10 +141,7 @@ void main() {
       addTearDown(tester.view.reset);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await mount(tester, (_) async => _party('ABCDEFGH'), enterCode: false);
-      final label = find.descendant(
-        of: find.byType(TextField),
-        matching: find.textContaining('or invite'),
-      );
+      final label = find.text('Code or invite');
       await tester.ensureVisible(label);
       await tester.pumpAndSettle();
       expect(
@@ -152,11 +151,12 @@ void main() {
       final fieldBounds = tester.getRect(find.byType(TextField));
       expect(
         tester.getTopLeft(label).dy,
-        greaterThanOrEqualTo(fieldBounds.top),
+        greaterThanOrEqualTo(0),
+        reason: 'The label sits in full above its field',
       );
       expect(
         tester.getBottomRight(label).dy,
-        lessThanOrEqualTo(fieldBounds.bottom),
+        lessThanOrEqualTo(fieldBounds.top),
       );
       expect(tester.takeException(), isNull);
     },

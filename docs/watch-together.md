@@ -175,6 +175,26 @@ ask the host for a pause.
 3. Make corrections in the streaming app. If the group takes a break,
    pause the room clock and your individual players, then count down again.
 
+### Watch on a TV or laptop
+
+The first time a room opens a title from another service, SyncRoom asks
+**Where are you watching?** Choose **This phone**, **TV** or **Laptop**. The
+answer stays on this phone. Change it with **On a TV or laptop?**, or with
+the screen icon beside the title.
+
+With **TV** or **Laptop**, this phone becomes the room:
+
+- The room clock is large enough to read from the sofa, and the screen stays
+  on while the clock runs, up to five hours into a title.
+- Tap **I’m at 12:34** to share your position. If your TV shows another time,
+  use **−10** to **+10** or the pencil first.
+- Your microphone starts muted so that the TV isn’t heard in the call. Hold
+  **Hold to talk** while you speak. The regular mute button leaves the
+  microphone on until you tap again.
+
+SyncRoom doesn’t control or read the TV. Play and pause there yourself.
+YouTube rooms play on the phone and don’t ask.
+
 ### Compare positions with the room
 
 On Netflix, tap **Manual time** to show the controls. On other services

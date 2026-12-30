@@ -51,7 +51,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('ROOM ABCDEFGH'), findsOneWidget);
+    expect(find.text('Room ABCDEFGH'), findsOneWidget);
     expect(find.text('Watching on Prime Video'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -128,11 +128,11 @@ void main() {
   for (final (appId, mediaId, expected) in [
     ('netflix', null, 'Netflix'),
     ('youtube', null, 'YouTube'),
-    ('unsupported', null, null),
+    ('unsupported', null, 'a newer app'),
     (null, null, null),
     ('netflix', 'dQw4w9WgXcQ', 'YouTube'),
     ('youtube', 'nf:80100172', 'Netflix'),
-    ('netflix', 'unknown:movie', null),
+    ('netflix', 'unknown:movie', 'a newer app'),
   ]) {
     testWidgets('preview resolves $appId / $mediaId as $expected', (
       tester,
@@ -181,10 +181,10 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(
-            find.text('VOICE AVAILABLE'),
+            find.text('Voice is on in this room'),
             globalVoice && roomVoice ? findsOneWidget : findsNothing,
           );
-          expect(find.text('CHAT OFF'), findsOneWidget);
+          expect(find.text('Chat is off in this room'), findsOneWidget);
         },
       );
     }
@@ -271,7 +271,7 @@ void main() {
       expect(find.textContaining('Creating your room'), findsOneWidget);
       await tester.tap(find.text('SonyLIV'));
       await tester.pump();
-      expect(find.text('Paste a Netflix link (optional)'), findsOneWidget);
+      expect(find.text('Netflix link (optional)'), findsOneWidget);
       expect(bodies.single, {
         'title': 'Watch party',
         'appId': 'netflix',
@@ -296,7 +296,7 @@ void main() {
       expect(find.textContaining('Room settings are saved'), findsOneWidget);
       await tester.tap(find.text('SonyLIV'));
       await tester.pump();
-      expect(find.text('Paste a Netflix link (optional)'), findsOneWidget);
+      expect(find.text('Netflix link (optional)'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Live chat'),
         250,

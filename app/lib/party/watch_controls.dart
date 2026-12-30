@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../prefs/app_prefs.dart';
 import '../sync/protocol.dart';
 import '../theme/syncroom.dart';
+import '../ui/glass.dart';
 import 'party_session.dart';
 
 String watchStatus(PartySession session) {
@@ -122,15 +123,17 @@ class _WatchControlsState extends State<WatchControls> {
       send();
     }
 
-    Widget primary(String label, VoidCallback? action) => FilledButton(
-      style: FilledButton.styleFrom(
-        backgroundColor: scheme.onSurface,
-        foregroundColor: scheme.surface,
-        minimumSize: const Size(0, 48),
-        shape: const StadiumBorder(),
-      ),
+    Widget primary(String label, VoidCallback? action, {IconData? icon}) =>
+        PrimaryPill(
+          label: label,
+          icon: icon,
+          onPressed: enabled ? action : null,
+        );
+
+    Widget tonal(String label, VoidCallback action) => FilledButton.tonalIcon(
       onPressed: enabled ? action : null,
-      child: Text(label, textAlign: TextAlign.center),
+      icon: const Icon(Icons.pause_rounded, size: 20),
+      label: Text(label, textAlign: TextAlign.center),
     );
 
     Widget secondary(String label, VoidCallback action) => TextButton(
@@ -194,7 +197,7 @@ class _WatchControlsState extends State<WatchControls> {
         children: [
           message('${name ?? 'A guest'} asked to pause'),
           actions([
-            primary('Pause room clock', () => resolve(true)),
+            primary('Pause for everyone', () => resolve(true)),
             secondary('Keep going', () => resolve(false)),
           ]),
         ],
@@ -208,7 +211,7 @@ class _WatchControlsState extends State<WatchControls> {
     }
 
     if (state.playing && !widget.manual) {
-      return primary('Pause room clock', pause);
+      return tonal('Pause for everyone', pause);
     }
 
     final waiters = waiting();
@@ -284,20 +287,21 @@ class _WatchControlsState extends State<WatchControls> {
             option(countdownMs, '3.5s'),
             option(longCountdownMs, '15s to switch'),
           ]),
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
           primary(
             widget.manual
                 ? 'Start from ${formatClock(position)}'
                 : 'Start countdown',
             canStart ? start : null,
+            icon: Icons.timer_outlined,
           ),
           if (!canStart)
             message(
               widget.manual
-                  ? 'Adjust your manual time to 48:00:00 or earlier to start.'
+                  ? 'Adjust your time to 48:00:00 or earlier to start.'
                   : 'Tap the room clock and set a time of 48:00:00 or earlier to start.',
             ),
-          if (state.playing) secondary('Pause room clock', pause),
+          if (state.playing) secondary('Pause for everyone', pause),
         ],
         if (!state.playing) ...[
           if (mine == 'ready' &&

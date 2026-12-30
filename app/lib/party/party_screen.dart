@@ -40,7 +40,9 @@ import 'room_chat.dart';
 import 'room_full_view.dart';
 import 'player_sync.dart';
 import 'sync_health.dart';
+import 'tv_mode.dart';
 import 'voice_availability.dart';
+import 'watching_together.dart';
 
 export 'room_chat.dart' show RoomEvent;
 
@@ -820,10 +822,14 @@ class RoomView extends StatelessWidget {
                         220 + MediaQuery.textScalerOf(context).scale(64);
                 final compactMedia =
                     compactTyping && !wide && (chatOn || session.isHost);
-                final stageWidth = wide ? box.maxWidth * .55 : box.maxWidth;
+                // The conversation takes a side panel; the video gets the rest.
+                final panelWidth = (box.maxWidth * .4).clamp(290.0, 380.0);
+                final stageWidth = wide
+                    ? box.maxWidth - panelWidth
+                    : box.maxWidth;
                 final playerHeight = math.min(
-                  (stageWidth - 2 * SyncRoom.pageMargin) * 9 / 16,
-                  box.maxHeight * (wide ? .68 : .35),
+                  stageWidth * 9 / 16,
+                  box.maxHeight * (wide ? .74 : .42),
                 );
                 final roomVoice = session.me != null && session.voiceOn
                     ? voice
@@ -834,38 +840,59 @@ class RoomView extends StatelessWidget {
                 final companion = service != null;
                 // The host may have switched services since the preview.
                 final roomApp = switch (service) {
-                  CompanionApp(:final appId) => StreamingApp.byId(appId) ?? app,
+                  CompanionApp(:final appId) => StreamingApp.forRoom(appId),
                   null when mediaId != null => StreamingApp.youtube,
-                  null => StreamingApp.byId(session.appId ?? '') ?? app,
+                  null => switch (session.appId) {
+                    final appId? => StreamingApp.forRoom(appId),
+                    null => app,
+                  },
                 };
                 final pending = mediaId == null
                     ? CompanionApp.forAppId(roomApp.id)
                     : null;
-                final waiting = pending != null;
+                final unknownApp = roomApp == StreamingApp.unknown;
+                // A host here can still paste a YouTube link instead.
+                final waiting =
+                    pending != null ||
+                    mediaId == null && unknownApp && !session.isHost;
                 final covered = fullscreen && !companion && !waiting;
                 final submit = pending == null
                     ? () => _submitVideo(context)
                     : () => _shareTitle(context, pending);
                 final hostField = roomApp == StreamingApp.netflix
-                    ? TextButton.icon(
-                        onPressed: session.ready
-                            ? () => showNetflixEpisodeSheet(context, session)
-                            : null,
-                        icon: const Icon(Icons.movie_outlined),
-                        label: const Text('Choose Netflix title'),
+                    ? Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 520),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: PrimaryPill(
+                              label: 'Choose Netflix title',
+                              icon: Icons.movie_outlined,
+                              onPressed: session.ready
+                                  ? () => showNetflixEpisodeSheet(
+                                      context,
+                                      session,
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ),
                       )
                     : Padding(
                         key: const ValueKey('host-media-editor'),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: SyncRoom.pageMargin,
-                          vertical: 6,
+                          horizontal: 12,
+                          vertical: 8,
                         ),
                         child: GlassField(
                           controller: videoInput,
                           hint: waiting
                               ? 'Enter a ${roomApp.name} title'
                               : 'Paste a YouTube link',
-                          icon: waiting ? Icons.movie : Icons.link,
+                          icon: waiting
+                              ? Icons.movie_outlined
+                              : Icons.link_rounded,
                           onSubmitted: (_) => submit(),
                           suffix: IconButton(
                             tooltip: waiting
@@ -873,7 +900,8 @@ class RoomView extends StatelessWidget {
                                 : 'Play for everyone',
                             onPressed: submit,
                             icon: Icon(
-                              Icons.play_circle,
+                              Icons.play_circle_rounded,
+                              size: 30,
                               color: Theme.of(context).colorScheme.primary,
                             ),
                           ),
@@ -938,6 +966,7 @@ class RoomView extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (!typing) _Reactions(onReact: session.react),
                     _ChatDock(
                       controller: chatInput,
                       voice: roomVoice,
@@ -976,9 +1005,12 @@ class RoomView extends StatelessWidget {
                           showPlayer: !waiting && !companion,
                           companion: companion,
                           typing: typing,
-                          waitingText: waiting && !session.isHost
-                              ? 'Waiting for a title on ${roomApp.name}'
-                              : null,
+                          app: roomApp,
+                          waitingText: session.isHost
+                              ? 'What are you watching on ${roomApp.name}?'
+                              : unknownApp
+                              ? 'Waiting for the host to pick a title'
+                              : 'Waiting for a title on ${roomApp.name}',
                           playerHeight: playerHeight,
                         ),
                       ),
@@ -999,7 +1031,8 @@ class RoomView extends StatelessWidget {
                             if (!typing && !companion && !waiting)
                               HoldBanner(session: session),
                             if (session.isHost && mediaId == null) hostField,
-                            if (!typing) _Reactions(onReact: session.react),
+                            if (!typing && !chatOn)
+                              _Reactions(onReact: session.react),
                             if (!chatOn && !compactMedia) actions,
                             if (session.isHost &&
                                 mediaId != null &&
@@ -1012,10 +1045,8 @@ class RoomView extends StatelessWidget {
                     ],
                   ),
                 );
-                return Column(
-                  children: [
-                    if (box.maxHeight > 200 && !compactTyping)
-                      ExcludeSemantics(
+                final header = box.maxHeight > 200 && !compactTyping
+                    ? ExcludeSemantics(
                         excluding: covered,
                         child: _RoomHeader(
                           title: PrefsScope.of(context)
@@ -1026,7 +1057,11 @@ class RoomView extends StatelessWidget {
                           onStats: onStats,
                           onInvite: onInvite,
                         ),
-                      ),
+                      )
+                    : null;
+                return Column(
+                  children: [
+                    if (!wide) ?header,
                     if (!session.ready)
                       const LinearProgressIndicator(minHeight: 2),
                     Expanded(
@@ -1042,13 +1077,18 @@ class RoomView extends StatelessWidget {
                               : 0.0;
                           // Let the share prompt borrow one line of message
                           // history while keeping reactions above the dock.
-                          final chatLimit = reviewingLink ? 164.0 : 196.0;
+                          final reactionSpace = typing ? 0.0 : 48.0;
+                          final chatLimit =
+                              (reviewingLink ? 164.0 : 196.0) + reactionSpace;
                           final chatSpace = chatOn
                               ? math.min(
                                   height,
                                   math.min(
                                     chatLimit + extra,
-                                    math.max(108.0, height * .44 + extra),
+                                    math.max(
+                                      108.0 + reactionSpace,
+                                      height * .44 + extra,
+                                    ),
                                   ),
                                 )
                               : 0.0;
@@ -1063,13 +1103,27 @@ class RoomView extends StatelessWidget {
                                   maxWidth: stageWidth,
                                   maxHeight: wide ? height : height - chatSpace,
                                 ),
-                                child: stage,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (wide) ?header,
+                                    Flexible(
+                                      key: const ValueKey('stage'),
+                                      child: stage,
+                                    ),
+                                  ],
+                                ),
                               ),
                               if (chatOn)
                                 Expanded(
                                   child: ExcludeSemantics(
                                     excluding: covered,
-                                    child: conversation,
+                                    child: DecoratedBox(
+                                      decoration: wide
+                                          ? _panel(context)
+                                          : const BoxDecoration(),
+                                      child: conversation,
+                                    ),
                                   ),
                                 )
                               else if (reactions != null)
@@ -1093,6 +1147,22 @@ class RoomView extends StatelessWidget {
       },
     );
   }
+}
+
+/// The side panel's surface. Its copies carry the colour under the status bar
+/// and the home indicator, which the content itself stays clear of.
+BoxDecoration _panel(BuildContext context) {
+  final color = SyncRoom.bar(Theme.of(context).colorScheme);
+  return BoxDecoration(
+    color: color,
+    boxShadow: [
+      for (final offset in const [Offset(0, -80), Offset(0, 80)]) ...[
+        BoxShadow(color: color, offset: offset),
+        BoxShadow(color: color, offset: offset + const Offset(80, 0)),
+      ],
+      BoxShadow(color: color, offset: const Offset(80, 0)),
+    ],
+  );
 }
 
 /// The plugin's fullscreen portal covers the room without pushing a route.
@@ -1171,8 +1241,27 @@ class _RoomHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final s = Theme.of(context).colorScheme;
+    final crew =
+        MediaQuery.sizeOf(context).width >= 360 &&
+        MediaQuery.textScalerOf(context).scale(14) <= 20;
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: t.titleMedium,
+        ),
+        ValueListenableBuilder(
+          valueListenable: health,
+          builder: (context, h, _) =>
+              _SyncStatus(session: session, health: h, app: app),
+        ),
+      ],
+    );
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       child: Row(
         children: [
           IconButton(
@@ -1180,47 +1269,30 @@ class _RoomHeader extends StatelessWidget {
             tooltip: 'Leave room',
             onPressed: () => Navigator.of(context).maybePop(),
           ),
+          const SizedBox(width: 2),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.titleMedium,
-                ),
-                Wrap(
-                  spacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      app.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.labelMedium?.copyWith(color: s.onSurfaceVariant),
+            // Without room for faces, the title opens the list of people.
+            child: crew
+                ? heading
+                : Semantics(
+                    button: true,
+                    hint: 'Show people in the room, ${session.members.length}',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => showWatchingTogether(context, session),
+                      child: heading,
                     ),
-                    ValueListenableBuilder(
-                      valueListenable: health,
-                      builder: (context, h, _) =>
-                          _SyncStatus(session: session, health: h, app: app),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+                  ),
           ),
-          if ((app != StreamingApp.netflix || session.state.mediaId == null) &&
-              MediaQuery.sizeOf(context).width >= 370 &&
-              MediaQuery.textScalerOf(context).scale(14) <= 20)
-            _Crew(session: session),
+          if (crew) _Crew(session: session),
           IconButton(
-            icon: const Icon(Icons.query_stats),
+            icon: const Icon(Icons.query_stats_rounded),
+            color: s.onSurfaceVariant,
             tooltip: 'Sync stats',
             onPressed: onStats,
           ),
           IconButton(
-            icon: const Icon(Icons.person_add_outlined),
+            icon: const Icon(Icons.person_add_alt_rounded),
             tooltip: 'Invite friends',
             onPressed: onInvite,
           ),
@@ -1230,55 +1302,83 @@ class _RoomHeader extends StatelessWidget {
   }
 }
 
+/// Who is here. Tap for names, the host and who is ready.
 class _Crew extends StatelessWidget {
   const _Crew({required this.session});
   final PartySession session;
 
+  static const _size = 32.0;
+  static const _step = 23.0;
+
   @override
   Widget build(BuildContext context) {
-    final crew = session.members.take(3).toList();
+    final members = session.members;
+    if (members.isEmpty) return const SizedBox.shrink();
+    final more = members.length > 3 ? members.length - 2 : 0;
+    final crew = members.take(more > 0 ? 2 : 3).toList();
+    final seats = crew.length + (more > 0 ? 1 : 0);
     final inVoice = {for (final p in session.voicePeers) p.userId};
     final scheme = Theme.of(context).colorScheme;
-    return SizedBox(
-      width: crew.isEmpty ? 0 : 8 + crew.length * 21.0,
-      height: 30,
-      child: Stack(
-        children: [
-          for (final (index, member) in crew.indexed)
-            Positioned(
-              left: index * 21.0,
-              child: Tooltip(
-                message: [
-                  member.name,
-                  if (member.id == session.me?.id) 'you',
-                  if (member.id == session.hostId) 'host',
-                  if (inVoice.contains(member.id)) 'in voice',
-                ].join(', '),
-                child: InitialsAvatar(
-                  name: member.name,
-                  size: 29,
-                  ring: inVoice.contains(member.id) ? scheme.secondary : null,
-                  badge: inVoice.contains(member.id)
-                      ? CircleAvatar(
-                          radius: 6,
-                          backgroundColor: scheme.secondary,
-                          child: Icon(
-                            Icons.mic,
-                            size: 10,
-                            color: scheme.onSecondary,
-                          ),
-                        )
-                      : null,
+    return Semantics(
+      button: true,
+      label: 'People in the room, ${members.length}',
+      child: InkWell(
+        onTap: () => showWatchingTogether(context, session),
+        borderRadius: Glass.pill,
+        child: SizedBox(
+          width: _size + (seats - 1) * _step + 8,
+          height: 48,
+          child: Stack(
+            alignment: Alignment.centerLeft,
+            children: [
+              for (final (index, member) in crew.indexed)
+                PositionedDirectional(
+                  start: 4 + index * _step,
+                  child: Tooltip(
+                    message: [
+                      member.name,
+                      if (member.id == session.me?.id) 'you',
+                      if (member.id == session.hostId) 'host',
+                      if (inVoice.contains(member.id)) 'in voice',
+                    ].join(', '),
+                    child: InitialsAvatar(
+                      name: member.name,
+                      size: _size,
+                      gap: scheme.surface,
+                      ring: inVoice.contains(member.id)
+                          ? scheme.secondary
+                          : null,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-        ],
+              if (more > 0)
+                PositionedDirectional(
+                  start: 4 + crew.length * _step,
+                  child: Container(
+                    width: _size,
+                    height: _size,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHigh,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: scheme.surface, width: 2),
+                    ),
+                    child: Text(
+                      '+$more',
+                      textScaler: TextScaler.noScaling,
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
-/// "Synced • 00:42:18", "Syncing • 2s behind", "Out of sync • 2s behind".
+/// "Synced · 42:18", "Syncing · 2s behind", "Out of sync · 2s behind".
 class _SyncStatus extends StatelessWidget {
   const _SyncStatus({
     required this.session,
@@ -1310,14 +1410,14 @@ class _SyncStatus extends StatelessWidget {
           : 'Share a title to start';
       color = s.onSurfaceVariant;
     } else if (!app.playsInApp) {
-      label = app == StreamingApp.netflix ? 'Watch Together' : 'Companion mode';
-      color = s.secondary;
+      label = 'Watch together';
+      color = s.onSurfaceVariant;
     } else if (!session.clockReady) {
-      label = 'Calibrating clock…';
+      label = 'Matching clocks…';
       color = s.onSurfaceVariant;
     } else if (session.held) {
       label = 'On hold';
-      color = s.primary;
+      color = s.tertiary;
     } else if (session.state.playing && health.drift == null) {
       label = 'Checking playback…';
       color = s.onSurfaceVariant;
@@ -1327,7 +1427,7 @@ class _SyncStatus extends StatelessWidget {
     } else if (session.state.playing && health.phase == SyncPhase.syncing) {
       label = 'Syncing';
       detail = offBy();
-      color = s.primary;
+      color = s.tertiary;
     } else if (session.state.playing && health.phase == SyncPhase.stuck) {
       label = 'Out of sync';
       detail = offBy();
@@ -1335,7 +1435,7 @@ class _SyncStatus extends StatelessWidget {
     } else {
       detail = formatClock(session.state.expectedPosition(session.serverNow()));
       label = session.state.playing ? 'Synced' : 'Paused';
-      color = s.secondary;
+      color = session.state.playing ? s.secondary : s.onSurfaceVariant;
     }
     // Only the phase is live. Keep the changing clock or offset available
     // on demand in a separate, non-live semantics node.
@@ -1347,11 +1447,25 @@ class _SyncStatus extends StatelessWidget {
         liveRegion: true,
         label: label,
         excludeSemantics: true,
-        child: Text(
-          detail == null ? label : '$label • $detail',
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.labelMedium
-              ?.copyWith(color: color),
+        child: Row(
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              child: const SizedBox.square(dimension: 7),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                detail == null ? label : '$label · $detail',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: color,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1518,12 +1632,13 @@ class _PlayerRecoveryState extends State<PlayerRecovery>
   Widget build(BuildContext context) {
     if (!_eligible || !_timedOut) return const SizedBox.shrink();
     final generation = _generation;
-    return Center(
-      child: Tooltip(
+    return NoticeStrip(
+      icon: Icons.hourglass_bottom_rounded,
+      text: 'The video is slow to load',
+      action: Tooltip(
         message: 'Reload the video on this device',
-        child: OutlinedButton.icon(
-          icon: const Icon(Icons.refresh),
-          label: const Text('Retry player'),
+        child: OutlinedButton(
+          style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
           onPressed: () {
             if (!mounted ||
                 generation != _generation ||
@@ -1535,6 +1650,7 @@ class _PlayerRecoveryState extends State<PlayerRecovery>
             _watch();
             widget.onRetry();
           },
+          child: const Text('Retry player'),
         ),
       ),
     );
@@ -1552,6 +1668,7 @@ class _RoomMedia extends StatefulWidget {
     required this.showPlayer,
     required this.companion,
     required this.typing,
+    required this.app,
     required this.waitingText,
     required this.playerHeight,
   });
@@ -1561,7 +1678,10 @@ class _RoomMedia extends StatefulWidget {
   final bool showPlayer;
   final bool companion;
   final bool typing;
-  final String? waitingText;
+
+  /// Shown with [waitingText] until the host shares a title.
+  final StreamingApp app;
+  final String waitingText;
   final double playerHeight;
 
   @override
@@ -1584,47 +1704,75 @@ class _RoomMediaState extends State<_RoomMedia> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: SyncRoom.pageMargin),
-    child: Stack(
+  Widget build(BuildContext context) => Stack(
+    alignment: Alignment.topCenter,
+    children: [
+      // Gives the reactions a size when typing hides everything else.
+      const SizedBox(width: double.infinity),
+      if (_hasPlayer)
+        Offstage(
+          key: const ValueKey('youtube-stage'),
+          offstage: !widget.showPlayer,
+          child: TickerMode(
+            enabled: widget.showPlayer,
+            child: SizedBox(
+              height: widget.playerHeight,
+              child: _Stage(session: widget.session, player: widget.player),
+            ),
+          ),
+        ),
+      if (widget.companion)
+        Offstage(
+          key: const ValueKey('companion-stage'),
+          offstage: widget.typing,
+          child: _card(
+            CompanionPanel(session: widget.session, visible: !widget.typing),
+          ),
+        ),
+      if (!widget.showPlayer && !widget.companion && !widget.typing)
+        _card(_WaitingCard(app: widget.app, text: widget.waitingText)),
+      if (!widget.showPlayer)
+        Positioned.fill(
+          child: ReactionOverlay(
+            reactions: widget.session.reactions,
+            maxVisible: 5,
+          ),
+        ),
+    ],
+  );
+
+  Widget _card(Widget child) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 520),
+      child: child,
+    ),
+  );
+}
+
+/// A room in someone's own app, before the host has named a title.
+class _WaitingCard extends StatelessWidget {
+  const _WaitingCard({required this.app, required this.text});
+  final StreamingApp app;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => GlassCard(
+    radius: 28,
+    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+    child: Row(
       children: [
-        if (_hasPlayer)
-          Offstage(
-            key: const ValueKey('youtube-stage'),
-            offstage: !widget.showPlayer,
-            child: TickerMode(
-              enabled: widget.showPlayer,
-              child: SizedBox(
-                height: widget.playerHeight,
-                child: _Stage(session: widget.session, player: widget.player),
-              ),
-            ),
-          ),
-        if (widget.companion)
-          Offstage(
-            key: const ValueKey('companion-stage'),
-            offstage: widget.typing,
-            child: CompanionPanel(
-              session: widget.session,
-              visible: !widget.typing,
-            ),
-          ),
-        if (!widget.showPlayer && !widget.companion)
-          const SizedBox(width: double.infinity, height: 64),
-        if (widget.waitingText case final String text) Text(text),
-        if (!widget.showPlayer)
-          Positioned.fill(
-            child: ReactionOverlay(
-              reactions: widget.session.reactions,
-              maxVisible: 5,
-            ),
-          ),
+        ExcludeSemantics(child: AppBadge(app, size: 48)),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+        ),
       ],
     ),
   );
 }
 
-/// The player stays clear of participant chrome.
+/// The player spans the screen and stays clear of participant chrome.
 class _Stage extends StatelessWidget {
   const _Stage({required this.session, required this.player});
   final PartySession session;
@@ -1632,32 +1780,34 @@ class _Stage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: s.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(SyncRoom.radius2xl),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x40000000),
-            blurRadius: 50,
-            offset: Offset(0, 25),
-            spreadRadius: -12,
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(SyncRoom.radius2xl),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Center(child: player),
-            if (session.state.mediaId == null)
-              Center(
-                child: Icon(Icons.smart_display, size: 40, color: s.outline),
+    final theme = Theme.of(context);
+    return ColoredBox(
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Center(child: player),
+          if (session.state.mediaId == null)
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.smart_display_rounded,
+                    size: 44,
+                    color: theme.colorScheme.outline,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Nothing playing yet',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -1678,13 +1828,19 @@ class _SyncCard extends StatelessWidget {
         if (h.phase != SyncPhase.stuck || h.drift == null) {
           return const SizedBox.shrink();
         }
-        return Semantics(
-          liveRegion: true,
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+        final n = h.secondsBehind;
+        return NoticeStrip(
+          icon: Icons.sync_problem_rounded,
+          text:
+              'You’re $n ${n == 1 ? 'second' : 'seconds'} '
+              '${h.ahead ? 'ahead' : 'behind'}',
+          action: FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+            ),
             onPressed: onResync,
-            icon: const Icon(Icons.sync_rounded),
-            label: const Text('Resync now'),
+            child: const Text('Resync now'),
           ),
         );
       },
@@ -1722,7 +1878,13 @@ class _RoomControlsState extends State<_RoomControls> {
     final request = ++_request;
     setState(() => _joining = true);
     try {
-      await _join(context, v, isCurrent: () => mounted && request == _request);
+      await _join(
+        context,
+        v,
+        // A TV's sound would go straight into an open microphone.
+        muted: inTvMode(PrefsScope.of(context), session),
+        isCurrent: () => mounted && request == _request,
+      );
     } finally {
       if (mounted && request == _request) setState(() => _joining = false);
     }
@@ -1747,23 +1909,14 @@ class _RoomControlsState extends State<_RoomControls> {
   @override
   Widget build(BuildContext context) {
     final v = voice;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        SyncRoom.pageMargin,
-        0,
-        SyncRoom.pageMargin,
-        0,
-      ),
-      child: v == null
-          ? _capsule(context, null)
-          : ListenableBuilder(
-              listenable: v.status,
-              builder: (context, _) => _capsule(context, v),
-            ),
+    if (v == null) return _bar(context, null);
+    return ListenableBuilder(
+      listenable: v.status,
+      builder: (context, _) => _bar(context, v),
     );
   }
 
-  Widget _capsule(BuildContext context, CloudflareVoice? v) {
+  Widget _bar(BuildContext context, CloudflareVoice? v) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     final status = v?.status.value ?? VoiceStatus.off;
@@ -1771,22 +1924,21 @@ class _RoomControlsState extends State<_RoomControls> {
     final inCall = status == VoiceStatus.live;
     final String label;
     if (v == null) {
-      label = '${session.members.length} WATCHING';
+      label = '${session.members.length} watching';
     } else if (status == VoiceStatus.failed) {
-      label = v.hourlyLimitReached ? 'HOURLY LIMIT' : 'VOICE • RETRY';
+      label = v.hourlyLimitReached
+          ? 'Voice · hourly limit reached'
+          : 'Voice didn’t connect';
     } else {
       // The server's list includes this phone once its mic is live.
-      label = 'VOICE • ${session.voicePeers.length}';
+      label = 'Voice · ${session.voicePeers.length}';
     }
     return Container(
-      constraints: const BoxConstraints(minHeight: 52),
-      decoration: BoxDecoration(
-        color: Glass.fill(s),
-        borderRadius: BorderRadius.circular(SyncRoom.radius2xl),
-        border: Border.all(color: Glass.ring),
-      ),
+      constraints: const BoxConstraints(minHeight: 56),
+      alignment: Alignment.center,
+      color: SyncRoom.bar(s),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        padding: const EdgeInsetsDirectional.fromSTEB(20, 4, 12, 4),
         child: LayoutBuilder(
           builder: (context, constraints) => OverflowBar(
             alignment: MainAxisAlignment.spaceBetween,
@@ -1826,17 +1978,61 @@ class _RoomControlsState extends State<_RoomControls> {
                           ),
                         ),
                       )
-                    : StatusPill(
-                        label,
-                        tone: inCall || v == null
-                            ? PillTone.mint
-                            : PillTone.neutral,
-                        icon: v == null ? Icons.groups : Icons.graphic_eq,
+                    : inCall && inTvMode(PrefsScope.of(context), session)
+                    ? HoldToTalk(v!)
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            v == null
+                                ? Icons.groups_rounded
+                                : Icons.graphic_eq_rounded,
+                            size: 20,
+                            color: inCall ? s.secondary : s.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: Text(
+                              label,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: inCall
+                                    ? s.onSurface
+                                    : s.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
               ),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (session.isHost && session.members.length > 1) ...[
+                    if (v != null ||
+                        (constraints.maxWidth < 360 &&
+                            MediaQuery.textScalerOf(context).scale(14) > 14))
+                      Semantics(
+                        label: 'Pass remote',
+                        button: true,
+                        onTap: onPassRemote,
+                        child: ExcludeSemantics(
+                          child: GlassIconButton(
+                            icon: Icons.swap_horiz_rounded,
+                            tooltip: 'Pass remote',
+                            size: 48,
+                            onPressed: onPassRemote,
+                          ),
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: GlassPillButton(
+                          label: 'Pass remote',
+                          onPressed: onPassRemote,
+                        ),
+                      ),
+                    if (v != null) const SizedBox(width: 8),
+                  ],
                   if (v != null) ...[
                     if (pending)
                       TextButton(
@@ -1849,8 +2045,12 @@ class _RoomControlsState extends State<_RoomControls> {
                     else if (inCall) ...[
                       GlassIconButton(
                         size: 48,
-                        icon: Icons.call_end,
+                        icon: Icons.call_end_rounded,
                         tooltip: 'Leave voice',
+                        color: Color.alphaBlend(
+                          s.error.withValues(alpha: .18),
+                          SyncRoom.bar(s),
+                        ),
                         iconColor: s.error,
                         onPressed: v.leave,
                       ),
@@ -1864,32 +2064,6 @@ class _RoomControlsState extends State<_RoomControls> {
                             label: 'Join voice',
                             onPressed: () => _joinVoice(v),
                           ),
-                        ),
-                      ),
-                    const SizedBox(width: 4),
-                  ],
-                  if (session.isHost && session.members.length > 1) ...[
-                    if (v != null ||
-                        (constraints.maxWidth < 360 &&
-                            MediaQuery.textScalerOf(context).scale(14) > 14))
-                      Semantics(
-                        label: 'Pass remote',
-                        button: true,
-                        onTap: onPassRemote,
-                        child: ExcludeSemantics(
-                          child: GlassIconButton(
-                            icon: Icons.swap_horiz,
-                            tooltip: 'Pass remote',
-                            size: 48,
-                            onPressed: onPassRemote,
-                          ),
-                        ),
-                      )
-                    else
-                      Flexible(
-                        child: GlassPillButton(
-                          label: 'Pass remote',
-                          onPressed: onPassRemote,
                         ),
                       ),
                   ],
@@ -1922,12 +2096,13 @@ String _voiceLimitMessage(BuildContext context, CloudflareVoice voice) {
 Future<void> _join(
   BuildContext context,
   CloudflareVoice v, {
+  required bool muted,
   required bool Function() isCurrent,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     // join() reads muted when it creates the track, before publishing it.
-    if (PrefsScope.of(context).joinMuted) {
+    if (muted || PrefsScope.of(context).joinMuted) {
       await v.setMuted(true);
       if (!context.mounted || !isCurrent()) return;
     }
@@ -1949,51 +2124,47 @@ class _Reactions extends StatelessWidget {
   final ValueChanged<String> onReact;
 
   static const _items = [
-    (Icons.favorite_rounded, Color(0xFFFF8DB6), '❤️', 'Heart'),
-    (Icons.sentiment_very_satisfied_rounded, Color(0xFFFFD8A0), '😂', 'Laugh'),
-    (Icons.local_fire_department_rounded, Color(0xFFFF9A6B), '🔥', 'Fire'),
-    (Icons.celebration_rounded, Color(0xFFD9B0FF), '🎉', 'Celebrate'),
-    (Icons.thumb_up_rounded, Color(0xFF8CE9D0), '👍', 'Thumbs up'),
+    ('❤️', 'Heart'),
+    ('😂', 'Laugh'),
+    ('🔥', 'Fire'),
+    ('🎉', 'Celebrate'),
+    ('👍', 'Thumbs up'),
   ];
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: SyncRoom.pageMargin),
-      child: LayoutBuilder(
-        builder: (context, box) => Wrap(
-          alignment: WrapAlignment.spaceEvenly,
-          crossAxisAlignment: WrapCrossAlignment.center,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    child: Center(
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            // Let the named reaction buttons keep a single row when the
-            // optional caption would push the last one below the stage.
-            if (box.maxWidth >=
-                48 * _items.length + MediaQuery.textScalerOf(context).scale(40))
-              Text(
-                'React',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            for (final (icon, color, emoji, name) in _items)
+            for (final (emoji, name) in _items)
               IconButton(
-                icon: Icon(icon),
+                icon: Text(
+                  emoji,
+                  textScaler: TextScaler.noScaling,
+                  style: const TextStyle(
+                    fontSize: 24,
+                    height: 1.2,
+                    fontFamilyFallback: ['Noto Color Emoji'],
+                  ),
+                ),
                 style: IconButton.styleFrom(
                   minimumSize: const Size.square(48),
+                  padding: EdgeInsets.zero,
                   visualDensity: VisualDensity.standard,
                 ),
-                color: theme.brightness == Brightness.dark
-                    ? color
-                    : Color.alphaBlend(Colors.black54, color),
                 tooltip: '$name reaction',
                 onPressed: () => onReact(emoji),
               ),
           ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _ChatList extends StatelessWidget {
@@ -2011,6 +2182,7 @@ class _ChatList extends StatelessWidget {
   Widget _messages(BuildContext context, Widget? child) {
     final timeline = session.roomChat.timeline(events);
     final items = timeline.rows;
+    if (items.isEmpty) return const _QuietChat();
     final list = ListView.builder(
       reverse: true,
       padding: const EdgeInsets.fromLTRB(
@@ -2049,44 +2221,45 @@ class _ChatList extends StatelessWidget {
   }
 
   @override
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: session.roomChat, builder: _messages);
+}
+
+/// Before the first message, say what the empty space is for.
+class _QuietChat extends StatelessWidget {
+  const _QuietChat();
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return LayoutBuilder(
-      builder: (context, box) => Column(
-        children: [
-          if (box.maxHeight > MediaQuery.textScalerOf(context).scale(136)) ...[
-            const Divider(indent: 16, endIndent: 16, height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: SyncRoom.pageMargin,
-                vertical: 6,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Room chat',
+      builder: (context, box) =>
+          box.maxHeight < MediaQuery.textScalerOf(context).scale(56)
+          ? const SizedBox.shrink()
+          : Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Say hi to the room',
+                      textAlign: TextAlign.center,
                       style: theme.textTheme.titleMedium,
                     ),
-                  ),
-                  Text(
-                    '${session.members.length} here',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+                    if (box.maxHeight >
+                        MediaQuery.textScalerOf(context).scale(96))
+                      Text(
+                        'Messages show here for everyone watching.',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ],
-          Expanded(
-            child: ListenableBuilder(
-              listenable: session.roomChat,
-              builder: _messages,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -2133,8 +2306,11 @@ class _Bubble extends StatelessWidget {
           ],
           Expanded(
             child: Align(
-              alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-              child: DecoratedBox(
+              alignment: mine
+                  ? AlignmentDirectional.centerEnd
+                  : AlignmentDirectional.centerStart,
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 480),
                 decoration: BoxDecoration(
                   color: mine ? s.primaryContainer : s.surfaceContainer,
                   borderRadius: BorderRadius.circular(SyncRoom.radiusXl)
@@ -2151,13 +2327,16 @@ class _Bubble extends StatelessWidget {
                     children: [
                       Row(
                         mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
                         children: [
                           Flexible(
                             child: Text(
                               mine ? 'You' : m.from.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelLarge?.copyWith(
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontSize: 13,
                                 color: nameColor,
                               ),
                             ),
@@ -2206,21 +2385,12 @@ class _EventLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Center(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          decoration: BoxDecoration(
-            color: Glass.fill(theme.colorScheme),
-            borderRadius: Glass.pill,
-            border: Border.all(color: Glass.ring),
-          ),
-          child: Text(
-            text,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
+      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 24),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
         ),
       ),
     );
@@ -2242,9 +2412,9 @@ class _LiveMic extends StatelessWidget {
         }
         final muted = voice.muted.value;
         return Padding(
-          padding: const EdgeInsets.only(right: 8),
+          padding: const EdgeInsetsDirectional.only(end: 8),
           child: GlassIconButton(
-            size: 48,
+            size: 50,
             icon: muted ? Icons.mic_off_rounded : Icons.mic_rounded,
             iconColor: muted ? s.error : s.secondary,
             tooltip: muted ? 'Unmute' : 'Mute',
@@ -2274,20 +2444,16 @@ class _ChatDock extends StatelessWidget {
     final s = Theme.of(context).colorScheme;
     return TextFieldTapRegion(
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: SyncRoom.pageMargin,
-          vertical: 6,
-        ),
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
         child: Row(
           children: [
             if (voice != null) _LiveMic(voice!),
             Expanded(
               child: Container(
-                padding: const EdgeInsets.all(3),
+                padding: const EdgeInsets.all(1),
                 decoration: BoxDecoration(
                   color: s.surfaceContainer,
                   borderRadius: Glass.pill,
-                  border: Border.all(color: s.outlineVariant),
                 ),
                 child: Row(
                   children: [
@@ -2297,15 +2463,15 @@ class _ChatDock extends StatelessWidget {
                         textInputAction: TextInputAction.send,
                         onSubmitted: (_) => onSend(),
                         decoration: const InputDecoration(
-                          hintText: 'Say something to the crew…',
+                          hintText: 'Message the crew…',
                           filled: false,
                           isDense: true,
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
                           focusedBorder: InputBorder.none,
                           contentPadding: EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
+                            horizontal: 18,
+                            vertical: 12,
                           ),
                         ),
                       ),
@@ -2316,15 +2482,19 @@ class _ChatDock extends StatelessWidget {
                         onPressed: onReview,
                         icon: const Icon(Icons.history),
                       ),
-                    IconButton.filled(
+                    IconButton(
                       tooltip: 'Send',
                       style: IconButton.styleFrom(
-                        backgroundColor: s.primary,
-                        foregroundColor: s.onPrimary,
                         minimumSize: const Size.square(48),
+                        padding: EdgeInsets.zero,
                       ),
                       onPressed: onSend,
-                      icon: const Icon(Icons.arrow_upward_rounded, size: 22),
+                      icon: CircleAvatar(
+                        radius: 20,
+                        backgroundColor: s.primary,
+                        foregroundColor: s.onPrimary,
+                        child: const Icon(Icons.arrow_upward_rounded, size: 22),
+                      ),
                     ),
                   ],
                 ),
@@ -2450,75 +2620,71 @@ class _RemoteSheetState extends State<_RemoteSheet> {
     final scheme = theme.colorScheme;
     return ListenableBuilder(
       listenable: session,
-      builder: (context, _) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
+      builder: (context, _) => SheetBody(
+        children: [
+          const SheetHeader(
+            'Pass playback remote',
+            note: 'Choose who controls play, pause and scrub.',
+          ),
+          if (_notice != null) ...[
+            const SizedBox(height: 8),
+            Semantics(liveRegion: true, child: Text(_notice!)),
+          ],
+          const SizedBox(height: 8),
+          for (final m in session.members)
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: SyncRoom.gutterXl,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
                 children: [
-                  Text(
-                    'Pass playback remote',
-                    style: theme.textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: SyncRoom.gutterSm),
-                  Text(
-                    'Choose who controls play, pause and scrub.',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
+                  InitialsAvatar(name: m.name, size: 44),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          m.id == session.me?.id ? '${m.name} (you)' : m.name,
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        if (m.id == session.hostId)
+                          Text(
+                            'Has the remote now',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                  if (_notice != null) ...[
-                    const SizedBox(height: SyncRoom.gutterSm),
-                    Semantics(liveRegion: true, child: Text(_notice!)),
-                  ],
+                  const SizedBox(width: 8),
+                  if (m.id == session.hostId)
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Icon(
+                        Icons.check_circle_rounded,
+                        color: scheme.primary,
+                      ),
+                    )
+                  else
+                    FilledButton.tonal(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(72, 48),
+                      ),
+                      onPressed:
+                          session.isHost && session.ready && _target == null
+                          ? () => _pass(m.id)
+                          : null,
+                      child: const Text('Pass'),
+                    ),
                 ],
               ),
             ),
-            const SizedBox(height: SyncRoom.gutterMd),
-            for (final m in session.members)
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: SyncRoom.gutterXl,
-                ),
-                leading: InitialsAvatar(
-                  name: m.name,
-                  ring: m.id == session.hostId ? SyncRoom.mint : null,
-                ),
-                title: Text(
-                  m.id == session.me?.id ? '${m.name} (you)' : m.name,
-                ),
-                subtitle: m.id == session.hostId
-                    ? const Text('Currently holding remote')
-                    : null,
-                trailing: m.id == session.hostId
-                    ? Text(
-                        'ACTIVE',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: scheme.secondary,
-                        ),
-                      )
-                    : FilledButton.tonal(
-                        onPressed:
-                            session.isHost && session.ready && _target == null
-                            ? () => _pass(m.id)
-                            : null,
-                        child: const Text('Pass'),
-                      ),
-              ),
-            const SizedBox(height: SyncRoom.gutterMd),
-          ],
-        ),
+        ],
       ),
     );
   }
 }
 
-/// Live sync numbers for the real-device drift test, with a CSV export.
 class SyncStatsSheet extends StatefulWidget {
   const SyncStatsSheet({
     super.key,
@@ -2807,11 +2973,11 @@ class _StatsSheetState extends State<SyncStatsSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Sync stats', style: theme.textTheme.titleLarge),
-            const SizedBox(height: SyncRoom.gutterSm),
-            Text(
-              '${report.role.toUpperCase()} · ${report.connection}',
-              style: SyncRoom.monoSmall(scheme.primary),
+            SheetHeader(
+              'Sync stats',
+              note:
+                  '${report.role[0].toUpperCase()}${report.role.substring(1)}'
+                  ' · ${report.connection}',
             ),
             const SizedBox(height: SyncRoom.gutterMd),
             Flexible(
@@ -2842,7 +3008,11 @@ class _StatsSheetState extends State<SyncStatsSheet> {
                             child: Text(
                               value,
                               textAlign: TextAlign.end,
-                              style: SyncRoom.monoSmall(scheme.onSurface),
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
                             ),
                           ),
                         ],

@@ -251,10 +251,13 @@ class _TimeSheetState extends State<_TimeSheet> with WidgetsBindingObserver {
   }
 
   List<Widget> _editor(BuildContext context, PlaybackState snapshot) => [
-    Text('Set starting time', style: Theme.of(context).textTheme.titleLarge),
-    const SizedBox(height: SyncRoom.gutterSm),
-    Text('This pauses the room clock. Set ${widget.service} to the same time.'),
-    const SizedBox(height: SyncRoom.gutterLg),
+    SheetHeader(
+      'Set starting time',
+      note:
+          'This pauses the room clock. Set ${widget.service} to the same time.',
+      onClose: _close,
+    ),
+    const SizedBox(height: 18),
     GlassField(
       controller: _input,
       label: 'Starting time',
@@ -289,12 +292,12 @@ class _TimeSheetState extends State<_TimeSheet> with WidgetsBindingObserver {
     final available = room.ready && _timed;
     final missed = _expired || (remaining != null && remaining <= -1000);
     return [
-      Text(
+      SheetHeader(
         'Catch up privately',
-        textAlign: TextAlign.center,
-        style: theme.textTheme.titleLarge,
+        note: 'Only you see this. The room clock stays the same.',
+        onClose: _close,
       ),
-      const SizedBox(height: SyncRoom.gutterMd),
+      const SizedBox(height: 20),
       if (!available)
         const Text('Waiting for the room clock…', textAlign: TextAlign.center)
       else if (missed || target == null) ...[
@@ -317,8 +320,7 @@ class _TimeSheetState extends State<_TimeSheet> with WidgetsBindingObserver {
             fit: BoxFit.scaleDown,
             child: Text(
               formatClock(target),
-              style: SyncRoom.monoSmall(theme.colorScheme.secondary)
-                  .copyWith(fontSize: 32),
+              style: SyncRoom.clock(theme.colorScheme.onSurface),
             ),
           ),
         ),
@@ -335,47 +337,27 @@ class _TimeSheetState extends State<_TimeSheet> with WidgetsBindingObserver {
           ),
         ),
         const SizedBox(height: SyncRoom.gutterMd),
-        const Text(
-          'Only you see this. The room clock stays the same.',
-          textAlign: TextAlign.center,
-        ),
       ],
     ];
   }
 
+  void _close() {
+    if (ModalRoute.of(context)?.isCurrent == true) Navigator.of(context).pop();
+  }
+
   @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    child: SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        SyncRoom.pageMargin,
-        SyncRoom.gutterXl,
-        SyncRoom.pageMargin,
-        MediaQuery.viewInsetsOf(context).bottom + SyncRoom.gutterSm,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!_sameRoom)
-            const Text(
-              'The host or title changed. Return to the room to continue.',
-            )
-          else if (widget.edit)
-            ..._editor(context, room.state)
-          else
-            ..._catchUp(context),
-          const SizedBox(height: SyncRoom.gutterSm),
-          TextButton(
-            onPressed: () {
-              if (ModalRoute.of(context)?.isCurrent == true) {
-                Navigator.of(context).pop();
-              }
-            },
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    ),
+  Widget build(BuildContext context) => SheetBody(
+    children: [
+      if (!_sameRoom)
+        SheetHeader(
+          'The room changed',
+          note: 'The host or title changed. Return to the room to continue.',
+          onClose: _close,
+        )
+      else if (widget.edit)
+        ..._editor(context, room.state)
+      else
+        ..._catchUp(context),
+    ],
   );
 }

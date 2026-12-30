@@ -61,7 +61,7 @@ class AccountEndedRoom extends StatelessWidget {
   Widget build(BuildContext context) => const Scaffold(
     body: Column(
       children: [
-        GlassHeader(leading: BackTitle('Watch party')),
+        SafeArea(bottom: false, child: BackTitle('Watch party')),
         Expanded(
           child: Center(
             child: Text('Your account changed. Reopen the room to join.'),

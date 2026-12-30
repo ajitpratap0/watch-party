@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -346,18 +347,29 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     });
   }
 
+  /// The two ways forward, and anything that went wrong on the way.
   Widget _actions(
     BuildContext context, {
     required bool stacked,
+    required bool narrow,
     required double noticeHeight,
+    Color? color,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final invite = GlassPillButton(
-      label: 'Invite',
-      icon: Icons.person_add_alt,
-      onPressed: _busy || !_modesSaved ? null : _invite,
-    );
+    final onInvite = _busy || !_modesSaved ? null : _invite;
+    final invite = narrow && !stacked
+        ? GlassIconButton(
+            icon: Icons.person_add_alt_rounded,
+            tooltip: 'Invite',
+            size: 52,
+            onPressed: onInvite,
+          )
+        : GlassPillButton(
+            label: 'Invite',
+            icon: Icons.person_add_alt_rounded,
+            onPressed: onInvite,
+          );
     final launch = PrimaryPill(
       label: 'Launch watch room',
       icon: Icons.play_arrow_rounded,
@@ -365,84 +377,70 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       onPressed: _busy || !_modesSaved ? null : _launch,
     );
     final issue = _videoError ?? _error;
+    final notices = [
+      if (issue != null)
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            issue,
+            style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
+          ),
+        ),
+      if (_restored && _party == null) ...[
+        const HelperText(
+          'Unconfirmed room settings restored. Retry to confirm.',
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            style: TextButton.styleFrom(padding: EdgeInsets.zero),
+            onPressed: _busy ? null : () => setState(_edited),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Start fresh'),
+          ),
+        ),
+      ],
+      if (_modesSaved && _settingsLocked)
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            _busy ? 'Creating your room. App, name and modes are locked.' : 'Room settings are saved. You can still choose what to watch.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ),
+    ];
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        border: Border(top: BorderSide(color: colors.outlineVariant)),
-      ),
+      decoration: BoxDecoration(color: color ?? SyncRoom.bar(colors)),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          12,
+          20,
+          12 + MediaQuery.paddingOf(context).bottom,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: noticeHeight),
-              child: SingleChildScrollView(
-                primary: false,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (issue != null)
-                      Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          issue,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.error,
-                          ),
-                        ),
-                      ),
-                    if (_restored && _party == null) ...[
-                      const HelperText(
-                        'Unconfirmed room settings restored. Retry to confirm.',
-                      ),
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: TextButton.icon(
-                          label: const Text('Start fresh'),
-                          icon: const Icon(Icons.add),
-                          onPressed: _busy ? null : () => setState(_edited),
-                        ),
-                      ),
-                    ],
-                    if (_modesSaved)
-                      Semantics(
-                        liveRegion: true,
-                        child: Row(
-                          children: [
-                            Icon(
-                              _settingsLocked
-                                  ? Icons.lock
-                                  : Icons.lock_outline_rounded,
-                              size: 16,
-                              color: colors.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _busy
-                                    ? 'Creating your room. App, name and modes are locked.'
-                                    : _party == null
-                                    ? 'Invite locks the app, room name, voice and chat.'
-                                    : 'Room settings are saved. You can still choose what to watch.',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
+            if (notices.isNotEmpty) ...[
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: noticeHeight),
+                child: SingleChildScrollView(
+                  primary: false,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: notices,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
+              const SizedBox(height: 10),
+            ],
             if (stacked) ...[
-              invite,
-              const SizedBox(height: 8),
               launch,
+              const SizedBox(height: 8),
+              invite,
             ] else
               Row(
                 children: [
@@ -465,13 +463,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   Widget _servicePicker(double width, double scale) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final compact = width < 218 * scale;
-    final columns = width >= 324 * scale
-        ? 3
-        : width >= 218 * scale
-        ? 2
-        : 1;
-    final cardWidth = (width - 8 * (columns - 1)) / columns;
+    // However many services a country has, tiles keep a readable width.
+    final columns = ((width + 10) / (108 * scale + 10)).floor().clamp(1, 6);
+    final cardWidth = (width - 10 * (columns - 1)) / columns;
     Widget choice(StreamingApp app, {bool wide = false}) => _ServiceChoice(
       key: ValueKey(app),
       app: app,
@@ -480,38 +474,10 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       onPick: _settingsLocked ? null : () => _pick(app),
     );
 
-    final header = Row(
-      children: [
-        GlassIconButton(
-          size: 48,
-          icon: Icons.arrow_back_rounded,
-          tooltip: 'Back',
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        SizedBox(width: compact ? 6 : 14),
-        Expanded(
-          child: Semantics(
-            header: true,
-            child: Text(
-              _showPicker ? 'Start a party' : 'Netflix link',
-              style: compact
-                  ? theme.textTheme.titleMedium
-                  : theme.textTheme.displayMedium,
-            ),
-          ),
-        ),
-        if (!_showPicker && !compact)
-          const ExcludeSemantics(
-            child: AppBadge(StreamingApp.netflix, size: 36),
-          ),
-      ],
-    );
     if (!_showPicker) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          header,
-          const SizedBox(height: SyncRoom.gutterMd),
           Text(
             'Add a title to launch. Everyone presses Play in Netflix when the countdown ends.',
             style: theme.textTheme.bodyMedium?.copyWith(
@@ -522,6 +488,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton.icon(
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
                 onPressed: () {
                   FocusScope.of(context).unfocus();
                   setState(() => _showPicker = true);
@@ -536,26 +503,22 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        header,
-        if (!compact) ...[
-          const SizedBox(height: 24),
-          _heading('Where will you watch?'),
-        ],
+        _heading('Where will you watch?'),
         const SizedBox(height: 12),
         choice(StreamingApp.youtube, wide: true),
         const SizedBox(height: 18),
         Text('Watch in your own app', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 4),
+        const SizedBox(height: 2),
         Text(
           'Everyone presses Play when the countdown ends.',
-          style: theme.textTheme.bodyMedium?.copyWith(
+          style: theme.textTheme.bodySmall?.copyWith(
             color: colors.onSurfaceVariant,
           ),
         ),
         const SizedBox(height: 12),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: 10,
+          runSpacing: 10,
           children: [
             for (final app in StreamingApp.all)
               if (!app.playsInApp)
@@ -569,69 +532,51 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     );
   }
 
-  Widget _roomDetails(double width, double scale) {
+  Widget _roomDetails() {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final companion = _companion;
     final videoId = companion == null ? youtubeIdFrom(_link.text) : null;
-    final externalLabels = width < 268 * scale;
-    final linkLabel = companion == null
-        ? 'Paste a YouTube link'
-        : 'Paste a ${_app.name} link (optional)';
-    Widget option(String name, bool value, ValueChanged<bool> change) =>
-        SwitchListTile(
-          title: Text(name, style: theme.textTheme.bodyLarge),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-          value: value,
-          onChanged: _settingsLocked
-              ? null
-              : (value) {
-                  _edited();
-                  setState(() => change(value));
-                },
-        );
-    final voice = option('Voice call', _voice, (v) => _voice = v);
-    final chat = option('Live chat', _chat, (v) => _chat = v);
+    const gap = SizedBox(height: 18);
+    ValueChanged<bool>? change(ValueChanged<bool> set) => _settingsLocked
+        ? null
+        : (value) {
+            _edited();
+            setState(() => set(value));
+          };
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_showPicker) ...[
-          const SizedBox(height: 26),
-          _heading('Room details'),
-        ],
-        const SizedBox(height: 18),
+        if (_showPicker) ...[_heading('Room details'), gap],
         if (_app == StreamingApp.netflix)
           NetflixTitleEditor(
             controller: _netflix,
             enabled: !_busy,
-            nextAfterTime: !_settingsLocked,
+            nextAfterLink: !_settingsLocked,
           )
         else if (companion != null) ...[
-          if (externalLabels) const FieldLabel('What are you watching?'),
           GlassField(
             key: ValueKey('title-${_app.id}'),
             controller: _showTitle,
             enabled: !_busy,
-            label: externalLabels ? null : 'What are you watching?',
-            hint: externalLabels ? 'Title' : 'e.g. Panchayat S3 E1',
+            label: 'What are you watching?',
+            hint: 'e.g. Panchayat S3 E1',
             icon: Icons.movie_outlined,
             textInputAction: TextInputAction.next,
             textCapitalization: TextCapitalization.sentences,
           ),
-          const SizedBox(height: 18),
+          gap,
         ],
-        if (_app != StreamingApp.netflix) ...[
-          if (externalLabels) FieldLabel(linkLabel),
+        if (_app != StreamingApp.netflix)
           GlassField(
             key: ValueKey('link-${_app.id}'),
             controller: _link,
             enabled: !_busy,
-            label: externalLabels ? null : linkLabel,
-            hint: externalLabels
-                ? 'Optional'
-                : companion?.homeUrl ?? 'youtube.com/watch?v=…',
-            icon: Icons.link,
+            label: companion == null
+                ? 'YouTube link (optional)'
+                : '${_app.name} link (optional)',
+            hint: companion?.homeUrl ?? 'youtube.com/watch?v=…',
+            icon: Icons.link_rounded,
             textInputAction: _settingsLocked
                 ? TextInputAction.done
                 : TextInputAction.next,
@@ -643,9 +588,8 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                   })
                 : null,
           ),
-        ],
         if (companion == null && videoId == null)
-          const HelperText('Optional. You can pick a video in the room.'),
+          const HelperText('You can also pick a video in the room.'),
         if (videoId != null) ...[
           const SizedBox(height: 12),
           // The thumbnail would contact YouTube while editing a private share.
@@ -654,34 +598,59 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
           else
             _VideoPreview(videoId: videoId),
         ],
-        const SizedBox(height: 18),
+        gap,
         GlassField(
           controller: _name,
           label: 'Room name',
           hint: 'Room name',
-          icon: _settingsLocked ? Icons.lock_outline : Icons.chair_outlined,
+          icon: _settingsLocked
+              ? Icons.lock_outline_rounded
+              : Icons.chair_outlined,
           textCapitalization: TextCapitalization.sentences,
           enabled: !_settingsLocked,
           textInputAction: TextInputAction.done,
           onChanged: (_) => setState(() {}),
         ),
-        const SizedBox(height: 12),
-        Material(
-          color: colors.surfaceContainer,
-          borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
-          clipBehavior: Clip.antiAlias,
-          child: width < 342 * scale
-              ? Column(children: [voice, const Divider(height: 1), chat])
-              : Row(
-                  children: [
-                    Expanded(child: voice),
-                    Expanded(child: chat),
-                  ],
-                ),
+        const SizedBox(height: 24),
+        GroupCard(
+          indent: 70,
+          children: [
+            ToggleRow(
+              icon: Icons.mic_none_rounded,
+              title: 'Voice call',
+              subtitle: 'Talk while you watch',
+              value: _voice,
+              onChanged: change((v) => _voice = v),
+            ),
+            ToggleRow(
+              icon: Icons.chat_bubble_outline_rounded,
+              title: 'Live chat',
+              subtitle: 'Messages and reactions',
+              value: _chat,
+              onChanged: change((v) => _chat = v),
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
-        const HelperText(
-          'Anyone with the room code can join. Share it only with people you trust.',
+        const SizedBox(height: 18),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              _settingsLocked ? Icons.lock : Icons.lock_outline_rounded,
+              size: 18,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Anyone with the room code can join. Share it only with people you trust.'
+                '${_party == null ? ' Invite locks the app, room name, voice and chat.' : ''}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -692,60 +661,118 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     // Scaffold consumes the bottom inset when resizing its body.
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final header = BackTitle(
+      _showPicker ? 'Start a party' : 'Netflix link',
+      trailing: _showPicker
+          ? null
+          : const ExcludeSemantics(
+              child: AppBadge(StreamingApp.netflix, size: 36),
+            ),
+    );
     return Scaffold(
-      body: AmbientSafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 620),
-            child: LayoutBuilder(
-              builder: (context, bounds) {
-                final width = bounds.maxWidth - 40;
-                final stacked = width < 300 * scale;
-                // With the keyboard up, let the fields and actions scroll as
-                // one unit rather than pinning controls over the active field.
-                final inline =
-                    keyboardVisible || bounds.maxHeight < (stacked ? 350 : 260);
-                final dock = _actions(
-                  context,
-                  stacked: stacked,
-                  noticeHeight: inline
-                      ? double.infinity
-                      : bounds.maxHeight * .35,
-                );
-                return Column(
-                  children: [
-                    Expanded(
-                      child: SingleChildScrollView(
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                20,
-                                12,
-                                20,
-                                20,
+      body: AmbientBackdrop(
+        child: SafeArea(
+          bottom: false,
+          child: LayoutBuilder(
+            builder: (context, screen) {
+              final split =
+                  _showPicker && Layout.twoPane(screen.maxWidth, context);
+              final pane = split
+                  ? math.min(screen.maxWidth, 1080) / 2
+                  : math.min(screen.maxWidth, 640).toDouble();
+              final width = pane - 40;
+              // Only the launch button must keep its words on a small phone.
+              final narrow = width < 310 * scale;
+              final stacked = width < 262 * scale;
+
+              // The last pane holds the fields and the buttons that use them.
+              Widget form(List<Widget> children) => LayoutBuilder(
+                builder: (context, bounds) {
+                  // With the keyboard up, let the fields and actions scroll as
+                  // one unit rather than pinning controls over the active one.
+                  final inline =
+                      keyboardVisible ||
+                      bounds.maxHeight < (stacked ? 350 : 260);
+                  final dock = _actions(
+                    context,
+                    stacked: stacked,
+                    narrow: narrow,
+                    // Beside the picker the page itself is the surface.
+                    color: split ? Colors.transparent : null,
+                    noticeHeight: inline
+                        ? double.infinity
+                        : bounds.maxHeight * .35,
+                  );
+                  return Column(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  20,
+                                  8,
+                                  20,
+                                  24,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: children,
+                                ),
                               ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  _servicePicker(width, scale),
-                                  _roomDetails(width, scale),
-                                ],
-                              ),
-                            ),
-                            if (inline) dock,
-                          ],
+                              if (inline) dock,
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    if (!inline) dock,
-                  ],
-                );
-              },
-            ),
+                      if (!inline) dock,
+                    ],
+                  );
+                },
+              );
+
+              return Center(
+                child: SizedBox(
+                  width: split ? pane * 2 : pane,
+                  child: Column(
+                    children: [
+                      header,
+                      Expanded(
+                        child: split
+                            ? Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(
+                                    child: SingleChildScrollView(
+                                      primary: false,
+                                      padding: const EdgeInsets.fromLTRB(
+                                        20,
+                                        8,
+                                        20,
+                                        24,
+                                      ),
+                                      child: _servicePicker(width, scale),
+                                    ),
+                                  ),
+                                  Expanded(child: form([_roomDetails()])),
+                                ],
+                              )
+                            : form([
+                                _servicePicker(width, scale),
+                                SizedBox(height: _showPicker ? 28 : 18),
+                                _roomDetails(),
+                              ]),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ),
@@ -774,38 +801,14 @@ class _ServiceChoice extends StatelessWidget {
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 150);
-    final accent = app.playsInApp ? colors.primary : colors.tertiary;
-    final radius = BorderRadius.circular(
-      wide ? SyncRoom.radius2xl : SyncRoom.radiusXl,
+    final radius = BorderRadius.circular(wide ? 22 : 20);
+    final badge = MediaQuery.withNoTextScaling(
+      child: AppBadge(app, size: wide ? 44 : 36),
     );
-    final name = Text(
-      app.name,
-      textAlign: wide ? TextAlign.start : TextAlign.center,
-      style: wide ? theme.textTheme.titleMedium : theme.textTheme.labelLarge,
-    );
-    final badge = app.playsInApp
-        ? Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              gradient: SyncRoom.blush,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Icon(
-              Icons.play_arrow_rounded,
-              color: colors.onPrimary,
-              size: 32,
-            ),
-          )
-        : MediaQuery.withNoTextScaling(child: AppBadge(app, size: 32));
-    final mark = AnimatedScale(
-      duration: duration,
-      scale: selected ? 1 : .85,
-      child: Icon(
-        selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
-        color: selected ? accent : colors.onSurfaceVariant,
-        size: 22,
-      ),
+    final mark = Icon(
+      selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+      color: selected ? colors.primary : colors.onSurfaceVariant,
+      size: wide ? 22 : 18,
     );
     return Semantics(
       container: true,
@@ -820,21 +823,21 @@ class _ServiceChoice extends StatelessWidget {
         child: AnimatedContainer(
           duration: duration,
           curve: Curves.easeOutCubic,
-          decoration: BoxDecoration(
+          foregroundDecoration: BoxDecoration(
             borderRadius: radius,
             border: Border.all(
-              color: selected ? accent : colors.outlineVariant,
-              width: 1.5,
+              color: selected ? colors.primary : Colors.transparent,
+              width: 2,
             ),
-            gradient: LinearGradient(
-              colors: [
-                Color.alphaBlend(
-                  accent.withValues(alpha: selected ? .18 : .015),
-                  colors.surfaceContainer,
-                ),
-                colors.surfaceContainer,
-              ],
-            ),
+          ),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            color: selected
+                ? Color.alphaBlend(
+                    colors.primary.withValues(alpha: .14),
+                    colors.surfaceContainer,
+                  )
+                : Glass.fill(colors),
           ),
           child: Material(
             color: Colors.transparent,
@@ -844,21 +847,27 @@ class _ServiceChoice extends StatelessWidget {
               focusColor: colors.primary.withValues(alpha: .32),
               child: wide
                   ? Padding(
-                      padding: const EdgeInsets.all(14),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
                       child: Row(
                         children: [
                           badge,
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 14),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                name,
+                                Text(
+                                  app.name,
+                                  style: theme.textTheme.titleMedium,
+                                ),
                                 if (app.playsInApp) ...[
                                   const SizedBox(height: 2),
                                   Text(
                                     'Plays here in Yapcorn',
-                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                    style: theme.textTheme.bodySmall?.copyWith(
                                       color: colors.onSurfaceVariant,
                                     ),
                                   ),
@@ -872,18 +881,31 @@ class _ServiceChoice extends StatelessWidget {
                       ),
                     )
                   : Stack(
-                      alignment: Alignment.topCenter,
+                      alignment: Alignment.center,
                       children: [
                         Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 10,
+                            horizontal: 6,
+                            vertical: 14,
                           ),
-                          child: Column(
-                            children: [badge, const SizedBox(height: 6), name],
+                          child: Center(
+                            heightFactor: 1,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                badge,
+                                const SizedBox(height: 8),
+                                Text(
+                                  app.name,
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.labelMedium,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                        if (selected) Positioned(top: 5, right: 5, child: mark),
+                        if (selected)
+                          PositionedDirectional(top: 6, end: 6, child: mark),
                       ],
                     ),
             ),
@@ -969,105 +991,98 @@ class InviteSheet extends StatelessWidget {
         context.mounted &&
         isCurrent?.call() != false &&
         ModalRoute.of(context)?.isCurrent != false;
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-          SyncRoom.gutterXl,
-          0,
-          SyncRoom.gutterXl,
-          SyncRoom.gutterXl,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      'Invite to watch party',
-                      style: theme.textTheme.titleLarge,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Close invitation',
-                  icon: const Icon(Icons.close),
-                  onPressed: () {
-                    if (current()) Navigator.maybePop(context);
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: SyncRoom.gutterSm),
-            Text(
+    void copy() {
+      if (!current()) return;
+      final messenger = ScaffoldMessenger.of(context);
+      Clipboard.setData(ClipboardData(text: code));
+      Navigator.of(context).pop();
+      messenger.showSnackBar(const SnackBar(content: Text('Room code copied')));
+    }
+
+    return SheetBody(
+      children: [
+        SheetHeader(
+          'Invite to watch party',
+          note:
               'Anyone with this link or code can join. Friends can choose '
               'Join with code on Home.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: SyncRoom.gutterXl),
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: SyncRoom.gutterLg),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerLowest,
-                borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
-                border: Border.all(color: Glass.ring),
-              ),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  code,
-                  textAlign: TextAlign.center,
-                  style: SyncRoom.monoSmall(scheme.onSurface)
-                      .copyWith(fontSize: 28, height: 1.2, letterSpacing: 6),
+          onClose: () {
+            if (current()) Navigator.maybePop(context);
+          },
+        ),
+        const SizedBox(height: 18),
+        Material(
+          color: scheme.surfaceContainer,
+          borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
+          clipBehavior: Clip.antiAlias,
+          child: Semantics(
+            button: true,
+            label: 'Copy room code',
+            value: code,
+            onTap: copy,
+            excludeSemantics: true,
+            child: InkWell(
+              onTap: copy,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 14,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              code,
+                              style: SyncRoom.monoSmall(scheme.onSurface)
+                                  .copyWith(
+                                    fontSize: 24,
+                                    height: 1.3,
+                                    letterSpacing: 4,
+                                  ),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            inviteUri(code).toString(),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Icon(
+                      Icons.content_copy_rounded,
+                      size: 22,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ],
                 ),
               ),
             ),
-            const SizedBox(height: SyncRoom.gutterSm),
-            Text(
-              inviteUri(code).toString(),
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: SyncRoom.gutterLg),
-            PrimaryPill(
-              icon: Icons.share,
-              label: 'Share invite',
-              onPressed: () {
-                if (!current()) return;
-                Navigator.of(context).pop();
-                shareInvite(code);
-              },
-            ),
-            const SizedBox(height: SyncRoom.gutterSm),
-            Center(
-              child: GlassPillButton(
-                icon: Icons.content_copy,
-                label: 'Copy room code',
-                onPressed: () {
-                  if (!current()) return;
-                  final messenger = ScaffoldMessenger.of(context);
-                  Clipboard.setData(ClipboardData(text: code));
-                  Navigator.of(context).pop();
-                  messenger.showSnackBar(
-                    const SnackBar(content: Text('Room code copied')),
-                  );
-                },
-              ),
-            ),
-            if (api != null) ...[
-              const SizedBox(height: SyncRoom.gutterXl),
-              InviteFriendsPanel(api: api, code: code, isCurrent: isCurrent),
-            ],
-          ],
+          ),
         ),
-      ),
+        const SizedBox(height: 12),
+        PrimaryPill(
+          icon: Icons.share_rounded,
+          label: 'Share invite',
+          onPressed: () {
+            if (!current()) return;
+            Navigator.of(context).pop();
+            shareInvite(code);
+          },
+        ),
+        if (api != null) ...[
+          const SizedBox(height: 24),
+          InviteFriendsPanel(api: api, code: code, isCurrent: isCurrent),
+        ],
+      ],
     );
   }
 }

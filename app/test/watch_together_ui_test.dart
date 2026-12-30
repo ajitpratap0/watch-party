@@ -104,7 +104,7 @@ void main() {
     'opening Netflix is not a check-in, and readiness follows the room',
     (tester) async {
       await mount(tester);
-      await tap(tester, 'Open in Netflix');
+      await tap(tester, 'Open Netflix');
       expect(room.sent, isEmpty);
       expect(find.text('0 of 2 ready'), findsOneWidget);
       await tap(tester, 'I’m ready at 12:00');
@@ -122,7 +122,7 @@ void main() {
       expect(find.textContaining('1 of 2 ready'), findsOneWidget);
       await tap(tester, 'Clear check-in');
       expect(room.sent.last, 'clear');
-      await tap(tester, '2 together');
+      await tap(tester, '2 watching on Netflix');
       await tester.pumpAndSettle();
       expect(find.text('Host · Ready'), findsOneWidget);
       expect(find.text('You · Guest · Needs time'), findsOneWidget);
@@ -217,7 +217,7 @@ void main() {
     tester,
   ) async {
     await mount(tester, host: true, playing: true);
-    await tap(tester, 'Manual time');
+    await tap(tester, 'My time');
     await tap(tester, '+10');
     room.now += 800;
     await tap(tester, 'Start from 12:10');
@@ -231,7 +231,7 @@ void main() {
     await mount(tester, host: true);
     room.playback(playing: true, position: 172800);
     await tester.pump();
-    await tap(tester, 'Manual time');
+    await tap(tester, 'My time');
     room.now += 800;
     await tap(tester, 'Start from 48:00:00');
     expect(room.sent, isEmpty);
@@ -249,8 +249,8 @@ void main() {
         room.now += 1000;
         if (beat == 1) {
           tester
-              .widget<OutlinedButton>(
-                find.widgetWithText(OutlinedButton, 'Cancel countdown'),
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Cancel countdown'),
               )
               .onPressed!();
           expect(room.sent, isEmpty);
@@ -269,10 +269,10 @@ void main() {
     tester,
   ) async {
     await mount(tester, host: true);
-    await tap(tester, 'Manual time');
+    await tap(tester, 'My time');
     await tap(tester, '+10');
     expect(find.text('Start from 12:10'), findsOneWidget);
-    await tap(tester, 'Hide manual time');
+    await tap(tester, 'Hide my time');
     expect(find.textContaining('ahead'), findsNothing);
     await tap(tester, 'Start countdown');
     expect(room.sent, ['start 720.0 3500']);
@@ -315,7 +315,7 @@ void main() {
     await tester.pump();
     await tap(tester, 'Withdraw request');
     expect(room.sent, ['ask', 'withdraw']);
-    expect(find.text('Room clock running'), findsOneWidget);
+    expect(find.text('Playing'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -329,17 +329,17 @@ void main() {
       room.state.expectedPosition(room.now),
       greaterThan(maxReportPosition),
     );
-    await tap(tester, 'Pause room clock');
+    await tap(tester, 'Pause for everyone');
     expect(room.sent, ['pause at server time']);
-    expect(find.text('Room clock running'), findsOneWidget);
+    expect(find.text('Playing'), findsOneWidget);
     room.playback(position: maxReportPosition + 1.25);
     await tester.pump(const Duration(milliseconds: 200));
     final start = find.widgetWithText(FilledButton, 'Start countdown');
     expect(tester.widget<FilledButton>(start).onPressed, isNull);
     expect(find.textContaining('48:00:00'), findsOneWidget);
-    await tap(tester, 'Manual time');
-    expect(find.textContaining('Reports are limited'), findsOneWidget);
-    await tap(tester, 'Hide manual time');
+    await tap(tester, 'My time');
+    expect(find.text('Choose a time up to 48:00:00.'), findsOneWidget);
+    await tap(tester, 'Hide my time');
     room.playback(position: maxReportPosition.toDouble());
     await tester.pump(const Duration(milliseconds: 200));
     await tap(tester, 'Start countdown');
@@ -356,9 +356,9 @@ void main() {
       room.update();
       await tester.pump();
       expect(find.text('Ari asked to pause'), findsOneWidget);
-      await tap(tester, accept ? 'Pause room clock' : 'Keep going');
+      await tap(tester, accept ? 'Pause for everyone' : 'Keep going');
       expect(room.sent, ['resolve r1 $accept']);
-      expect(find.text('Room clock running'), findsOneWidget);
+      expect(find.text('Playing'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
@@ -372,7 +372,7 @@ void main() {
       await tester.pump();
       final old = tester
           .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Pause room clock'),
+            find.widgetWithText(FilledButton, 'Pause for everyone'),
           )
           .onPressed!;
       room.pauseRequests = [
@@ -412,10 +412,10 @@ void main() {
     room.playback(playing: true, ref: 12000);
     await tester.pump();
     expect(find.text('Ask to pause'), findsNothing);
-    await tap(tester, '2 together');
+    await tap(tester, '2 watching on Netflix');
     await tester.pumpAndSettle();
     room.now = 12100;
-    await tap(tester, 'Done');
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.text('Play!'), findsNothing);
     expect(find.text('Ask to pause'), findsOneWidget);

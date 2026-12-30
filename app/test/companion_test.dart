@@ -111,7 +111,8 @@ void main() {
       expect(CompanionApp.forMediaId('nf:80100172')?.name, 'Netflix');
       expect(CompanionApp.forMediaId('pv:0QK1TABCDE')?.appId, 'prime');
       expect(CompanionApp.forMediaId('dQw4w9WgXcQ'), isNull);
-      expect(CompanionApp.forMediaId('zz:1'), isNull);
+      expect(CompanionApp.forMediaId('zz:1'), CompanionApp.unknown);
+      expect(isCompanionId('zz:1'), isTrue);
       expect(isCompanionId('hs:q-abc'), isTrue);
       expect(isCompanionId(null), isFalse);
     });
@@ -268,8 +269,8 @@ void main() {
     });
 
     test('chips and report offsets', () {
-      expect(offsetChip(4), '+4s');
-      expect(offsetChip(-2.4), '−2s');
+      expect(offsetChip(4), '4s ahead');
+      expect(offsetChip(-2.4), '2s behind');
       expect(offsetChip(0.2), 'in sync');
       final room = _state(position: 100, refTime: 0);
       // At server time 10 s the room is at 110 s; the member said 114.
@@ -350,7 +351,7 @@ void main() {
         ),
       );
       if (manual) {
-        await tester.tap(find.text('Manual time'));
+        await tester.tap(find.text('My time'));
         await tester.pump();
       }
       return s;
@@ -377,7 +378,7 @@ void main() {
       await tester.pump();
       await tester.pumpWidget(
         app(
-          await testPrefs(),
+          await testPrefs({'watch_place': 'phone'}),
           Scaffold(body: CompanionPanel(session: session)),
         ),
       );
@@ -416,13 +417,13 @@ void main() {
         s.nowMs += 250;
         await tester.tap(find.textContaining('Start 3-2-1'));
         // Netflix holds further commands until an authoritative update.
-        await tester.tap(find.byTooltip('Pause room clock'));
+        await tester.tap(find.byTooltip('Pause for everyone'));
         expect(s.sent, ['at 754.25', 'countdown 754.5']);
         s.state = _state(version: 5);
         s.changed();
         await tester.pump();
         s.nowMs += 250;
-        await tester.tap(find.byTooltip('Pause room clock'));
+        await tester.tap(find.byTooltip('Pause for everyone'));
         expect(s.sent, ['at 754.25', 'countdown 754.5', 'pause 754.75']);
         await tester.pumpWidget(const SizedBox.shrink());
       },
@@ -475,7 +476,7 @@ void main() {
         session.client.clock.reset();
         await tester.pump(const Duration(milliseconds: 250));
         expect(session.clockReady, isFalse);
-        expect(find.text('Room clock paused'), findsOneWidget);
+        expect(find.text('Paused'), findsOneWidget);
         await tester.tap(find.text('+1'));
         await tester.pump();
         await tester.tap(find.text('I’m here'));
@@ -486,7 +487,7 @@ void main() {
           session.state = _state(position: 755, refTime: 20000, version: 5);
           session.changed();
           await tester.pump(const Duration(milliseconds: 250));
-          expect(find.text('Calibrating clock…'), findsOneWidget);
+          expect(find.text('Matching clocks…'), findsOneWidget);
           expect(
             tester.widget<PrimaryPill>(find.byType(PrimaryPill)).onPressed,
             isNull,
@@ -509,7 +510,7 @@ void main() {
           now: 10000,
           manual: false,
         );
-        expect(find.text('2 together'), findsOneWidget);
+        expect(find.text('2 watching on Netflix'), findsOneWidget);
         expect(find.byTooltip('Set starting time'), findsOneWidget);
         final start = find.textContaining('Start 3-2-1');
         await tester.tap(start);
@@ -538,7 +539,7 @@ void main() {
         now: 10000,
         manual: false,
       );
-      final pause = find.text('Pause room clock');
+      final pause = find.text('Pause for everyone');
       await tester.tap(pause);
       await tester.tap(pause);
       await tester.pump();
@@ -559,9 +560,9 @@ void main() {
           manual: false,
           host: false,
         );
-        expect(find.text('Change episode'), findsNothing);
+        expect(find.text('Change title'), findsNothing);
         expect(find.byTooltip('Set starting time'), findsNothing);
-        await tester.tap(find.text('2 together'));
+        await tester.tap(find.text('2 watching on Netflix'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.text('Priya'), findsOneWidget);
@@ -594,7 +595,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('Play!'), findsNothing);
       expect(find.text('Press play in Netflix now.'), findsNothing);
-      expect(find.text('Calibrating clock…'), findsOneWidget);
+      expect(find.text('Matching clocks…'), findsOneWidget);
     });
 
     testWidgets('shows the countdown, then the host clock', (tester) async {
@@ -604,7 +605,7 @@ void main() {
         now: 10000,
       );
       expect(find.text('Get ready'), findsOneWidget);
-      expect(find.text('Open in Netflix'), findsOneWidget);
+      expect(find.text('Open Netflix'), findsOneWidget);
       expect(find.text('Stranger Things'), findsOneWidget);
       for (final (wait, beat) in [(500, '3'), (1000, '2')]) {
         s.nowMs += wait;
@@ -634,10 +635,10 @@ void main() {
       s.nowMs += 3500;
       await tester.pump(const Duration(milliseconds: 3500));
       expect(find.text('12:39'), findsWidgets);
-      expect(find.text('Your manual time'), findsOneWidget);
+      expect(find.text('Your time in Netflix'), findsOneWidget);
       expect(find.byKey(const ValueKey('host-clock')), findsOneWidget);
       expect(find.text('You’re in sync with the host'), findsNothing);
-      expect(find.text('Room clock running'), findsOneWidget);
+      expect(find.text('Playing'), findsOneWidget);
     });
 
     testWidgets(
@@ -795,7 +796,7 @@ void main() {
             find.byWidgetPredicate(
               (widget) =>
                   widget is GlassIconButton &&
-                  widget.tooltip == 'Pause room clock',
+                  widget.tooltip == 'Pause for everyone',
             ),
           )
           .onPressed!;
@@ -816,7 +817,7 @@ void main() {
               find.byWidgetPredicate(
                 (widget) =>
                     widget is GlassIconButton &&
-                    widget.tooltip == 'Pause room clock',
+                    widget.tooltip == 'Pause for everyone',
               ),
             )
             .onPressed,
@@ -863,11 +864,11 @@ void main() {
           await tester.pump();
           await tester.pumpWidget(
             app(
-              await testPrefs(),
+              await testPrefs({'watch_place': 'phone'}),
               Scaffold(body: CompanionPanel(session: session)),
             ),
           );
-          await tester.tap(find.text('Manual time'));
+          await tester.tap(find.text('My time'));
           await tester.pump();
           await tester.tap(find.text('−10'));
           await tester.pump();
@@ -963,7 +964,7 @@ void main() {
             await tester.pump();
             await tester.pumpWidget(
               app(
-                await testPrefs(),
+                await testPrefs({'watch_place': 'phone'}),
                 Scaffold(
                   body: ListenableBuilder(
                     listenable: session,
@@ -972,13 +973,13 @@ void main() {
                 ),
               ),
             );
-            await tester.tap(find.text('Manual time'));
+            await tester.tap(find.text('My time'));
             await tester.pump();
             for (var connection = 0; connection < 2; connection++) {
               expect(session.ready, isTrue);
               expect(session.clockReady, isFalse);
-              expect(find.text('Calibrating clock…'), findsOneWidget);
-              expect(find.text('Room clock running'), findsNothing);
+              expect(find.text('Matching clocks…'), findsOneWidget);
+              expect(find.text('Playing'), findsNothing);
               expect(find.byKey(const ValueKey('countdown')), findsNothing);
               expect(
                 tester
@@ -1007,7 +1008,7 @@ void main() {
                         find.byWidgetPredicate(
                           (w) =>
                               w is GlassIconButton &&
-                              w.tooltip == 'Pause room clock',
+                              w.tooltip == 'Pause for everyone',
                         ),
                       )
                       .onPressed,
@@ -1020,8 +1021,8 @@ void main() {
               );
               await tester.pump();
               expect(session.clockReady, isTrue);
-              expect(find.text('Calibrating clock…'), findsNothing);
-              expect(find.text('Room clock running'), findsOneWidget);
+              expect(find.text('Matching clocks…'), findsNothing);
+              expect(find.text('Playing'), findsOneWidget);
               expect(
                 tester
                     .widget<Text>(find.byKey(const ValueKey('host-clock')))
@@ -1039,7 +1040,7 @@ void main() {
                           find.byWidgetPredicate(
                             (w) =>
                                 w is GlassIconButton &&
-                                w.tooltip == 'Pause room clock',
+                                w.tooltip == 'Pause for everyone',
                           ),
                         )
                         .onPressed
@@ -1087,7 +1088,7 @@ void main() {
       s.changed();
       await tester.pump();
       expect(find.byKey(const ValueKey('countdown')), findsNothing);
-      expect(find.text('Calibrating clock…'), findsOneWidget);
+      expect(find.text('Matching clocks…'), findsOneWidget);
       s.nowMs = 12000;
       s.client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
       s.changed();
@@ -1109,7 +1110,7 @@ void main() {
       );
       s.changed();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Priya +4s'), findsOneWidget);
+      expect(find.text('Priya 4s ahead'), findsOneWidget);
     });
   });
 
@@ -1126,7 +1127,7 @@ void main() {
     await tester.ensureVisible(find.text('SonyLIV'));
     await tester.tap(find.text('SonyLIV'));
     await tester.pump();
-    expect(find.text('Paste a SonyLIV link (optional)'), findsOneWidget);
+    expect(find.text('SonyLIV link (optional)'), findsOneWidget);
   });
 
   testWidgets('create: picking Netflix asks what you are watching', (
@@ -1137,11 +1138,11 @@ void main() {
     addTearDown(tester.view.reset);
     final prefs = await testPrefs();
     await tester.pumpWidget(app(prefs, CreatePartyScreen(api: fakeApi())));
-    expect(find.text('Paste a YouTube link'), findsOneWidget);
+    expect(find.text('YouTube link (optional)'), findsOneWidget);
     await tester.tap(find.text('Netflix'));
     await tester.pump();
     expect(find.text('What are you watching?'), findsOneWidget);
-    expect(find.text('Paste a Netflix link (optional)'), findsOneWidget);
+    expect(find.text('Netflix link (optional)'), findsOneWidget);
     await tester.tap(find.text('Launch watch room'));
     await tester.pump();
     expect(find.text('Add what you’re watching on Netflix.'), findsOneWidget);

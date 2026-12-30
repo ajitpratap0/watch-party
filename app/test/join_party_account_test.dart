@@ -140,7 +140,7 @@ void main() {
     await mount(tester, prefs);
     final join = tester.getSemantics(find.text('Join watch room'));
     expect(join.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
-    await tester.tap(find.text('Maybe later'));
+    await tester.tap(find.byTooltip('Back'));
     // The semantics tree updates on the next frame after dismissal.
     tester.binding.renderViews.single.owner!.semanticsOwner!.performAction(
       join.id,
@@ -153,7 +153,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final action in ['Back', 'Maybe later']) {
+  for (final action in ['Back']) {
     for (final timing in [
       'before first frame',
       'during animation',
@@ -165,9 +165,7 @@ void main() {
         final prefs = await testPrefs();
         await prefs.bindAccount('A');
         await mount(tester, prefs);
-        final exit = tester.getSemantics(
-          action == 'Back' ? find.byTooltip(action) : find.text(action),
-        );
+        final exit = tester.getSemantics(find.byTooltip(action));
         expect(exit.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
         await tester.tap(find.text('Join watch room'));
         if (timing == 'during animation') await tester.pump();
@@ -198,14 +196,13 @@ void main() {
         await prefs.bindAccount('A');
         await mount(tester, prefs);
         expect(find.text('Invited room').hitTestable(), findsOneWidget);
-        expect(find.text('ROOM ABCDEFGH').hitTestable(), findsOneWidget);
+        expect(find.text('Room ABCDEFGH').hitTestable(), findsOneWidget);
         expect(find.text('Join watch room').hitTestable(), findsOneWidget);
-        expect(find.text('Maybe later').hitTestable(), findsOneWidget);
         final instructions = find.textContaining('Press Play yourself');
         await tester.ensureVisible(instructions);
         await tester.pumpAndSettle();
         expect(instructions.hitTestable(), findsOneWidget);
-        await tester.tap(find.text('Maybe later'));
+        await tester.tap(find.byTooltip('Back'));
         await tester.pumpAndSettle();
         expect(find.text('Home'), findsOneWidget);
         expect(prefs.recentRooms, isEmpty);
@@ -245,8 +242,8 @@ void main() {
       expect(find.textContaining('Hosted by'), findsNothing);
       expect(find.textContaining('Press Play yourself'), findsOneWidget);
       expect(find.textContaining('microphone off'), findsOneWidget);
-      expect(find.text('VOICE AVAILABLE'), findsNothing);
-      final leave = find.text('Maybe later');
+      expect(find.text('Voice is on in this room'), findsNothing);
+      final leave = find.byTooltip('Back');
       await tester.ensureVisible(leave);
       await tester.tap(leave);
       await tester.pumpAndSettle();
@@ -279,7 +276,7 @@ void main() {
       expect(find.textContaining('host controls playback'), findsOneWidget);
       expect(find.textContaining('legacy-id'), findsNothing);
       expect(find.textContaining('media-id-01'), findsNothing);
-      expect(find.text('VOICE AVAILABLE'), findsOneWidget);
+      expect(find.text('Voice is on in this room'), findsOneWidget);
       expect(find.textContaining('microphone off'), findsOneWidget);
     },
   );

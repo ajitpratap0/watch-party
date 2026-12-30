@@ -169,52 +169,159 @@ class _SignedInShellState extends State<SignedInShell> {
       ),
       const AppsScreen(),
     ];
+    final rail = Layout.rail(context);
+    final profile = _ProfileButton(
+      name: widget.userName,
+      onTap: widget.onProfile,
+    );
+    final title = switch (_tab) {
+      1 => 'Your crew',
+      2 => 'Your streaming apps',
+      _ => null,
+    };
+    final content = Column(
+      children: [
+        if (!rail || title != null)
+          GlassHeader(
+            leading: title == null ? const CinemaMark() : _TabTitle(title),
+            trailing: rail ? null : profile,
+          )
+        else
+          SizedBox(height: MediaQuery.paddingOf(context).top + 16),
+        if (MediaQuery.viewInsetsOf(context).bottom == 0)
+          NetflixSharePrompt(account: widget.account, onReview: _reviewNetflix),
+        Expanded(
+          child: IndexedStack(
+            index: _tab,
+            children: [
+              for (final (index, tab) in tabs.indexed)
+                TickerMode(enabled: index == _tab, child: tab),
+            ],
+          ),
+        ),
+      ],
+    );
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
       body: AmbientBackdrop(
-        child: Column(
+        child: Row(
           children: [
-            GlassHeader(
-              leading: const CinemaMark(),
-              trailing: _ProfileButton(
-                name: widget.userName,
-                onTap: widget.onProfile,
-              ),
-            ),
-            if (MediaQuery.viewInsetsOf(context).bottom == 0)
-              NetflixSharePrompt(
-                account: widget.account,
-                onReview: _reviewNetflix,
-              ),
+            if (rail) _Rail(tab: _tab, onSelect: _select, profile: profile),
+            // Turning the phone must not rebuild a half-finished lookup.
             Expanded(
-              child: IndexedStack(
-                index: _tab,
-                children: [
-                  for (final (index, tab) in tabs.indexed)
-                    TickerMode(enabled: index == _tab, child: tab),
-                ],
+              key: const ValueKey('tab-content'),
+              child: MediaQuery.removePadding(
+                context: context,
+                removeLeft: rail,
+                child: SafeArea(top: false, bottom: rail, child: content),
               ),
             ),
           ],
         ),
       ),
-      bottomNavigationBar: GlassDock(
-        child: Row(
-          children: [
-            for (final (i, icon, label) in const [
-              (0, Icons.home_rounded, 'Home'),
-              (1, Icons.group_rounded, 'Friends'),
-              (2, Icons.grid_view_rounded, 'Apps'),
-            ])
-              Expanded(
-                child: _NavItem(
-                  icon: icon,
-                  label: label,
-                  selected: _tab == i,
-                  onTap: () => _select(i),
-                ),
+      bottomNavigationBar: rail
+          ? null
+          : GlassDock(
+              child: Row(
+                children: [
+                  for (final (i, icon, label) in _destinations)
+                    Expanded(
+                      child: _NavItem(
+                        icon: icon,
+                        label: label,
+                        selected: _tab == i,
+                        onTap: () => _select(i),
+                      ),
+                    ),
+                ],
               ),
-          ],
+            ),
+    );
+  }
+}
+
+const _destinations = [
+  (0, Icons.home_rounded, 'Home'),
+  (1, Icons.group_rounded, 'Friends'),
+  (2, Icons.grid_view_rounded, 'Apps'),
+];
+
+class _TabTitle extends StatelessWidget {
+  const _TabTitle(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: 48),
+    child: Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Semantics(
+        header: true,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            text,
+            maxLines: 1,
+            style: Theme.of(context).textTheme.headlineLarge,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Navigation down the side, for tablets and phones held sideways.
+class _Rail extends StatelessWidget {
+  const _Rail({
+    required this.tab,
+    required this.onSelect,
+    required this.profile,
+  });
+  final int tab;
+  final ValueChanged<int> onSelect;
+  final Widget profile;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final short = MediaQuery.sizeOf(context).height < 480;
+    final gap = SizedBox(height: short ? 4 : 16);
+    return ColoredBox(
+      color: SyncRoom.bar(s),
+      child: SafeArea(
+        right: false,
+        child: SizedBox(
+          width: 88,
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: short ? 6 : 16),
+            child: Column(
+              children: [
+                if (!short) ...[
+                  const CinemaMark(compact: true),
+                  const SizedBox(height: 24),
+                ],
+                Expanded(
+                  child: SingleChildScrollView(
+                    primary: false,
+                    child: Column(
+                      children: [
+                        for (final (i, icon, label) in _destinations) ...[
+                          if (i > 0) gap,
+                          _NavItem(
+                            icon: icon,
+                            label: label,
+                            selected: tab == i,
+                            onTap: () => onSelect(i),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                profile,
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -234,8 +341,8 @@ class _ProfileButton extends StatelessWidget {
         customBorder: const CircleBorder(),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(6),
-          child: InitialsAvatar(name: name, size: 38),
+          padding: const EdgeInsets.all(4),
+          child: InitialsAvatar(name: name, size: 42),
         ),
       ),
     );
@@ -273,7 +380,7 @@ class _NavItem extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 AnimatedContainer(
-                  width: 60,
+                  width: 64,
                   height: 32,
                   duration: MediaQuery.disableAnimationsOf(context)
                       ? Duration.zero
@@ -284,11 +391,11 @@ class _NavItem extends StatelessWidget {
                   ),
                   child: Icon(
                     icon,
-                    size: 21,
+                    size: 22,
                     color: selected ? Colors.white : fg,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 4),
                 Text(
                   label,
                   textAlign: TextAlign.center,

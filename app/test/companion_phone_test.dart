@@ -108,7 +108,7 @@ void main() {
       await tester.pump();
       expect(find.byType(CompanionPanel), findsOneWidget);
       expect(find.text('Play!'), findsNothing);
-      expect(find.text('Room clock running'), findsOneWidget);
+      expect(find.text('Playing'), findsOneWidget);
       expect(chat.text, 'draft');
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -127,10 +127,10 @@ void main() {
         await tester.pumpWidget(await figmaScreens()['room_companion']!());
         await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
-        expect(find.text('Open in Netflix'), findsOneWidget);
-        await tester.ensureVisible(find.text('Manual time'));
+        expect(find.text('Open Netflix'), findsOneWidget);
+        await tester.ensureVisible(find.text('My time'));
         await tester.pump();
-        await tester.tap(find.text('Manual time'));
+        await tester.tap(find.text('My time'));
         await tester.pump();
         expect(find.text('I’m here'), findsOneWidget);
         for (final label in ['−10', '−1', '+1', '+10']) {
@@ -166,7 +166,7 @@ void main() {
           Scaffold(body: CompanionPanel(session: session)),
         ),
       );
-      await tester.tap(find.text('Manual time'));
+      await tester.tap(find.text('My time'));
       await tester.pump();
       await tester.tap(find.byTooltip('Edit manual time'));
       await tester.pumpAndSettle();
@@ -176,7 +176,9 @@ void main() {
         expect(find.text(entry), findsOneWidget);
         expect(
           tester
-              .widget<TextButton>(find.widgetWithText(TextButton, 'Use time'))
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Use time'),
+              )
               .onPressed,
           isNull,
         );
@@ -324,9 +326,9 @@ void main() {
       ),
     );
     expect(tester.takeException(), isNull);
-    expect(find.text('Room clock running'), findsOneWidget);
+    expect(find.text('Playing'), findsOneWidget);
     expect(find.byKey(const ValueKey('host-clock')), findsOneWidget);
-    await tester.tap(find.text('Manual time'));
+    await tester.tap(find.text('My time'));
     await tester.pump();
     await tester.ensureVisible(find.text('+10'));
     await tester.tap(find.text('+10'));
@@ -346,8 +348,8 @@ void main() {
       version: 2,
     );
     await tester.pump(const Duration(milliseconds: 250));
-    await tester.ensureVisible(find.byTooltip('Pause room clock'));
-    await tester.tap(find.byTooltip('Pause room clock'));
+    await tester.ensureVisible(find.byTooltip('Pause for everyone'));
+    await tester.tap(find.byTooltip('Pause for everyone'));
     expect(session.sent, ['at 764.0', 'countdown 764.0', 'pause 764.0']);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());

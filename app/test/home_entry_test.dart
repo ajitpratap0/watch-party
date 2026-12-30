@@ -222,7 +222,10 @@ void main() {
           find.descendant(of: sheet, matching: find.byTooltip('Forget $label')),
           findsOneWidget,
         );
-        expect(find.textContaining(room.code), findsNothing);
+        expect(
+          find.descendant(of: sheet, matching: find.textContaining(room.code)),
+          findsNothing,
+        );
       }
       Navigator.of(tester.element(sheet)).pop();
       await tester.pumpAndSettle();

@@ -35,7 +35,7 @@ abstract final class Kernel {
   /// Text on any kernel, the colour of the faces in the logo.
   static const ink = Color(0xFF2A1247);
 
-  static const _coats = [
+  static const coats = [
     [Color(0xFFFFFFFF), Color(0xFFFFF1D6), Color(0xFFFFD8A0)],
     [Color(0xFFFFB3C6), Color(0xFFFF8DB6), Color(0xFFFF7480)],
     [Color(0xFFF0E0FF), Color(0xFFD9B0FF), Color(0xFFB98AFF)],
@@ -44,31 +44,27 @@ abstract final class Kernel {
 
   /// The same name always gets the same coat, on every phone.
   static List<Color> coat(String name) =>
-      _coats[name.trim().runes.fold(0, (sum, r) => sum + r) % _coats.length];
+      coats[name.trim().runes.fold(0, (sum, r) => sum + r) % coats.length];
 }
 
 /// Paints one kernel, with an optional ring for hosts and people on voice.
 class KernelPainter extends CustomPainter {
-  const KernelPainter({required this.colors, this.ring, required this.gap});
+  const KernelPainter({required this.colors, this.ring, this.gap});
   final List<Color> colors;
   final Color? ring;
 
   /// Drawn around the kernel so that overlapping people stay distinct.
-  final Color gap;
+  final Color? gap;
 
   @override
   void paint(Canvas canvas, Size size) {
     final bounds = Offset.zero & size;
     final edge = (size.shortestSide * .055).clamp(1.5, 4.0);
-    final outer = Kernel.path(bounds);
-    final mark = ring;
-    if (mark != null) {
-      canvas.drawPath(outer, Paint()..color = mark);
-      canvas.drawPath(Kernel.path(bounds.deflate(edge)), Paint()..color = gap);
-    } else {
-      canvas.drawPath(outer, Paint()..color = gap);
+    final around = ring ?? gap;
+    if (around != null) {
+      canvas.drawPath(Kernel.path(bounds), Paint()..color = around);
     }
-    final body = bounds.deflate(mark == null ? edge : edge * 2);
+    final body = around == null ? bounds : bounds.deflate(edge);
     canvas.drawPath(
       Kernel.path(body),
       Paint()

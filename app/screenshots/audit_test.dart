@@ -1,0 +1,350 @@
+// Renders every screen, sheet and dialog at 3x to $SHOTS (default /tmp/shots).
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/party/party_screen.dart';
+import 'package:watch_party/party/room_full_view.dart';
+import 'package:watch_party/party/create_party_screen.dart';
+import 'package:watch_party/shell/app_shell.dart';
+import 'package:watch_party/sync/protocol.dart';
+import 'package:watch_party/voice/voice_service.dart';
+
+import '../test/support/harness.dart';
+import '../test/support/screens.dart';
+
+typedef Step = Future<void> Function(WidgetTester t);
+
+Future<void> _fonts() async {
+  for (final (family, weights) in [
+    ('Outfit', ['Medium', 'SemiBold', 'Bold']),
+    ('NunitoSans', ['Regular', 'Medium', 'Bold']),
+    ('RobotoMono', ['Medium']),
+  ]) {
+    final l = FontLoader(family);
+    for (final w in weights) {
+      l.addFont(rootBundle.load('assets/fonts/$family-$w.ttf'));
+    }
+    await l.load();
+  }
+  final emoji = File('/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf');
+  if (emoji.existsSync()) {
+    await (FontLoader(
+          'Noto Color Emoji',
+        )..addFont(Future.value(ByteData.sublistView(emoji.readAsBytesSync()))))
+        .load();
+  }
+  final sdk = Platform.environment['FLUTTER_ROOT'] ?? '/opt/fl/flutter';
+  final icons = File(
+    '$sdk/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+  );
+  await (FontLoader('MaterialIcons')
+        ..addFont(Future.value(ByteData.sublistView(icons.readAsBytesSync()))))
+      .load();
+}
+
+Future<void> _tap(WidgetTester t, Finder f) async {
+  await t.ensureVisible(f.first);
+  await t.pump();
+  await t.tap(f.first, warnIfMissed: false);
+  for (var i = 0; i < 6; i++) {
+    await t.pump(const Duration(milliseconds: 200));
+  }
+}
+
+Step tapText(String s) =>
+    (t) => _tap(t, find.text(s));
+Step tapTip(String s) =>
+    (t) => _tap(t, find.byTooltip(s));
+
+Step sheet(Widget Function(FakeSession) build) => (t) async {
+  final s = t.widget<RoomView>(find.byType(RoomView)).session as FakeSession;
+  showModalBottomSheet<void>(
+    context: t.element(find.byType(RoomView)),
+    isScrollControlled: true,
+    builder: (_) => build(s),
+  );
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 600));
+};
+
+void main() {
+  setUpAll(_fonts);
+  final base = figmaScreens();
+  final api = fakeApi({
+    'GET /api/friends': sampleFriends(),
+    'GET /api/voice': {'enabled': true},
+  });
+  Step room({
+    String? host,
+    PlaybackState? state,
+    bool waitingRoom = false,
+    bool alone = false,
+    List<String> held = const [],
+  }) => (t) async {
+    final s = t.widget<RoomView>(find.byType(RoomView)).session as FakeSession;
+    s.waitingFor = held;
+    s.show(
+      members: alone ? [s.me!] : s.members,
+      me: s.me!,
+      host: host ?? s.hostId!,
+      state: state,
+      voice: alone ? const [] : s.voicePeers.toList(),
+    );
+    await t.pump(const Duration(milliseconds: 100));
+  };
+  PlaybackState nf({bool playing = false, double pos = 0, int lead = 0}) =>
+      PlaybackState(
+        mediaId: 'nf:80100172',
+        mediaTitle: 'Night Shift · S1 E3',
+        playing: playing,
+        position: pos,
+        refTime: DateTime.now().millisecondsSinceEpoch + lead,
+        rate: 1,
+        version: 9,
+      );
+
+  final shots = <String, (Future<Widget> Function(), List<Step>)>{
+    for (final e in base.entries) e.key: (e.value, const []),
+    'home_first': (
+      () async => app(
+        await testPrefs(),
+        SignedInShell(
+          userName: 'Kabir',
+          isGuest: true,
+          api: fakeApi({
+            'GET /api/friends': {
+              'code': 'K7Q2MXA',
+              'friends': [],
+              'incoming': [],
+              'outgoing': [],
+            },
+          }),
+          onProfile: () {},
+          onLinkGoogle: () async {},
+        ),
+      ),
+      [],
+    ),
+    'friends_empty': (
+      () async => app(
+        await testPrefs(),
+        SignedInShell(
+          userName: 'Kabir',
+          isGuest: true,
+          initialTab: 1,
+          api: fakeApi({
+            'GET /api/friends': {
+              'code': 'K7Q2MXA',
+              'friends': [],
+              'incoming': [],
+              'outgoing': [],
+            },
+          }),
+          onProfile: () {},
+        ),
+      ),
+      [],
+    ),
+    'friends_error': (
+      () async => app(
+        await testPrefs(),
+        SignedInShell(
+          userName: 'Kabir',
+          isGuest: true,
+          initialTab: 1,
+          api: fakeApi(),
+          onProfile: () {},
+        ),
+      ),
+      [],
+    ),
+    'friends_scrolled': (
+      base['friends']!,
+      [
+        (t) async {
+          await t.drag(
+            find.byType(ListView).at(0),
+            const Offset(0, -500),
+            warnIfMissed: false,
+          );
+          await t.pump(const Duration(seconds: 1));
+        },
+      ],
+    ),
+    'sheet_code': (base['home']!, [tapText('Join with code')]),
+    'sheet_history': (base['home']!, [tapText('Edit')]),
+    'sheet_add_friend': (base['friends']!, [tapText('Add friend')]),
+    'dialog_remove_friend': (
+      base['friends']!,
+      [
+        (t) => _tap(
+          t,
+          find.byIcon(Icons.person_remove_outlined).evaluate().isEmpty
+              ? find.byWidgetPredicate(
+                  (w) => w is Tooltip && (w.message ?? '').startsWith('Remove'),
+                )
+              : find.byIcon(Icons.person_remove_outlined),
+        ),
+      ],
+    ),
+    'dialog_edit_name': (base['profile']!, [tapText('Edit')]),
+    'create_netflix': (base['create_room']!, [tapText('Netflix')]),
+    'create_hotstar': (base['create_room']!, [tapText('JioHotstar')]),
+    'create_bottom': (
+      base['create_room']!,
+      [
+        (t) async {
+          await t.drag(
+            find.byType(SingleChildScrollView).first,
+            const Offset(0, -600),
+          );
+          await t.pump(const Duration(milliseconds: 500));
+        },
+      ],
+    ),
+    'sheet_remote': (base['room_companion']!, [tapTip('Pass remote')]),
+    'sheet_invite': (
+      base['room_synced']!,
+      [
+        sheet(
+          (s) => InviteSheet(
+            code: 'K7Q2MXAB',
+            title: 'Friday Movie Night',
+            api: api,
+            isCurrent: () => true,
+          ),
+        ),
+      ],
+    ),
+    'sheet_episode': (base['room_companion']!, [tapText('Change title')]),
+    'sheet_options': (base['room_companion']!, [tapTip('Netflix options')]),
+    'sheet_people': (
+      base['room_companion']!,
+      [tapText('3 watching on Netflix')],
+    ),
+    'sheet_start_time': (
+      base['room_companion']!,
+      [room(state: nf(pos: 2538)), tapTip('Set starting time')],
+    ),
+    'room_nf_ready': (base['room_companion']!, [room(state: nf(pos: 2538))]),
+    'room_nf_guest': (
+      base['room_companion']!,
+      [room(host: 'u1', state: nf(pos: 2538))],
+    ),
+    'room_nf_count': (
+      base['room_companion']!,
+      [
+        (t) => room(state: nf(pos: 2538, playing: true, lead: 2900))(t),
+        (t) => t.pump(const Duration(milliseconds: 400)),
+      ],
+    ),
+    'room_nf_manual': (base['room_companion']!, [tapText('My time')]),
+    'room_tv': (
+      base['room_companion']!,
+      [tapTip('Change where you’re watching'), tapText('TV')],
+    ),
+    'room_prime': (
+      base['room_companion']!,
+      [
+        room(
+          state: PlaybackState(
+            mediaId: 'pv:1',
+            mediaTitle: 'Panchayat S3 E1',
+            playing: false,
+            position: 0,
+            refTime: 0,
+            rate: 1,
+            version: 9,
+          ),
+        ),
+      ],
+    ),
+    'room_empty_host': (
+      base['room_synced']!,
+      [room(host: 'u3', state: PlaybackState.empty, alone: true)],
+    ),
+    'room_empty_guest': (
+      base['room_synced']!,
+      [room(state: PlaybackState.empty)],
+    ),
+    'room_host_yt': (base['room_synced']!, [room(host: 'u3')]),
+    'room_hold': (
+      base['room_synced']!,
+      [
+        room(held: ['u2']),
+      ],
+    ),
+    'room_voice_off': (
+      base['room_synced']!,
+      [
+        (t) async {
+          t.widget<RoomView>(find.byType(RoomView)).voice!.status.value =
+              VoiceStatus.off;
+          await t.pump();
+        },
+      ],
+    ),
+    'room_full': (
+      () async => app(
+        await testPrefs(),
+        const RoomFullView(title: 'Friday Movie Night'),
+      ),
+      [],
+    ),
+  };
+  final only = Platform.environment['ONLY']?.split(',');
+  final size = (Platform.environment['SIZE'] ?? '390x844')
+      .split('x')
+      .map(double.parse)
+      .toList();
+  final scale = double.parse(Platform.environment['TEXT'] ?? '1');
+  final dpr = double.parse(Platform.environment['DPR'] ?? '2');
+  final out = Platform.environment['SHOTS'] ?? '/tmp/shots';
+  Directory(out).createSync(recursive: true);
+  for (final MapEntry(key: name, value: (build, steps)) in shots.entries) {
+    if (only != null && !only.contains(name)) continue;
+    testWidgets(name, (t) async {
+      t.view.physicalSize = Size(size[0], size[1]) * dpr;
+      t.view.devicePixelRatio = dpr;
+      t.view.padding = FakeViewPadding(
+        top: (size[1] < 480 ? 0 : 40) * dpr,
+        bottom: 24 * dpr,
+      );
+      t.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(t.view.reset);
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await t.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      final c = t.element(find.byType(ScaffoldMessenger).first);
+      await t.runAsync(() async {
+        for (final f in Directory('assets/images').listSync()) {
+          await precacheImage(AssetImage(f.path), c);
+        }
+      });
+      final key = GlobalKey();
+      await t.pumpWidget(RepaintBoundary(key: key, child: await build()));
+      await t.pump(const Duration(milliseconds: 760));
+      try {
+        for (final s in steps) {
+          await s(t);
+        }
+      } catch (e) {
+        // ignore: avoid_print
+        print('STEP FAILED $name: ${'$e'.split('\n').first}');
+      }
+      await t.runAsync(() async {
+        final img =
+            await (key.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary)
+                .toImage(pixelRatio: dpr);
+        final data = await img.toByteData(format: ui.ImageByteFormat.png);
+        File('$out/$name.png').writeAsBytesSync(data!.buffer.asUint8List());
+      });
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pump(const Duration(seconds: 10));
+    });
+  }
+}

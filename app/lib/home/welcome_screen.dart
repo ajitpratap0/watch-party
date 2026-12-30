@@ -97,116 +97,171 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       color: s.onSurfaceVariant,
     );
     const margin = EdgeInsets.symmetric(horizontal: SyncRoom.pageMargin);
+    final form = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CinemaTitle(
+          large ? 'Watch together' : 'A movie night,\nwherever you are.',
+          welcome: true,
+        ),
+        const SizedBox(height: 10),
+        Text(
+          large ? 'Guests can join with a code or invite.' : 'Watch YouTube here or count down to Play in your streaming apps. Guests can join with a code or invite.',
+          style: muted,
+        ),
+        const SizedBox(height: 20),
+        if (AuthService.googleAvailable)
+          PrimaryPill(
+            icon: Icons.account_circle_outlined,
+            label: 'Continue with Google',
+            busy: _busy == _SignIn.google,
+            onPressed: _busy != null
+                ? null
+                : () => _run(_SignIn.google, widget.auth.signInWithGoogle),
+          )
+        else
+          Text(
+            'Continue as a guest in this beta. Google sign-in is unavailable.',
+            style: muted,
+          ),
+        if (_failed == _SignIn.google) _feedbackText(s.error),
+        const SizedBox(height: 16),
+        LayoutBuilder(
+          builder: (context, line) => Row(
+            children: [
+              // The rules keep a stub each, so large text wraps between them.
+              const Expanded(child: Divider()),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: line.maxWidth - 32),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    'or join as a guest',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: s.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+              const Expanded(child: Divider()),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _name,
+          focusNode: _nameFocus,
+          enabled: _busy == null,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _continueAsGuest(),
+          onChanged: (_) {
+            if (_failed == _SignIn.guest) {
+              setState(() {
+                _error = null;
+                _failed = null;
+              });
+            }
+          },
+          decoration: const InputDecoration(
+            labelText: 'Guest name',
+            prefixIcon: Icon(Icons.person_rounded, size: 20),
+          ),
+        ),
+        if (_failed == _SignIn.guest) _feedbackText(s.error),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          icon: _busy == _SignIn.guest
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    semanticsLabel: 'Starting guest session',
+                  ),
+                )
+              : const Icon(Icons.arrow_forward_rounded),
+          label: const Text('Continue as guest', textAlign: TextAlign.center),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 52),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          ),
+          onPressed: _busy == null ? _continueAsGuest : null,
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'Guests can host and join. Recent rooms stay on this phone and may be lost if you sign out or reinstall.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant),
+        ),
+        const SizedBox(height: SyncRoom.gutterXl),
+      ],
+    );
     return Scaffold(
       body: AmbientBackdrop(
         child: SafeArea(
-          child: SingleChildScrollView(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(height: large ? 10 : 20),
-                    const Padding(padding: margin, child: CinemaMark()),
-                    SizedBox(height: large ? 8 : 20),
-                    const CinemaBanner(),
-                    Padding(
-                      padding: margin,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          CinemaTitle(
-                            large
-                                ? 'Watch together'
-                                : 'A movie night,\nwherever you are.',
-                            welcome: true,
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            large ? 'Guests can join with a code or invite.' : 'Watch YouTube here or count down to Play in your streaming apps. Guests can join with a code or invite.',
-                            style: muted,
-                          ),
-                          const SizedBox(height: 20),
-                          if (AuthService.googleAvailable)
-                            PrimaryPill(
-                              icon: Icons.account_circle_outlined,
-                              label: 'Continue with Google',
-                              busy: _busy == _SignIn.google,
-                              onPressed: _busy != null
-                                  ? null
-                                  : () => _run(
-                                      _SignIn.google,
-                                      widget.auth.signInWithGoogle,
-                                    ),
-                            )
-                          else
-                            Text(
-                              'Continue as a guest in this beta. Google sign-in is unavailable.',
-                              style: muted,
-                            ),
-                          if (_failed == _SignIn.google) _feedbackText(s.error),
-                          const SizedBox(height: 16),
-                          TextField(
-                            controller: _name,
-                            focusNode: _nameFocus,
-                            enabled: _busy == null,
-                            textCapitalization: TextCapitalization.words,
-                            textInputAction: TextInputAction.done,
-                            onSubmitted: (_) => _continueAsGuest(),
-                            onChanged: (_) {
-                              if (_failed == _SignIn.guest) {
-                                setState(() {
-                                  _error = null;
-                                  _failed = null;
-                                });
-                              }
-                            },
-                            decoration: const InputDecoration(
-                              labelText: 'Guest name',
-                              prefixIcon: Icon(Icons.person_outline),
-                            ),
-                          ),
-                          if (_failed == _SignIn.guest) _feedbackText(s.error),
-                          const SizedBox(height: 10),
-                          OutlinedButton.icon(
-                            icon: _busy == _SignIn.guest
-                                ? const SizedBox.square(
-                                    dimension: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      semanticsLabel: 'Starting guest session',
-                                    ),
-                                  )
-                                : const Icon(Icons.arrow_forward_rounded),
-                            label: const Text(
-                              'Continue as guest',
-                              textAlign: TextAlign.center,
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 54),
-                              backgroundColor: s.surfaceContainer,
-                              foregroundColor: s.onSurface,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final split =
+                  box.maxWidth > box.maxHeight &&
+                  Layout.twoPane(box.maxWidth, context);
+              final tablet = box.maxWidth >= 600;
+              return SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: tablet ? box.maxHeight : 0,
+                  ),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: split ? 1040 : 520),
+                      child: split
+                          ? Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 12,
+                                horizontal: 24,
+                                vertical: 16,
                               ),
+                              child: Row(
+                                children: [
+                                  const Expanded(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        CinemaMark(),
+                                        SizedBox(height: 16),
+                                        CinemaBanner(framed: true),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 40),
+                                  Expanded(child: form),
+                                ],
+                              ),
+                            )
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SizedBox(height: large ? 10 : 12),
+                                const Padding(
+                                  padding: margin,
+                                  child: CinemaMark(),
+                                ),
+                                SizedBox(height: tablet ? 16 : 4),
+                                Padding(
+                                  padding: tablet ? margin : EdgeInsets.zero,
+                                  child: CinemaBanner(framed: tablet),
+                                ),
+                                if (tablet) const SizedBox(height: 20),
+                                Padding(padding: margin, child: form),
+                              ],
                             ),
-                            onPressed: _busy == null ? _continueAsGuest : null,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Guests can host and join. Recent rooms stay on this phone and may be lost if you sign out or reinstall.',
-                            style: muted,
-                          ),
-                          const SizedBox(height: SyncRoom.gutterXl),
-                        ],
-                      ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),

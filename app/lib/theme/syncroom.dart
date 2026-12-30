@@ -12,8 +12,8 @@ abstract final class SyncRoom {
   // Shapes.
   static const radiusLg = 14.0;
   static const radiusXl = 20.0;
-  static const radius2xl = 28.0;
-  static const radius3xl = 36.0;
+  static const radius2xl = 24.0;
+  static const radius3xl = 32.0;
 
   // Spacing.
   static const pageMargin = 20.0;
@@ -30,13 +30,11 @@ abstract final class SyncRoom {
   static const night = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF3A1ABA), Color(0xFF6A2FE8)],
+    colors: [Color(0xFF4A22CC), Color(0xFF6A2FE8)],
   );
 
   /// Where the two friends overlap in the logo. Text on it is [ColorScheme.onPrimary].
   static const blush = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
     colors: [Color(0xFFFFB59A), Color(0xFFFF8DB6)],
   );
 
@@ -48,8 +46,9 @@ abstract final class SyncRoom {
     onPrimaryContainer: Color(0xFFFFD9E3),
     secondary: Color(0xFF8CE9D0),
     onSecondary: Color(0xFF00382D),
-    secondaryContainer: Color(0xFF14504A),
-    onSecondaryContainer: Color(0xFFB2F7E4),
+    // Quiet buttons and chosen chips. Mint itself stays for live states.
+    secondaryContainer: Color(0xFF2D2267),
+    onSecondaryContainer: Color(0xFFFFF8EC),
     tertiary: Color(0xFFFFD8A0),
     onTertiary: Color(0xFF3A2300),
     tertiaryContainer: Color(0xFF5C3F1C),
@@ -63,7 +62,7 @@ abstract final class SyncRoom {
     surfaceDim: Color(0xFF120B30),
     surfaceBright: Color(0xFF43358A),
     surfaceContainerLowest: Color(0xFF0C0724),
-    surfaceContainerLow: Color(0xFF1C1346),
+    surfaceContainerLow: Color(0xFF1E1549),
     surfaceContainer: Color(0xFF231A55),
     surfaceContainerHigh: Color(0xFF2D2267),
     surfaceContainerHighest: Color(0xFF3A2E7A),
@@ -85,8 +84,8 @@ abstract final class SyncRoom {
     onPrimaryContainer: Color(0xFF3F0018),
     secondary: Color(0xFF00634F),
     onSecondary: Color(0xFFFFFFFF),
-    secondaryContainer: Color(0xFFB6F4DE),
-    onSecondaryContainer: Color(0xFF00382D),
+    secondaryContainer: Color(0xFFE6DCFF),
+    onSecondaryContainer: Color(0xFF221447),
     tertiary: Color(0xFF7A4600),
     onTertiary: Color(0xFFFFFFFF),
     tertiaryContainer: Color(0xFFFFE3BD),
@@ -126,23 +125,30 @@ abstract final class SyncRoom {
     fontWeight: weight,
     height: lineHeight / size,
     letterSpacing: letterSpacing,
+    // Outfit joins f and t into a shape that reads as a struck-out letter,
+    // and sets words a little too close together.
+    fontFeatures: family == heading
+        ? const [FontFeature.disable('liga')]
+        : null,
+    wordSpacing: family == heading ? .6 : null,
   );
 
   /// The design's type scale mapped onto Material's text theme.
   static final textTheme = TextTheme(
-    displayLarge: _t(heading, 40, FontWeight.w700, 46, -0.5),
-    displayMedium: _t(heading, 28, FontWeight.w700, 34, -0.3),
-    headlineLarge: _t(heading, 32, FontWeight.w700, 38, -0.6),
-    headlineMedium: _t(heading, 24, FontWeight.w700, 30, -0.4),
-    headlineSmall: _t(heading, 21, FontWeight.w700, 27, -0.2),
-    titleLarge: _t(heading, 19, FontWeight.w700, 24, -0.2),
+    displayLarge: _t(heading, 56, FontWeight.w600, 60, -0.5),
+    displayMedium: _t(heading, 34, FontWeight.w700, 40, 0),
+    headlineLarge: _t(heading, 30, FontWeight.w700, 36, 0),
+    headlineMedium: _t(heading, 26, FontWeight.w700, 32, 0),
+    headlineSmall: _t(heading, 22, FontWeight.w600, 28, 0),
+    titleLarge: _t(heading, 20, FontWeight.w600, 26, 0),
     titleMedium: _t(heading, 16, FontWeight.w600, 22, 0),
+    titleSmall: _t(heading, 14, FontWeight.w600, 18, 0),
     bodyLarge: _t(body, 16, FontWeight.w400, 24, 0),
-    bodyMedium: _t(body, 14, FontWeight.w400, 20, 0),
-    bodySmall: _t(body, 12, FontWeight.w500, 16, 0.1),
-    labelLarge: _t(body, 14, FontWeight.w700, 20, 0.1),
-    labelMedium: _t(body, 12, FontWeight.w700, 16, 0.2),
-    labelSmall: _t(body, 11, FontWeight.w700, 14, 0.3),
+    bodyMedium: _t(body, 15, FontWeight.w400, 22, 0),
+    bodySmall: _t(body, 13, FontWeight.w500, 18, 0),
+    labelLarge: _t(heading, 15, FontWeight.w600, 20, 0),
+    labelMedium: _t(heading, 12, FontWeight.w600, 16, 0),
+    labelSmall: _t(heading, 12, FontWeight.w500, 16, 0),
   );
 
   /// Fixed-width style for room codes and timers.
@@ -161,6 +167,25 @@ abstract final class SyncRoom {
     fontSize: 12,
     fontWeight: FontWeight.w600,
     height: 16 / 12,
+    color: color,
+    fontFeatures: const [
+      FontFeature.tabularFigures(),
+      FontFeature.disable('liga'),
+    ],
+  );
+
+  /// Docks, sheets and the bottom bar sit a step above the page.
+  static Color bar(ColorScheme s) => s.brightness == Brightness.dark
+      ? const Color(0xFF1A1242)
+      : s.surfaceContainerLow;
+
+  /// The room clock and other large figures.
+  static TextStyle clock(Color color, {double size = 56}) => TextStyle(
+    fontFamily: heading,
+    fontSize: size,
+    fontWeight: FontWeight.w600,
+    height: 1.08,
+    letterSpacing: -.5,
     color: color,
     fontFeatures: const [FontFeature.tabularFigures()],
   );
@@ -191,7 +216,7 @@ abstract final class SyncRoom {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           shape: action,
-          minimumSize: const Size(48, 50),
+          minimumSize: const Size(48, 52),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
           textStyle: text.labelLarge,
         ),
@@ -199,9 +224,11 @@ abstract final class SyncRoom {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           shape: action,
-          minimumSize: const Size(48, 50),
+          minimumSize: const Size(48, 52),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-          side: BorderSide(color: scheme.outlineVariant),
+          backgroundColor: scheme.surfaceContainerHigh,
+          foregroundColor: scheme.onSurface,
+          side: BorderSide.none,
           textStyle: text.labelLarge,
         ),
       ),
@@ -214,7 +241,9 @@ abstract final class SyncRoom {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: scheme.surfaceContainerLow,
+        fillColor: scheme.surfaceContainer,
+        hintStyle: text.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
+        prefixIconColor: scheme.onSurfaceVariant,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 14,
@@ -243,16 +272,22 @@ abstract final class SyncRoom {
         labelStyle: text.labelMedium,
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: scheme.surfaceContainerHigh,
+        backgroundColor: scheme.surfaceContainer,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radius3xl),
         ),
         titleTextStyle: text.headlineSmall,
-        contentTextStyle: text.bodyLarge,
+        contentTextStyle: text.bodyMedium?.copyWith(
+          color: scheme.onSurfaceVariant,
+        ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: scheme.surfaceContainerLow,
+        backgroundColor: bar(scheme),
+        // On tablets a sheet stays a readable width in the middle.
+        constraints: const BoxConstraints(maxWidth: 560),
         showDragHandle: true,
+        dragHandleColor: scheme.outlineVariant,
+        dragHandleSize: const Size(36, 4),
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(radius3xl)),
         ),

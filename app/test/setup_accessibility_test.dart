@@ -154,7 +154,7 @@ void main() {
         expect(find.text('Plays here in Yapcorn'), findsOneWidget);
         expect(find.text('Watch in your own app'), findsOneWidget);
         expect(find.textContaining('when the countdown ends.'), findsOneWidget);
-        final lockCue = find.text(
+        final lockCue = find.textContaining(
           'Invite locks the app, room name, voice and chat.',
         );
         await tester.scrollUntilVisible(
@@ -162,6 +162,7 @@ void main() {
           200,
           scrollable: find.byType(Scrollable).first,
         );
+        await Scrollable.ensureVisible(tester.element(lockCue), alignment: .5);
         await tester.pumpAndSettle();
         expect(lockCue.hitTestable(), findsOneWidget);
         for (final service in StreamingApp.all) {
@@ -175,7 +176,17 @@ void main() {
           );
           expect(tester.takeException(), isNull, reason: service.name);
         }
-        expect(find.text('Invite').hitTestable(), findsOneWidget);
+        // A small phone shows only the icon.
+        expect(
+          find
+              .byWidgetPredicate(
+                (w) =>
+                    w is Text && w.data == 'Invite' ||
+                    w is Tooltip && w.message == 'Invite',
+              )
+              .hitTestable(),
+          findsOneWidget,
+        );
         expect(find.text('Launch watch room').hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
@@ -308,7 +319,7 @@ void main() {
       expect(find.textContaining('Hidden room title'), findsNothing);
       expect(find.textContaining('Join with code'), findsOneWidget);
       expect(find.text('Share invite'), findsOneWidget);
-      expect(find.text('Copy room code'), findsOneWidget);
+      expect(find.bySemanticsLabel('Copy room code'), findsOneWidget);
       final retry = find.text('Retry loading friends');
       await tester.ensureVisible(retry);
       routes['GET /api/friends'] = {
@@ -343,15 +354,21 @@ void main() {
       addTearDown(tester.view.reset);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await mount(tester);
-      expect(find.text('YouTube').hitTestable(), findsOneWidget);
-      expect(find.textContaining('Invite locks').hitTestable(), findsOneWidget);
+      for (final cue in [
+        find.text('YouTube'),
+        find.textContaining('Invite locks'),
+      ]) {
+        await tester.ensureVisible(cue);
+        await tester.pumpAndSettle();
+        expect(cue.hitTestable(), findsOneWidget);
+      }
       final service = find.text('Netflix');
       await tester.ensureVisible(service);
       await tester.tap(service);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Invite'));
       await tester.pumpAndSettle();
-      final close = find.byTooltip('Close invitation');
+      final close = find.byTooltip('Close');
       await tester.ensureVisible(close);
       await tester.tap(close);
       await tester.pumpAndSettle();

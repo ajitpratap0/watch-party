@@ -110,7 +110,10 @@ void main() {
       await tester.ensureVisible(_field('link'));
       await tester.enterText(_field('link'), '');
       await tester.pump();
-      expect(find.text('Search by title on Netflix.'), findsOneWidget);
+      expect(
+        find.text('No link? Everyone can search by title on Netflix.'),
+        findsOneWidget,
+      );
       await tester.ensureVisible(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Back'));
@@ -217,7 +220,7 @@ void main() {
         });
       }
       expect(prefs.pendingCreation.restore(api.base)?.key, saved);
-      await tester.tap(find.byTooltip('Close invitation'));
+      await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       for (final (name, text) in [
         ('title', 'Dark'),

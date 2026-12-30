@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../sync/protocol.dart' show maxMembers;
-import '../theme/syncroom.dart';
 import '../ui/glass.dart';
+import '../ui/kernel.dart';
 
 /// Shown instead of the room when the server turned us away because the
 /// party already has [maxMembers] people. The client doesn't retry on its own.
@@ -17,61 +17,57 @@ class RoomFullView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
+    final roomy = MediaQuery.sizeOf(context).height >= 600;
     return Scaffold(
-      body: SafeArea(
+      body: AmbientSafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: Material(
-                color: s.surfaceContainer,
-                borderRadius: BorderRadius.circular(SyncRoom.radius2xl),
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Center(
-                        child: CircleAvatar(
-                          radius: 36,
-                          backgroundColor: s.primary.withValues(alpha: .12),
-                          child: Icon(
-                            Icons.event_seat_rounded,
-                            size: 32,
-                            color: s.primary,
-                          ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Center(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (roomy) ...[
+                              const Center(child: _FullRow()),
+                              const SizedBox(height: 24),
+                            ],
+                            Semantics(
+                              header: true,
+                              liveRegion: true,
+                              child: Text(
+                                'This party is full',
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.headlineMedium,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'There are no seats left in “$title”. Rooms hold $maxMembers people. Reopen the invite when someone leaves.',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: s.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 18),
-                      Semantics(
-                        header: true,
-                        liveRegion: true,
-                        child: Text(
-                          'This party is full ($maxMembers people max)',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.headlineSmall,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'There are no seats left in “$title”. Go back and reopen the invite when someone leaves.',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: s.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 22),
-                      PrimaryPill(
-                        label: 'Back',
-                        icon: Icons.arrow_back_rounded,
-                        onPressed:
-                            onBack ?? () => Navigator.of(context).maybePop(),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 12),
+                  PrimaryPill(
+                    label: 'Back',
+                    onPressed: onBack ?? () => Navigator.of(context).maybePop(),
+                  ),
+                ],
               ),
             ),
           ),
@@ -79,4 +75,32 @@ class RoomFullView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A row of seats, all taken.
+class _FullRow extends StatelessWidget {
+  const _FullRow();
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: SizedBox(
+      width: 208,
+      height: 64,
+      child: Stack(
+        children: [
+          for (final (i, coat) in Kernel.coats.take(4).indexed)
+            Positioned(
+              left: i * 48,
+              child: CustomPaint(
+                size: const Size.square(64),
+                painter: KernelPainter(
+                  colors: coat,
+                  gap: Theme.of(context).colorScheme.surface,
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 }

@@ -115,7 +115,10 @@ void main() {
     ];
     client.incoming.add(MembersUpdate(viewers, host: 'me'));
     await tester.pump();
-    expect(find.text('8 here'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp('People in the room, 8')),
+      findsOneWidget,
+    );
     expect(find.text('Viewer 7 joined the room'), findsOneWidget);
 
     final media = find.byKey(const ValueKey('room-media'));
@@ -198,7 +201,10 @@ void main() {
       MembersUpdate([...viewers]..remove(_Client.guest), host: 'u7'),
     );
     await tester.pump();
-    expect(find.text('7 here'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp('People in the room, 7')),
+      findsOneWidget,
+    );
     expect(room(tester).events.last.text, 'Guest left');
     expect(tester.element(player), same(playerElement));
     debugOnRebuildDirtyWidget = previous;
@@ -660,9 +666,9 @@ void main() {
           find.descendant(
             of: find.ancestor(
               of: find.text('Guest'),
-              matching: find.byType(ListTile),
+              matching: find.byType(Row),
             ),
-            matching: find.text('ACTIVE'),
+            matching: find.text('Has the remote now'),
           ),
           findsOneWidget,
         );
@@ -723,7 +729,7 @@ void main() {
     await tester.pumpAndSettle();
     final thirdTile = find.ancestor(
       of: find.text('Third'),
-      matching: find.byType(ListTile),
+      matching: find.byType(Row),
     );
     final passThird = tester
         .widget<FilledButton>(
@@ -736,7 +742,7 @@ void main() {
     Future<void> passTo(String name) async {
       final tile = find.ancestor(
         of: find.text(name),
-        matching: find.byType(ListTile),
+        matching: find.byType(Row),
       );
       await tester.tap(
         find.descendant(

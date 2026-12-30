@@ -23,9 +23,9 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(await figmaScreens()['room_companion']!());
-    await tester.ensureVisible(find.text('Manual time'));
+    await tester.ensureVisible(find.text('My time'));
     await tester.pump();
-    await tester.tap(find.text('Manual time'));
+    await tester.tap(find.text('My time'));
     await tester.pump();
     for (final (step, label) in [
       ('−10', 'Subtract 10 seconds from your manual time'),
@@ -51,7 +51,7 @@ void main() {
     (tester) async {
       narrowWithLargeText(tester);
       await tester.pumpWidget(await figmaScreens()['room_companion']!());
-      final manual = find.text('Manual time');
+      final manual = find.text('My time');
       await tester.ensureVisible(manual);
       await tester.pump();
       await tester.tap(manual);
@@ -99,7 +99,7 @@ void main() {
     final room = tester.widget<RoomView>(find.byType(RoomView));
     room.voice!.status.value = VoiceStatus.off;
     await tester.pump();
-    final pause = find.byTooltip('Pause room clock');
+    final pause = find.bySemanticsLabel('Pause for everyone');
     expect(tester.getSize(pause).shortestSide, greaterThanOrEqualTo(48));
     for (final action in [pause, find.text('Join voice')]) {
       await tester.ensureVisible(action);
@@ -122,7 +122,7 @@ void main() {
       final room = tester.widget<RoomView>(find.byType(RoomView));
       room.voice!.status.value = VoiceStatus.off;
       await tester.pump();
-      final status = find.text('VOICE • 2');
+      final status = find.text('Voice · 2');
       expect(
         tester.renderObject<RenderParagraph>(status).didExceedMaxLines,
         isFalse,
@@ -325,7 +325,7 @@ void main() {
       host: session.hostId!,
     );
     await tester.pump();
-    expect(find.text('Calibrating clock…'), findsOneWidget);
+    expect(find.text('Matching clocks…'), findsOneWidget);
     expect(find.text('Resync now'), findsNothing);
     expect(find.textContaining('behind'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -380,9 +380,9 @@ void main() {
       );
       expect(send.hitTestable(), findsOneWidget);
       if (screen == 'room_companion') {
-        await tester.ensureVisible(find.text('Manual time'));
+        await tester.ensureVisible(find.text('My time'));
         await tester.pump();
-        await tester.tap(find.text('Manual time'));
+        await tester.tap(find.text('My time'));
         await tester.pump();
         await tester.ensureVisible(find.text('+10'));
         await tester.pumpAndSettle();

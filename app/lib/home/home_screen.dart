@@ -131,20 +131,24 @@ class _HomeScreenState extends State<HomeScreen> {
         : rooms.isEmpty
         ? 'Your first movie night'
         : 'Movie night, $first?';
-    final content = Column(
+    final welcome = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         CinemaTitle(title),
-        const SizedBox(height: 7),
+        const SizedBox(height: 4),
         Text('Have an invite? Paste the link or enter a code.', style: muted),
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
         _RoomActions(
           onJoin: () => RoomFlow.askForCode(context, widget.api),
           onStart: () =>
               RoomFlow.create(context, widget.api, userName: widget.userName),
         ),
+      ],
+    );
+    final shelves = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         if (rooms.isNotEmpty) ...[
-          const SizedBox(height: 10),
           _Heading('Recent rooms', 'Edit', () {
             if (prefs.accountGeneration == generation && widget.active) {
               showRoomHistory(context);
@@ -180,7 +184,7 @@ class _HomeScreenState extends State<HomeScreen> {
             },
           ),
         ],
-        const SizedBox(height: 8),
+        if (rooms.isNotEmpty) const SizedBox(height: 14),
         _Heading('Your apps', 'Manage', widget.onManageApps),
         _SavedApps(onManage: widget.onManageApps),
         if (widget.isGuest && widget.onLinkGoogle != null) ...[
@@ -210,27 +214,58 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ],
     );
-    return ListView(
-      padding: const EdgeInsets.only(bottom: SyncRoom.gutterXl),
-      children: [
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const CinemaBanner(),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: SyncRoom.pageMargin,
+    return LayoutBuilder(
+      builder: (context, box) {
+        final rail = Layout.rail(context);
+        final gutter = rail ? SyncRoom.gutterXl : SyncRoom.pageMargin;
+        if (Layout.twoPane(box.maxWidth, context)) {
+          return ListView(
+            padding: EdgeInsets.symmetric(horizontal: gutter, vertical: 4),
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1120),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const CinemaBanner(framed: true),
+                            const SizedBox(height: 20),
+                            welcome,
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: SyncRoom.section),
+                      Expanded(child: shelves),
+                    ],
                   ),
-                  child: content,
                 ),
-              ],
+              ),
+              const SizedBox(height: SyncRoom.gutterXl),
+            ],
+          );
+        }
+        return ListView(
+          padding: const EdgeInsets.only(bottom: SyncRoom.gutterXl),
+          children: [
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: rail ? gutter : 0),
+              child: CinemaBanner(framed: rail),
             ),
-          ),
-        ),
-      ],
+            if (rail) const SizedBox(height: 20),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: gutter),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [welcome, const SizedBox(height: 14), shelves],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -250,7 +285,11 @@ class _Heading extends StatelessWidget {
           child: Text(title, style: Theme.of(context).textTheme.titleLarge),
         ),
       ),
-      TextButton(onPressed: onTap, child: Text(action)),
+      // The label lines up with the page edge; the target reaches past it.
+      Transform.translate(
+        offset: const Offset(12, 0),
+        child: TextButton(onPressed: onTap, child: Text(action)),
+      ),
     ],
   );
 }
@@ -277,7 +316,7 @@ class _SavedApps extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  ExcludeSemantics(child: AppBadge(linked.single, size: 40)),
+                  ExcludeSemantics(child: AppBadge(linked.single)),
                   const SizedBox(width: SyncRoom.gutterMd),
                   Expanded(
                     child: Column(
@@ -290,7 +329,7 @@ class _SavedApps extends StatelessWidget {
                         Text(
                           'Plays here in Yapcorn',
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: s.secondary,
+                            color: s.onSurfaceVariant,
                           ),
                         ),
                       ],
@@ -327,7 +366,7 @@ class _SavedApps extends StatelessWidget {
     }
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = (constraints.maxWidth / 84).floor().clamp(1, 4);
+        final columns = (constraints.maxWidth / 72).floor().clamp(1, 4);
         return Wrap(
           children: [
             for (final app in linked)
@@ -336,15 +375,18 @@ class _SavedApps extends StatelessWidget {
                 child: TextButton(
                   style: TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
-                      vertical: 6,
+                      vertical: 8,
                       horizontal: 1,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
                     ),
                   ),
                   onPressed: onManage,
                   child: Column(
                     children: [
-                      ExcludeSemantics(child: AppBadge(app, size: 40)),
-                      const SizedBox(height: 6),
+                      ExcludeSemantics(child: AppBadge(app, size: 56)),
+                      const SizedBox(height: 8),
                       Text(
                         app.name,
                         textAlign: TextAlign.center,
@@ -384,13 +426,14 @@ class _RoomShortcut extends StatelessWidget {
     // Reserve two lines in a shared row. At large sizes cards stack and can grow freely.
     final scale = MediaQuery.textScalerOf(context);
     final stacked = scale.scale(14) > 18;
-    const fontSize = 15.0;
-    const lineHeight = 1.4;
+    const fontSize = 16.0;
+    const lineHeight = 1.3;
     final titleStyle = theme.textTheme.titleMedium?.copyWith(
       fontSize: fontSize,
       height: lineHeight,
     );
-    final line = scale.scale(fontSize) * lineHeight;
+    // Text lays its lines out on whole pixels.
+    final line = (scale.scale(fontSize) * lineHeight).ceilToDouble();
     return Semantics(
       button: true,
       enabled: !busy,
@@ -403,9 +446,9 @@ class _RoomShortcut extends StatelessWidget {
         message: label,
         excludeFromSemantics: true,
         child: Material(
-          borderRadius: BorderRadius.circular(SyncRoom.radiusXl),
+          borderRadius: BorderRadius.circular(22),
           clipBehavior: Clip.antiAlias,
-          color: s.surfaceContainer,
+          color: s.surfaceContainerLow,
           child: InkWell(
             onTap: busy ? null : onTap,
             child: Column(
@@ -416,7 +459,7 @@ class _RoomShortcut extends StatelessWidget {
                   child: AspectRatio(aspectRatio: 2, child: CinemaArt(art)),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 10, 8),
+                  padding: const EdgeInsets.fromLTRB(14, 8, 12, 10),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
                       minHeight: stacked ? 0 : line * 2,
@@ -467,15 +510,15 @@ class _RoomActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final join = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 54),
+      constraints: const BoxConstraints(minHeight: 52),
       child: PrimaryPill(
         label: 'Join with code',
-        icon: Icons.confirmation_number_outlined,
+        icon: Icons.confirmation_number_rounded,
         onPressed: onJoin,
       ),
     );
     final start = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 54),
+      constraints: const BoxConstraints(minHeight: 52),
       child: GlassPillButton(
         label: 'Start party',
         icon: Icons.add_rounded,

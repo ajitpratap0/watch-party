@@ -24,15 +24,21 @@ class _CompanionTimeDialogState extends State<CompanionTimeDialog> {
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Edit manual time', style: theme.textTheme.titleLarge),
+            Semantics(
+              header: true,
+              child: Text('Your time', style: theme.textTheme.headlineSmall),
+            ),
             const SizedBox(height: 8),
-            const Text(
-              'Enter elapsed time as 4218, 42:18 or 1:02:03. Only you see this until you share it.',
+            Text(
+              'Type it as 4218, 42:18 or 1:02:03. Only you see this until you share it.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 16),
             TextField(
@@ -41,7 +47,10 @@ class _CompanionTimeDialogState extends State<CompanionTimeDialog> {
               textInputAction: TextInputAction.done,
               enableSuggestions: false,
               autocorrect: false,
-              decoration: const InputDecoration(labelText: 'Elapsed time'),
+              decoration: const InputDecoration(
+                labelText: 'Elapsed time',
+                hintText: '42:18',
+              ),
               onChanged: (text) => setState(() => _input = text),
             ),
             const SizedBox(height: 8),
@@ -61,9 +70,11 @@ class _CompanionTimeDialogState extends State<CompanionTimeDialog> {
                 ),
               ),
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              alignment: WrapAlignment.end,
+            const SizedBox(height: 16),
+            OverflowBar(
+              alignment: MainAxisAlignment.end,
+              overflowAlignment: OverflowBarAlignment.end,
+              spacing: 8,
               children: [
                 TextButton(
                   onPressed: () {
@@ -74,7 +85,7 @@ class _CompanionTimeDialogState extends State<CompanionTimeDialog> {
                   },
                   child: const Text('Cancel'),
                 ),
-                TextButton(
+                FilledButton(
                   onPressed: seconds == null
                       ? null
                       : () {

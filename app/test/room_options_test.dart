@@ -9,6 +9,7 @@ import 'package:watch_party/party/party_session.dart';
 import 'package:watch_party/party/sync_health.dart';
 import 'package:watch_party/sync/party_client.dart';
 import 'package:watch_party/sync/protocol.dart';
+import 'package:watch_party/ui/glass.dart';
 import 'package:watch_party/voice/voice_service.dart';
 
 import 'support/harness.dart';
@@ -270,7 +271,12 @@ void main() {
   ) async {
     client.welcome(appId: 'netflix', chatOn: false, voiceOn: false);
     await mount(tester);
-    expect(find.text('Netflix'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is AppBadge && w.app == StreamingApp.netflix,
+      ),
+      findsOneWidget,
+    );
     expect(find.byTooltip('Host, host'), findsOneWidget);
     expect(find.text('YouTube player'), findsNothing);
     expect(find.byTooltip('Send'), findsNothing);
@@ -343,11 +349,11 @@ void main() {
       );
       episode('Our movie · S1 E3', 1);
       await tester.pumpAndSettle();
-      expect(find.text('Watch Together'), findsOneWidget);
+      expect(find.text('Watch together'), findsOneWidget);
       expect(find.text('Our movie · S1 E3'), findsOneWidget);
-      expect(find.text('Paste a YouTube link'), findsNothing);
-      await tester.ensureVisible(find.text('Change episode'));
-      await tester.tap(find.text('Change episode'));
+      expect(find.text('YouTube link'), findsNothing);
+      await tester.ensureVisible(find.text('Change title'));
+      await tester.tap(find.text('Change title'));
       await tester.pumpAndSettle();
       expect(find.text('S1 E3'), findsOneWidget);
       await tester.ensureVisible(field('episode'));
@@ -370,8 +376,8 @@ void main() {
       expect(client.sent.last['pos'] ?? 0, 0);
       episode('Our movie · S1 E4', 2);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Change episode'));
-      await tester.tap(find.text('Change episode'));
+      await tester.ensureVisible(find.text('Change title'));
+      await tester.tap(find.text('Change title'));
       await tester.pumpAndSettle();
       expect(find.text('Switch to YouTube'), findsOneWidget);
       // A transfer cannot confirm a time-only edit of the same episode.
@@ -383,7 +389,7 @@ void main() {
       expect(client.sent.last['pos'], 201.0);
       client.incoming.add(MembersUpdate(session.members, host: 'host'));
       await tester.pump();
-      expect(find.textContaining('The room changed.'), findsOneWidget);
+      expect(find.text('The room changed'), findsOneWidget);
       expect(find.text('Share episode'), findsNothing);
       expect(client.sent, hasLength(3));
       expect(tester.takeException(), isNull);
@@ -410,8 +416,8 @@ void main() {
       ),
     );
     await mount(tester);
-    await tester.ensureVisible(find.text('Change episode'));
-    await tester.tap(find.text('Change episode'));
+    await tester.ensureVisible(find.text('Change title'));
+    await tester.tap(find.text('Change title'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Switch to YouTube'));
     await tester.tap(find.text('Switch to YouTube'));
@@ -441,7 +447,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Watch on YouTube'), findsNothing);
     expect(find.text('YouTube player'), findsOneWidget);
-    expect(find.text('Change episode'), findsNothing);
+    expect(find.text('Change title'), findsNothing);
   });
 
   testWidgets(
@@ -477,7 +483,7 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(SnackBar), findsNothing);
-    expect(find.text('HOURLY LIMIT'), findsOneWidget);
+    expect(find.text('Voice · hourly limit reached'), findsOneWidget);
     expect(
       find.byTooltip(
         'You’ve reached the hourly voice limit. Try joining again later.',
@@ -498,7 +504,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 7));
     await tester.pump(const Duration(milliseconds: 500));
-    final context = tester.element(find.text('HOURLY LIMIT'));
+    final context = tester.element(find.text('Voice · hourly limit reached'));
     final time = MaterialLocalizations.of(context).formatTimeOfDay(
       const TimeOfDay(hour: 21, minute: 6),
       alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
@@ -527,10 +533,10 @@ void main() {
     (tester) async {
       client.welcome();
       await mount(tester);
-      final reactionPosition = tester.getTopLeft(find.text('React'));
+      final reactionPosition = tester.getTopLeft(find.text('🔥'));
       voice.status.value = VoiceStatus.joining;
       await tester.pump();
-      expect(tester.getTopLeft(find.text('React')), reactionPosition);
+      expect(tester.getTopLeft(find.text('🔥')), reactionPosition);
       expect(find.bySemanticsLabel('Connecting to voice'), findsOneWidget);
       expect(find.text('Cancel'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
@@ -540,10 +546,10 @@ void main() {
       expect(voice.leaves, 1);
       expect(find.text('Join voice'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(tester.getTopLeft(find.text('React')), reactionPosition);
+      expect(tester.getTopLeft(find.text('🔥')), reactionPosition);
       voice.status.value = VoiceStatus.live;
       await tester.pump();
-      expect(tester.getTopLeft(find.text('React')), reactionPosition);
+      expect(tester.getTopLeft(find.text('🔥')), reactionPosition);
     },
   );
 

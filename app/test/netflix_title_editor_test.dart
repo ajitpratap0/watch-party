@@ -45,7 +45,7 @@ void main() {
     for (final entry in {
       'title': 'What are you watching?',
       'episode': 'Episode (optional)',
-      'link': 'Paste a Netflix link (optional)',
+      'link': 'Netflix link (optional)',
       'position': 'Start at (optional)',
     }.entries) {
       final input = field(entry.key);
@@ -86,7 +86,10 @@ void main() {
     tester,
   ) async {
     await mount(tester, title: 'Dark', mediaId: 'nf:q-abc');
-    expect(find.textContaining('Search by title'), findsOneWidget);
+    expect(
+      find.textContaining(RegExp('search by title', caseSensitive: false)),
+      findsOneWidget,
+    );
     expect(editor.validate()!.mediaId, startsWith('nf:q-'));
     for (final link in [
       'https://netflix.com.example.org/watch/81231974',
@@ -95,7 +98,10 @@ void main() {
       'not a link',
     ]) {
       await edit(tester, 'link', link);
-      expect(find.textContaining('Search by title'), findsOneWidget);
+      expect(
+        find.textContaining(RegExp('search by title', caseSensitive: false)),
+        findsOneWidget,
+      );
       expect(find.textContaining('unrecognized'), findsOneWidget);
       final result = editor.validate()!;
       expect(result.title, 'Dark');

@@ -25,9 +25,10 @@ Map<String, Future<Widget> Function()> figmaScreens() {
     'GET /api/voice': {'enabled': true},
     'GET /api/friends': sampleFriends(),
   });
-  Future<AppPrefs> prefs() async {
+  Future<AppPrefs> prefs({String place = 'phone'}) async {
     final p = await testPrefs({
       'linked_apps': ['netflix', 'jiohotstar', 'prime'],
+      'watch_place': place,
     });
     await p.rememberRoom('K7Q2MXAB', 'Friday Movie Night');
     await p.rememberRoom('P3ZD8ABC', 'Cricket & Chill');
@@ -52,9 +53,14 @@ Map<String, Future<Widget> Function()> figmaScreens() {
     mediaId: mediaId,
   );
 
-  /// [companion]: a Netflix title in companion mode, with you as host.
-  Future<Widget> room(SyncHealth health, {bool companion = false}) async {
-    final p = await prefs();
+  /// [companion]: a Netflix title in companion mode, with you as host,
+  /// watched on [place].
+  Future<Widget> room(
+    SyncHealth health, {
+    bool companion = false,
+    String place = 'phone',
+  }) async {
+    final p = await prefs(place: place);
     final s = FakeSession();
     s.client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
     const aarav = Member(id: 'u1', name: 'Aarav');
@@ -128,7 +134,8 @@ Map<String, Future<Widget> Function()> figmaScreens() {
         ..['u2'] = PositionReport(from: 'u2', pos: 2538, at: now);
     }
     final voice = CloudflareVoice(api: api, code: 'K7Q2MXAB', announce: (_) {})
-      ..status.value = VoiceStatus.live;
+      ..status.value = VoiceStatus.live
+      ..muted.value = place != 'phone';
     return app(
       p,
       RoomView(
@@ -195,6 +202,8 @@ Map<String, Future<Widget> Function()> figmaScreens() {
     'room_back_in_sync': () =>
         room(const SyncHealth(SyncPhase.recovered, drift: 0.1)),
     'room_companion': () => room(SyncHealth.ok, companion: true),
+    'room_tv': () => room(SyncHealth.ok, companion: true, place: 'tv'),
+    'room_place': () => room(SyncHealth.ok, companion: true, place: ''),
   };
 }
 
