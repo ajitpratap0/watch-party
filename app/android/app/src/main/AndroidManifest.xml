@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <!-- Keep voice running while watching in another app. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <!-- Party invite notifications (FCM). Android 13+ asks at runtime; the app
          asks after you've been in a room, never on launch. -->
@@ -99,6 +102,23 @@
                 android:value="conversations|alerting|silent|ongoing"/>
         </service>
         <receiver android:name=".MediaSyncReceiver" android:exported="false"/>
+        <service
+            android:name=".VoiceCallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"/>
+        <!-- Room chat over another app. Bubbles need an embeddable, resizable activity. -->
+        <activity
+            android:name=".ChatBubbleActivity"
+            android:exported="false"
+            android:allowEmbedded="true"
+            android:resizeableActivity="true"
+            android:documentLaunchMode="always"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:label="@string/chat_room"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize"/>
+        <receiver android:name=".RoomChatReplyReceiver" android:exported="false"/>
         <!-- FCM: notifications without their own channel go to the "Party invites"
              channel, which MainActivity creates. The id matches ANDROID_CHANNEL_ID
              in server/src/fcm.ts. -->

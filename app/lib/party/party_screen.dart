@@ -29,9 +29,11 @@ import '../sync/protocol.dart';
 import '../sync/sync_report.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
+import '../voice/background_voice.dart';
 import '../voice/voice_service.dart';
 import 'account_room_guard.dart';
 import 'ad_hold.dart';
+import 'background_chat.dart';
 import 'companion_room.dart';
 import 'netflix_episode_sheet.dart';
 import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
@@ -222,6 +224,8 @@ class _PartyScreenState extends State<_ActiveRoom> {
   late PlayerSync sync;
   late AdHold adHold;
   late final CloudflareVoice voice;
+  late final BackgroundVoice _backgroundVoice;
+  late final BackgroundChat _backgroundChat;
   late final _blocks = BlockList(_screen.api);
   Timer? _blocksRetry;
   late final VoiceAvailability _voiceAvailability;
@@ -276,6 +280,8 @@ class _PartyScreenState extends State<_ActiveRoom> {
       announce: session.sendRaw,
     );
     session.voice = voice;
+    _backgroundVoice = BackgroundVoice(voice);
+    _backgroundChat = BackgroundChat(session);
     _lifecycle = AppLifecycleListener(onResume: _probe);
     _pathSubscription = (_screen.networkChanges ?? _pathChanges).listen(
       (_) => _probe(),
@@ -378,6 +384,8 @@ class _PartyScreenState extends State<_ActiveRoom> {
     _blocksRetry?.cancel();
     _blocks.dispose();
     session.voice = null;
+    _backgroundVoice.dispose();
+    _backgroundChat.dispose();
     adHold.dispose();
     sync.dispose();
     unawaited(voice.dispose());
