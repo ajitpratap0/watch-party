@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.WindowManager
 import android.widget.Toast
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -82,6 +83,22 @@ class MainActivity : FlutterActivity() {
                 }
                 "take" -> result.success(shares.take(token))
                 else -> result.notImplemented()
+            }
+        }
+
+        // TV mode's clock stays readable while the title runs. The flag belongs to
+        // this window, so Android ignores it in the background and drops it on exit.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "app.watchparty/keep_awake",
+        ).setMethodCallHandler { call, result ->
+            val on = call.arguments as? Boolean
+            if (call.method != "set" || on == null) {
+                result.notImplemented()
+            } else {
+                val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                if (on) window.addFlags(flag) else window.clearFlags(flag)
+                result.success(null)
             }
         }
 

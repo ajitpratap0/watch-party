@@ -646,6 +646,7 @@ class CloudflareVoice implements VoiceService {
 
   @override
   Future<void> setMuted(bool value) async {
+    if (_disposed) return;
     muted.value = value;
     _mic?.getAudioTracks().forEach(
       (t) => t.enabled = _wantsVoice && !_disposed && !value,

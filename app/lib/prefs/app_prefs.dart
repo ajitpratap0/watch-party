@@ -13,6 +13,20 @@ class RecentRoom {
   final String title;
 }
 
+/// Where this person watches titles that play outside SyncRoom.
+enum WatchPlace {
+  phone('This phone', Icons.smartphone_rounded),
+  tv('TV', Icons.tv_rounded),
+  laptop('Laptop', Icons.laptop_rounded);
+
+  const WatchPlace(this.label, this.icon);
+  final String label;
+  final IconData icon;
+
+  /// The phone is only the room; another screen plays the title.
+  bool get isBigScreen => this != phone;
+}
+
 /// Settings and history kept on this phone only.
 ///
 /// The legacy "linked" preference stores saved apps. It conveys no
@@ -23,6 +37,9 @@ class AppPrefs extends ChangeNotifier {
         .where((id) => StreamingApp.byId(id) != null)
         .toSet();
     _joinMuted = _store.getBool(_kJoinMuted) ?? false;
+    _watchPlace = WatchPlace.values
+        .where((p) => p.name == _store.getString(_kWatchPlace))
+        .firstOrNull;
   }
 
   static Future<AppPrefs> load() async =>
@@ -30,6 +47,7 @@ class AppPrefs extends ChangeNotifier {
 
   static const _kLinked = 'linked_apps';
   static const _kJoinMuted = 'join_muted';
+  static const _kWatchPlace = 'watch_place';
   static const _kRecentCodes = 'recent_room_codes';
   static const _kRecentTitles = 'recent_room_titles';
   static const _kRecentHistory = 'recent_room_history';
@@ -39,6 +57,7 @@ class AppPrefs extends ChangeNotifier {
   final PendingCreation pendingCreation;
   late Set<String> _linked;
   late bool _joinMuted;
+  WatchPlace? _watchPlace;
   List<RecentRoom> _recent = [];
   bool _accountBound = false;
   String? _account;
@@ -163,6 +182,14 @@ class AppPrefs extends ChangeNotifier {
     _joinMuted = v;
     notifyListeners();
     await _store.setBool(_kJoinMuted, v);
+  }
+
+  /// The last answer to "Where are you watching?", null until asked.
+  WatchPlace? get watchPlace => _watchPlace;
+  Future<void> setWatchPlace(WatchPlace place) async {
+    _watchPlace = place;
+    notifyListeners();
+    await _store.setString(_kWatchPlace, place.name);
   }
 
   /// Newest first.

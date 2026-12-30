@@ -36,6 +36,7 @@ import 'room_chat.dart';
 import 'room_full_view.dart';
 import 'player_sync.dart';
 import 'sync_health.dart';
+import 'tv_mode.dart';
 import 'voice_availability.dart';
 
 export 'room_chat.dart' show RoomEvent;
@@ -1709,7 +1710,13 @@ class _RoomControlsState extends State<_RoomControls> {
     final request = ++_request;
     setState(() => _joining = true);
     try {
-      await _join(context, v, isCurrent: () => mounted && request == _request);
+      await _join(
+        context,
+        v,
+        // A TV's sound would go straight into an open microphone.
+        muted: inTvMode(PrefsScope.of(context), session),
+        isCurrent: () => mounted && request == _request,
+      );
     } finally {
       if (mounted && request == _request) setState(() => _joining = false);
     }
@@ -1813,6 +1820,8 @@ class _RoomControlsState extends State<_RoomControls> {
                           ),
                         ),
                       )
+                    : inCall && inTvMode(PrefsScope.of(context), session)
+                    ? HoldToTalk(v!)
                     : StatusPill(
                         label,
                         tone: inCall || v == null
@@ -1909,12 +1918,13 @@ String _voiceLimitMessage(BuildContext context, CloudflareVoice voice) {
 Future<void> _join(
   BuildContext context,
   CloudflareVoice v, {
+  required bool muted,
   required bool Function() isCurrent,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     // join() reads muted when it creates the track, before publishing it.
-    if (PrefsScope.of(context).joinMuted) {
+    if (muted || PrefsScope.of(context).joinMuted) {
       await v.setMuted(true);
       if (!context.mounted || !isCurrent()) return;
     }
