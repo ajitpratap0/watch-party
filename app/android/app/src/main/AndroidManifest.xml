@@ -90,6 +90,19 @@
             android:name=".VoiceCallService"
             android:exported="false"
             android:foregroundServiceType="microphone"/>
+        <!-- Room chat over another app. Bubbles need an embeddable, resizable activity. -->
+        <activity
+            android:name=".ChatBubbleActivity"
+            android:exported="false"
+            android:allowEmbedded="true"
+            android:resizeableActivity="true"
+            android:documentLaunchMode="always"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:label="@string/chat_room"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize"/>
+        <receiver android:name=".RoomChatReplyReceiver" android:exported="false"/>
         <!-- FCM: notifications without their own channel go to the "Party invites"
              channel, which MainActivity creates. The id matches ANDROID_CHANNEL_ID
              in server/src/fcm.ts. -->

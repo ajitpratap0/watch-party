@@ -50,6 +50,15 @@ class MainActivityManifestTest {
         }
     }
 
+    @Test fun chatBubbleIsPrivateAndMeetsAndroidsRequirements() {
+        val manifest = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File("src/main/AndroidManifest.xml")).documentElement
+        val bubble = manifest.elements("activity").single { it.android("name") == ".ChatBubbleActivity" }
+        for (flag in listOf("allowEmbedded", "resizeableActivity")) assertEquals(flag, "true", bubble.android(flag))
+        val reply = manifest.elements("receiver").single { it.android("name") == ".RoomChatReplyReceiver" }
+        for (part in listOf(bubble, reply)) assertEquals("false", part.android("exported"))
+    }
+
     private fun Element.android(name: String) = getAttribute("android:$name")
     private fun Element.elements(tag: String): List<Element> {
         val nodes = getElementsByTagName(tag)

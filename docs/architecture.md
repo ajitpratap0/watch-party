@@ -342,6 +342,12 @@ at capture, so voice and the room socket continue in another app. Its
 notification offers Mute and Leave voice. A call lost in the background
 retries up to six times, then ends. Swiping the app away also ends it.
 
+While voice holds the app open, [BackgroundChat](../app/lib/party/background_chat.dart)
+sends new messages to an [Android conversation notification](../app/android/app/src/main/kotlin/app/watchparty/watch_party/RoomChatNotifier.kt)
+with a quick reply. On Android 11 and newer, the viewer can turn it into a
+bubble. A reply counts as sent once the room echoes it. Without voice,
+Android can suspend the app in the background, and messages then stop.
+
 **Leave voice** stops microphone capture even if a request is still in
 flight. Leaving or cancelling increments the service’s `_intent` counter.
 Late results with the old value cannot restart the call. Transport loss

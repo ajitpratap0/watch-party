@@ -21,6 +21,7 @@ class MainActivity : FlutterActivity() {
     private var networkChannel: EventChannel? = null
     private var networkChanges: NetworkChanges? = null
     private var voiceCall: VoiceCallBridge? = null
+    private var roomChat: RoomChatBridge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Flutter plugins can inspect the launch intent during super.onCreate.
@@ -87,6 +88,7 @@ class MainActivity : FlutterActivity() {
         }
 
         voiceCall = VoiceCallBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        roomChat = RoomChatBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
 
         getSystemService(ConnectivityManager::class.java)?.let { connectivity ->
             networkChanges = NetworkChanges(connectivity)
@@ -103,6 +105,8 @@ class MainActivity : FlutterActivity() {
         shares.setScope(null)
         voiceCall?.dispose()
         voiceCall = null
+        roomChat?.dispose()
+        roomChat = null
         networkChannel?.setStreamHandler(null)
         networkChanges?.onCancel(null)
         networkChannel = null

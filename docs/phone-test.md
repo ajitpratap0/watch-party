@@ -112,6 +112,10 @@ for older attempts to expire. Record denials separately from join times.
 | ☐ | From Netflix, use Mute and Leave voice in the notification | The other phone sees each change. Leaving clears the microphone indicator. |
 | ☐ | Switch Wi-Fi to mobile data while in Netflix | Voice reconnects without opening the app |
 | ☐ | Swipe the app away while in voice | The notification and microphone indicator disappear |
+| ☐ | In voice, watch Netflix while a friend sends chat | Each message appears over the film without sound and the film keeps playing |
+| ☐ | Reply from the notification, then with the network off | The first reply reaches the room. The second shows **Not sent** and keeps the words. |
+| ☐ | On Android 11+, tap the bubble icon on a chat notification | Chat opens in a bubble over the film and can send. A later room uses a bubble without asking again. |
+| ☐ | Return to the app, then leave the room | The chat notification and bubble disappear each time |
 | ☐ | Leave voice during a network change | No automatic rejoin or lingering microphone indicator |
 | ☐ | Cancel while connection is pending, then join again | Capture stops, **Join voice** returns and a later join works |
 

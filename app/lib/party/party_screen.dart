@@ -28,6 +28,7 @@ import '../ui/glass.dart';
 import '../voice/background_voice.dart';
 import '../voice/voice_service.dart';
 import 'account_room_guard.dart';
+import 'background_chat.dart';
 import 'companion_room.dart';
 import 'netflix_episode_sheet.dart';
 import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
@@ -215,6 +216,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
   late PlayerSync sync;
   late final CloudflareVoice voice;
   late final BackgroundVoice _backgroundVoice;
+  late final BackgroundChat _backgroundChat;
   late final VoiceAvailability _voiceAvailability;
   bool get _accountCurrent => mounted && widget.isCurrent();
   final _chatInput = TextEditingController();
@@ -268,6 +270,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
     );
     session.voice = voice;
     _backgroundVoice = BackgroundVoice(voice);
+    _backgroundChat = BackgroundChat(session);
     _lifecycle = AppLifecycleListener(onResume: _probe);
     _pathSubscription = (_screen.networkChanges ?? _pathChanges).listen(
       (_) => _probe(),
@@ -342,6 +345,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
     session.removeListener(_onSession);
     session.voice = null;
     _backgroundVoice.dispose();
+    _backgroundChat.dispose();
     sync.dispose();
     unawaited(voice.dispose());
     session.dispose();
