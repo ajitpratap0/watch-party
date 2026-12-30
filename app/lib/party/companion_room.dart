@@ -930,6 +930,124 @@ class _CompanionPanelState extends State<CompanionPanel>
     }
 
     const gap = SizedBox(height: 14);
+    final timeRows = [
+      if (adjust) ...[
+        gap,
+        stepper((d) {
+          if (!mounted ||
+              source != session ||
+              !identical(state, source.state)) {
+            return;
+          }
+          final live = state.playing && ready && _positionReady(source, state)
+              ? _readPosition(source, state)
+              : room;
+          final target = _mine(live) + d;
+          if (target < 0 || (target > maxCompanionSeconds && d > 0)) return;
+          setState(() => _delta = target - live);
+        }),
+        if (_mine(room) > maxReportPosition)
+          const HelperText('Times can’t go past 48:00:00.'),
+      ],
+    ];
+    final controls = [
+      if (together &&
+          remaining == 0 &&
+          !justStarted &&
+          (!state.playing || calibrated)) ...[
+        gap,
+        WatchControls(
+          key: ValueKey((
+            source,
+            state,
+            source.hostId,
+            source.me?.id,
+            adjust,
+            _delta,
+          )),
+          session: source,
+          position: adjust ? _mine(room) : room,
+          readPosition: () {
+            final live = _readPosition(source, state);
+            return adjust ? _mine(live) : live;
+          },
+          manual: adjust,
+          delay: _delay,
+          onDelay: (ms) => setState(() => _delay = ms),
+          canAct: () =>
+              _positionReady(source, state) &&
+              _manual == manual &&
+              _prefs.watchPlace == place &&
+              _delta == adjustment &&
+              source.clockReady &&
+              _pendingControl == null,
+          beginControl: () => _beginControl(source, state),
+        ),
+      ] else if (session.isHost && (!together || remaining > 0)) ...[
+        gap,
+        if (netflix && remaining > 0)
+          Center(
+            child: FilledButton.tonal(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white.withValues(alpha: .18),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: canControl
+                  ? () => _pause(source, state, cancelCountdown: true)
+                  : null,
+              child: const Text('Cancel countdown'),
+            ),
+          )
+        else if (netflix && state.playing && !adjust)
+          FilledButton.tonalIcon(
+            onPressed: canControl ? () => _pause(source, state) : null,
+            icon: const Icon(Icons.pause_rounded, size: 20),
+            label: const Text('Pause for everyone'),
+          )
+        else
+          Row(
+            children: [
+              Expanded(
+                child: PrimaryPill(
+                  label: _mine(room).floor() == 0
+                      ? 'Start 3-2-1'
+                      : 'Start 3-2-1 from ${formatClock(_mine(room))}',
+                  icon: Icons.timer_outlined,
+                  onPressed: !canEdit || !canShare
+                      ? null
+                      : () => _countdown(source, state),
+                ),
+              ),
+              if (state.playing && remaining == 0) ...[
+                const SizedBox(width: 10),
+                GlassIconButton(
+                  icon: Icons.pause_rounded,
+                  tooltip: 'Pause for everyone',
+                  size: 52,
+                  onPressed: canControl ? () => _pause(source, state) : null,
+                ),
+              ],
+            ],
+          ),
+      ] else if (openFirst) ...[
+        gap,
+        if (paused || !netflix)
+          PrimaryPill(
+            label: 'Open ${app.name}',
+            icon: Icons.open_in_new_rounded,
+            onPressed: open,
+          )
+        else
+          FilledButton.tonalIcon(
+            onPressed: open,
+            icon: const Icon(Icons.open_in_new_rounded, size: 20),
+            label: Text('Open ${app.name}'),
+          ),
+      ],
+    ];
+    // On a TV the clock and time rows fill the screen. While it plays, pausing
+    // comes first: it's what someone reaches for in a hurry.
+    final controlsFirst = tv && state.playing && remaining == 0;
     final body = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -958,117 +1076,9 @@ class _CompanionPanelState extends State<CompanionPanel>
                   ),
           ),
         ),
-        if (adjust) ...[
-          gap,
-          stepper((d) {
-            if (!mounted ||
-                source != session ||
-                !identical(state, source.state)) {
-              return;
-            }
-            final live = state.playing && ready && _positionReady(source, state)
-                ? _readPosition(source, state)
-                : room;
-            final target = _mine(live) + d;
-            if (target < 0 || (target > maxCompanionSeconds && d > 0)) return;
-            setState(() => _delta = target - live);
-          }),
-          if (_mine(room) > maxReportPosition)
-            const HelperText('Times can’t go past 48:00:00.'),
-        ],
-        if (together &&
-            remaining == 0 &&
-            !justStarted &&
-            (!state.playing || calibrated)) ...[
-          gap,
-          WatchControls(
-            key: ValueKey((
-              source,
-              state,
-              source.hostId,
-              source.me?.id,
-              adjust,
-              _delta,
-            )),
-            session: source,
-            position: adjust ? _mine(room) : room,
-            readPosition: () {
-              final live = _readPosition(source, state);
-              return adjust ? _mine(live) : live;
-            },
-            manual: adjust,
-            delay: _delay,
-            onDelay: (ms) => setState(() => _delay = ms),
-            canAct: () =>
-                _positionReady(source, state) &&
-                _manual == manual &&
-                _prefs.watchPlace == place &&
-                _delta == adjustment &&
-                source.clockReady &&
-                _pendingControl == null,
-            beginControl: () => _beginControl(source, state),
-          ),
-        ] else if (session.isHost && (!together || remaining > 0)) ...[
-          gap,
-          if (netflix && remaining > 0)
-            Center(
-              child: FilledButton.tonal(
-                style: FilledButton.styleFrom(
-                  backgroundColor: Colors.white.withValues(alpha: .18),
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: canControl
-                    ? () => _pause(source, state, cancelCountdown: true)
-                    : null,
-                child: const Text('Cancel countdown'),
-              ),
-            )
-          else if (netflix && state.playing && !adjust)
-            FilledButton.tonalIcon(
-              onPressed: canControl ? () => _pause(source, state) : null,
-              icon: const Icon(Icons.pause_rounded, size: 20),
-              label: const Text('Pause for everyone'),
-            )
-          else
-            Row(
-              children: [
-                Expanded(
-                  child: PrimaryPill(
-                    label: _mine(room).floor() == 0
-                        ? 'Start 3-2-1'
-                        : 'Start 3-2-1 from ${formatClock(_mine(room))}',
-                    icon: Icons.timer_outlined,
-                    onPressed: !canEdit || !canShare
-                        ? null
-                        : () => _countdown(source, state),
-                  ),
-                ),
-                if (state.playing && remaining == 0) ...[
-                  const SizedBox(width: 10),
-                  GlassIconButton(
-                    icon: Icons.pause_rounded,
-                    tooltip: 'Pause for everyone',
-                    size: 52,
-                    onPressed: canControl ? () => _pause(source, state) : null,
-                  ),
-                ],
-              ],
-            ),
-        ] else if (openFirst) ...[
-          gap,
-          if (paused || !netflix)
-            PrimaryPill(
-              label: 'Open ${app.name}',
-              icon: Icons.open_in_new_rounded,
-              onPressed: open,
-            )
-          else
-            FilledButton.tonalIcon(
-              onPressed: open,
-              icon: const Icon(Icons.open_in_new_rounded, size: 20),
-              label: Text('Open ${app.name}'),
-            ),
-        ],
+        if (controlsFirst) ...controls,
+        ...timeRows,
+        if (!controlsFirst) ...controls,
         // While it counts there is nothing else worth tapping.
         if (tiles.isNotEmpty && !(counting && together)) ...[
           const SizedBox(height: 10),
