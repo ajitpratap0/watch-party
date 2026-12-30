@@ -83,7 +83,8 @@ ${table(
     ["<strong>Off unless you turn it on</strong> in Profile → Optional sharing: crash reports with the error type, place in the code, phone model, Android and app version, app sessions, how long creating and finding a room takes, and a random installation number", "To fix problems. Chat, names, email addresses, room codes and error messages are removed on your phone before a report is sent.", "As set by Sentry"],
   ],
 )}
-<p>The app does not ask for your location, contacts, photos or streaming-service passwords.</p>
+<p>If you watch your own video file, it stays on your phone. You pick that one file in Android’s own file picker, and the room receives only the name the host typed, the video’s length and the playback position.</p>
+<p>The app does not ask for your location, contacts, photo library or streaming-service passwords.</p>
 
 <h2>When you delete your account</h2>
 <p>Delete your account in the app, or see <a href="/delete-account">how to ask without the app</a>. Guests can do this too. Your name, picture, friends, notification token, invites, rooms and sign-in record are deleted at once. We keep only:</p>
@@ -137,6 +138,7 @@ function terms({ publisher, email }: PolicyOwner): string {
 <ul>
 <li>${APP_NAME} does not supply films, shows or matches. You need your own access to each streaming service and must follow its terms.</li>
 <li>YouTube videos play through YouTube’s player. By using them you also agree to the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>.</li>
+<li>If you play your own video file, it must be a copy you are allowed to have.</li>
 <li>Do not use the app to copy, record or restream video.</li>
 <li>${APP_NAME} is independent. It is not affiliated with or endorsed by Netflix, YouTube, Prime Video, JioHotstar or any other service. Their names belong to their owners.</li>
 </ul>
