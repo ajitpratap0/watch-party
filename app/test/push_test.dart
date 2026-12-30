@@ -521,7 +521,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(
-        find.text('You’re invited to a watch party\nOpen SyncRoom to join.'),
+        find.text('You’re invited to a watch party\nOpen Yapcorn to join.'),
         findsOneWidget,
       );
       expect(

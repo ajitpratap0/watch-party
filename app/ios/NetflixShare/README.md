@@ -47,9 +47,9 @@ Release configuration, so run it before opt-in.
 
 Use Xcode to check both the normal and opted-in builds. For an approved
 signed-device test, inspect the embedded PlugIns bundle and verify the exact
-group in both signed products. Open SyncRoom and sign in, then share one
+group in both signed products. Open Yapcorn and sign in, then share one
 Netflix link. Cancel should leave the existing draft alone. Save should
-replace it. Opening SyncRoom manually should offer the editable draft once,
+replace it. Opening Yapcorn manually should offer the editable draft once,
 including on a cold launch. Test logout or account change during review,
 unsupported input and a delay of ten minutes. No case should start a room
 or change playback automatically.
@@ -59,4 +59,4 @@ binds an opaque lifetime token. [Coordinated access](https://developer.apple.com
 to one protected cache record rechecks that token when saving. Only the
 token, a UUID, numeric title reference and timestamp are stored. Expired
 drafts are rejected and removed on the next access. iOS may purge the cache
-earlier. Launching SyncRoom again restores the account binding.
+earlier. Launching Yapcorn again restores the account binding.

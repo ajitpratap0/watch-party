@@ -36,7 +36,7 @@ class DefaultFirebaseOptions {
     ),
     TargetPlatform.android => android,
     TargetPlatform.iOS => ios,
-    _ => throw UnsupportedError('Watch Party runs on Android and iOS'),
+    _ => throw UnsupportedError('Yapcorn runs on Android and iOS'),
   };
 
   static const android = FirebaseOptions(

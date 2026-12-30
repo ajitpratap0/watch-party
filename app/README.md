@@ -1,4 +1,4 @@
-[SyncRoom](../README.md) / Flutter app
+[Yapcorn](../README.md) / Flutter app
 
 # Work on the phone app
 

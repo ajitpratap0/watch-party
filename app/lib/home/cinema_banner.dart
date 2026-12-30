@@ -32,7 +32,7 @@ class CinemaMark extends StatelessWidget {
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
-            'SyncRoom',
+            'Yapcorn',
             maxLines: 1,
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
               fontSize: 21,

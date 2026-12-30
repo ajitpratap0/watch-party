@@ -36,7 +36,7 @@ describe("policy pages", () => {
       expect(html).toContain("A &amp; B &lt;Studio&gt;");
       expect(html).not.toContain("<Studio>");
       expect(html).toContain("mailto:help@example.com");
-      expect(html).toContain("SyncRoom");
+      expect(html).toContain("Yapcorn");
     }
   });
 

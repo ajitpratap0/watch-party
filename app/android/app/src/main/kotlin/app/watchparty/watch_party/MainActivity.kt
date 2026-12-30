@@ -59,7 +59,7 @@ class MainActivity : FlutterActivity() {
     private fun showShareFeedback(result: ShareResult) {
         val message = when (result) {
             ShareResult.REJECTED -> "Share one Netflix title link."
-            ShareResult.SIGNED_OUT -> "Sign in to SyncRoom and share the title again."
+            ShareResult.SIGNED_OUT -> "Sign in to Yapcorn and share the title again."
             else -> return
         }
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()

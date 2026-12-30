@@ -1,6 +1,6 @@
-# Deploy and configure SyncRoom
+# Deploy and configure Yapcorn
 
-**For SyncRoom Beta, start with the [isolated Android preflight](#private-android-beta-preflight).**
+**For Yapcorn Beta, start with the [isolated Android preflight](#private-android-beta-preflight).**
 The default Worker, database, Google sign-in, voice, push and phone build
 instructions below target production. Keep the two environments separate.
 
@@ -245,7 +245,7 @@ join flow. Check both a running app and a closed app.
 Use a distinctive test name and room title. Check an explicit invite and,
 if enabled, a party-start alert. With previews visible, check the lock screen
 and the foreground banner. The message should say **You’re invited to a
-watch party** or **A watch party has started**, followed by **Open SyncRoom
+watch party** or **A watch party has started**, followed by **Open Yapcorn
 to join.** Neither should show a person’s name, room title, code or link.
 If Android or iOS hides the message, record the check as inconclusive.
 
@@ -399,7 +399,7 @@ and local state. Do not rely on a production account or room code in staging.
 
 | Isolated beta setting | Required value |
 | --- | --- |
-| Android application ID and label | `app.watchparty.watch_party.beta` · **SyncRoom Beta** |
+| Android application ID and label | `app.watchparty.watch_party.beta` · **Yapcorn Beta** |
 | Firebase project and sign-in | `watch-party-beta-f3678` · anonymous guests only |
 | API and invite origin | `https://watch-party-beta.watchparty-f3678.workers.dev` |
 | Worker and D1 database | Both named `watch-party-beta`, using [`server/wrangler.beta.json`](../server/wrangler.beta.json) |
