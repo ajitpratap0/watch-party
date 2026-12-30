@@ -44,6 +44,8 @@ describe("policy pages", () => {
     const [privacy, terms, safety] = await Promise.all(PATHS.map(async (p) => (await get(p, OWNER)).text()));
     expect(privacy).toContain("https://policies.google.com/privacy");
     expect(privacy).toContain("Not recorded");
+    expect(privacy).toContain("Notification access");
+    expect(privacy).toContain("We do not read your notifications");
     expect(terms).toContain("https://www.youtube.com/t/terms");
     expect(terms).toContain("not affiliated with or endorsed by");
     expect(safety).toContain("Child safety contact");
