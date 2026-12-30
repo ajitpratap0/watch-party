@@ -378,7 +378,7 @@ void main() {
       await tester.pump();
       await tester.pumpWidget(
         app(
-          await testPrefs(),
+          await testPrefs({'watch_place': 'phone'}),
           Scaffold(body: CompanionPanel(session: session)),
         ),
       );
@@ -864,7 +864,7 @@ void main() {
           await tester.pump();
           await tester.pumpWidget(
             app(
-              await testPrefs(),
+              await testPrefs({'watch_place': 'phone'}),
               Scaffold(body: CompanionPanel(session: session)),
             ),
           );
@@ -964,7 +964,7 @@ void main() {
             await tester.pump();
             await tester.pumpWidget(
               app(
-                await testPrefs(),
+                await testPrefs({'watch_place': 'phone'}),
                 Scaffold(
                   body: ListenableBuilder(
                     listenable: session,

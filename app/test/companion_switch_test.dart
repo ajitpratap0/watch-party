@@ -68,7 +68,7 @@ void main() {
     addTearDown(session.dispose);
     await tester.pumpWidget(
       app(
-        await testPrefs(),
+        await testPrefs({'watch_place': 'phone'}),
         Scaffold(
           body: ListenableBuilder(
             listenable: session,
