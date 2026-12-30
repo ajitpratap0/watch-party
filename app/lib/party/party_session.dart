@@ -301,6 +301,29 @@ class PartySession extends ChangeNotifier {
       ? (_reportClocks[report.from] ?? state)
       : state;
 
+  /// Server time of the latest thing heard from the room.
+  int? _heardAt;
+
+  /// When this phone last returned after a silence long enough to lose chat.
+  /// The room doesn't keep messages, so it can't say what was missed.
+  int? chatGapAt;
+
+  /// Pongs arrive every five seconds, so a brief drop stays below this.
+  static const chatGapMs = 8000;
+
+  void _hear(int serverTime) {
+    if (serverTime > (_heardAt ?? 0)) _heardAt = serverTime;
+  }
+
+  void _noteChatGap(Welcome m) {
+    final heard = _heardAt;
+    _hear(m.serverNow);
+    if (heard == null || !chatOn || m.serverNow - heard < chatGapMs) return;
+    // Alone, there was nobody to miss.
+    final others = [...members, ...m.members].any((p) => p.id != m.you.id);
+    if (others) chatGapAt = m.serverNow;
+  }
+
   String? lastError;
 
   /// The server turned us away: the party already has [maxMembers] people.
@@ -377,6 +400,7 @@ class PartySession extends ChangeNotifier {
     switch (m) {
       case Welcome():
         _welcomed = true;
+        _noteChatGap(m);
         _watchEnabled = m.watchTogether;
         _canHold = m.holds;
         _voiceCalls = m.voiceCalls;
@@ -418,6 +442,7 @@ class PartySession extends ChangeNotifier {
         _pruneWatch();
         _prunePositionReports();
       case ChatReceived():
+        _hear(m.message.at);
         if (!chatOn || _hidden.contains(m.message.from.id)) return;
         _guarded(m, m.message.from.id);
         return;
@@ -463,6 +488,7 @@ class PartySession extends ChangeNotifier {
         positionReports[m.from] = m;
         _reportClocks[m.from] = state;
       case Pong():
+        _hear(m.serverTime);
         // The client calibrates before publishing this message. Refresh input
         // and sync status once per connection, without rebuilding on every ping.
         if (!clockReady || _clockReadyNotified) return;

@@ -40,13 +40,13 @@ class _Client extends PartyClient {
 
   static const me = Member(id: 'me', name: 'Me');
   static const guest = Member(id: 'guest', name: 'Guest');
-  void welcome({String host = 'me'}) => incoming.add(
+  void welcome({String host = 'me', int now = 0}) => incoming.add(
     Welcome(
       you: me,
       host: host,
       members: const [me, guest],
       state: PlaybackState.empty,
-      serverNow: 0,
+      serverNow: now,
     ),
   );
 }
@@ -102,6 +102,43 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   }
+
+  testWidgets('returning after a long silence says chat may be missing', (
+    tester,
+  ) async {
+    await mount(tester);
+    final gap = find.text('You were disconnected and may have missed messages');
+    Future<void> back(int now) async {
+      client.report(ConnectionStatus.reconnecting);
+      client.report(ConnectionStatus.connected);
+      client.welcome(now: now);
+      await tester.pump();
+    }
+
+    const start = 1000000;
+    client.incoming.add(const Pong(clientSent: 0, serverTime: start));
+    await back(start + 3000);
+    expect(gap, findsNothing);
+
+    await back(start + 60000);
+    expect(gap, findsOneWidget);
+    await back(start + 120000);
+    expect(gap, findsOneWidget, reason: 'nothing was said in between');
+
+    client.incoming.add(
+      const ChatReceived(
+        ChatMessage(
+          id: 'm1',
+          from: _Client.guest,
+          text: 'Back?',
+          at: start + 121000,
+        ),
+      ),
+    );
+    await back(start + 200000);
+    expect(gap, findsNWidgets(2));
+    await dispose(tester);
+  });
 
   testWidgets('busy chat leaves the player and room controls alone', (
     tester,

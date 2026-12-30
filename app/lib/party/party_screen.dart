@@ -440,11 +440,30 @@ class _PartyScreenState extends State<_ActiveRoom> {
       }
       if (_events.length > 50) _events.removeRange(0, _events.length - 50);
     }
+    _showChatGap();
     if (session.members.isNotEmpty) _memberIds = ids;
     _names.addAll({for (final m in session.members) m.id: m.name});
   }
 
   final _names = <String, String>{};
+
+  RoomEvent? _chatGap;
+
+  void _showChatGap() {
+    final at = session.chatGapAt;
+    final last = _chatGap;
+    if (at == null || at == last?.at) return;
+    // Repeated drops with no chat between them need only one line.
+    if (last != null && !session.chat.any((m) => m.at > last.at)) {
+      _events.remove(last);
+    }
+    _events.add(
+      _chatGap = RoomEvent(
+        at,
+        'You were disconnected and may have missed messages',
+      ),
+    );
+  }
 
   void _checkHealth() {
     final latest = sync.stats.latest;
