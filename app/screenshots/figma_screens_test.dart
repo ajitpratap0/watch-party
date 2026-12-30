@@ -26,6 +26,14 @@ Future<void> _loadFonts() async {
     }
     await loader.load();
   }
+  // Reactions are emoji, drawn by the phone's own font.
+  final emoji = File('/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf');
+  if (emoji.existsSync()) {
+    await (FontLoader(
+          'Noto Color Emoji',
+        )..addFont(Future.value(ByteData.sublistView(emoji.readAsBytesSync()))))
+        .load();
+  }
   // Material icons ship with the Flutter SDK.
   final sdk = Platform.environment['FLUTTER_ROOT'] ?? '/opt/fl/flutter';
   final icons = File(
