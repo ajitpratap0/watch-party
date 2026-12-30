@@ -66,6 +66,10 @@ class FakeSession extends PartySession {
   bool get ready =>
       status == ConnectionStatus.connected && me != null && !roomFull;
 
+  List<String> waitingFor = const [];
+  @override
+  List<String> get heldFor => waitingFor;
+
   void show({
     required List<Member> members,
     required Member me,
