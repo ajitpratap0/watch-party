@@ -43,6 +43,15 @@ class RoomChat extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Drop everything these people wrote.
+  void removeFrom(Set<String> userIds) {
+    final before = _messages.length;
+    _messages.removeWhere((m) => userIds.contains(m.from.id));
+    if (_messages.length == before) return;
+    _ordered = null;
+    notifyListeners();
+  }
+
   void clear() {
     _events = const [];
     _ordered = null;

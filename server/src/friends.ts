@@ -144,11 +144,18 @@ friends.post("/", async (c) => {
   const body = await c.req.json<{ code?: unknown }>().catch(() => null);
   const code = normalizeFriendCode(body?.code);
   if (!code) return c.json({ error: "bad_code" }, 400);
-  const target = await c.env.DB.prepare("SELECT id, name, image FROM user WHERE friend_code = ?")
-    .bind(code)
-    .first<{ id: string; name: string; image: string | null }>();
-  if (!target) return c.json({ error: "not_found" }, 404);
+  const target = await c.env.DB.prepare(
+    `SELECT id, name, image,
+            EXISTS (SELECT 1 FROM block WHERE blocker_id = user.id AND blocked_id = ?2) AS blocked_me,
+            EXISTS (SELECT 1 FROM block WHERE blocker_id = ?2 AND blocked_id = user.id) AS blocked
+     FROM user WHERE friend_code = ?1`,
+  )
+    .bind(code, me)
+    .first<{ id: string; name: string; image: string | null; blocked_me: number; blocked: number }>();
+  // Someone who blocked you looks the same as an unknown code.
+  if (!target || target.blocked_me) return c.json({ error: "not_found" }, 404);
   if (target.id === me) return c.json({ error: "self" }, 400);
+  if (target.blocked) return c.json({ error: "blocked" }, 409);
   const user = publicUser(target);
   const [a, b] = pair(me, target.id);
   // One D1 transaction serializes reciprocal requests and returns the outcome
@@ -164,6 +171,8 @@ friends.post("/", async (c) => {
        WHERE (SELECT COUNT(*) FROM friendship WHERE status = 'accepted' AND (user_a = ?3 OR user_b = ?3)) < ?5
          AND (SELECT COUNT(*) FROM friendship WHERE status = 'pending' AND requested_by = ?3
               AND (user_a = ?3 OR user_b = ?3)) < ?6
+         AND NOT EXISTS (SELECT 1 FROM block
+              WHERE (blocker_id = ?1 AND blocked_id = ?2) OR (blocker_id = ?2 AND blocked_id = ?1))
        ON CONFLICT(user_a, user_b) DO NOTHING`,
     ).bind(a, b, me, Date.now(), MAX_FRIENDS, MAX_PENDING_OUT),
     db.prepare(
