@@ -90,6 +90,9 @@ export type ClientMessage =
   /** Companion mode: "I'm at `pos` seconds" in my own streaming app. */
   | { t: "at"; pos: number; version?: number }
   | WatchAction
+  /** This phone is stuck on an ad (`on`), or done with it. See hold.ts. */
+  | { t: "hold"; on: true; version: number; pos?: number }
+  | { t: "hold"; on: false; pos?: number; at?: number }
   | { t: "voice"; sessionId: string; track: string; muted: boolean }
   | { t: "voice"; leave: true };
 
@@ -99,6 +102,8 @@ export type ServerMessage =
       t: "welcome";
       v: number;
       watchTogether: boolean;
+      /** The server understands "hold"; older servers omit this. */
+      holds: true;
       you: Member;
       host: string | null;
       state: PlaybackState;
@@ -116,6 +121,8 @@ export type ServerMessage =
   /** A member's self-reported position `pos`, as of server time `at`. */
   | { t: "at"; from: string; pos: number; at: number; version?: number }
   | WatchSnapshot
+  /** Who the room is waiting for, while the state has this `version`. */
+  | { t: "hold"; version: number; from: string[] }
   | { t: "err"; code: ErrorCode; msg: string };
 
 export type ErrorCode = "bad_message" | "not_host" | "rate_limited" | "too_long" | "not_your_session" | "room_full" | "chat_disabled" | "voice_disabled";
@@ -316,6 +323,13 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return { t: "at", pos: m.pos, ...(m.version !== undefined ? { version: m.version } : {}) };
     case "watch":
       return parseWatch(m);
+    case "hold": {
+      if (m.pos !== undefined && !isReportPos(m.pos)) return null;
+      const pos = m.pos !== undefined ? { pos: m.pos as number } : {};
+      if (m.on === true) return isVersion(m.version) ? { t: "hold", on: true, version: m.version, ...pos } : null;
+      const at = optAt(m);
+      return m.on === false && at ? { t: "hold", on: false, ...pos, ...at } : null;
+    }
     case "voice":
       if (m.leave === true) return { t: "voice", leave: true };
       if (!isStr(m.sessionId) || !isStr(m.track) || typeof m.muted !== "boolean") return null;

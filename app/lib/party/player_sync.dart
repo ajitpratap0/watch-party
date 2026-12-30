@@ -21,6 +21,7 @@ class PlayerSync {
     this.player, {
     this.policy = const DriftPolicy(),
     this.now = DateTime.now,
+    this.adShowing,
   }) {
     if (session.ready && !session.clockReady && !_companion) {
       _waitingForClock = session.state;
@@ -40,6 +41,19 @@ class PlayerSync {
   final YoutubePlayerController player;
   final DriftPolicy policy;
   final DateTime Function() now;
+
+  /// While YouTube shows this viewer an ad, leave the player alone: seeking
+  /// or pausing would interrupt the ad, and its state isn't host input.
+  final bool Function()? adShowing;
+  bool _adPassed = false;
+  bool get _onAd {
+    final showing = adShowing?.call() ?? false;
+    if (showing) _adPassed = true;
+    return showing;
+  }
+
+  /// The video this player was last told to load.
+  String? get loadedMedia => _localMediaId;
 
   /// How far this player has been from the room, for the drift test.
   final stats = DriftStats();
@@ -257,7 +271,7 @@ class PlayerSync {
         session.state.mediaId == null) {
       return;
     }
-    if (_companion) return;
+    if (_companion || _onAd) return;
     final state = session.state;
     final host = session.hostId;
     final epoch = _epoch;
@@ -293,6 +307,12 @@ class PlayerSync {
         session.state.mediaId == null ||
         !session.clockReady) {
       return;
+    }
+    if (_onAd) return;
+    if (_adPassed) {
+      _adPassed = false;
+      // The host leads: its position is only overruled by a room on hold.
+      if (!session.isHost || session.held) _needsCorrect = true;
     }
     if (_needsCorrect) {
       // Catch up with the room first. A host who just rejoined must not
@@ -395,6 +415,7 @@ class PlayerSync {
         return;
       }
       _waitingForClock = null;
+      if (_onAd) return;
       final catchingUp = _needsCorrect && s.mediaId == _localMediaId;
       if (catchingUp && _localBuffering) {
         // Preserve the pending catch-up until this renderer can seek. A
