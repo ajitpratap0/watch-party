@@ -14,7 +14,7 @@ import { REPORT_RETENTION_DAYS } from "./safety";
  */
 
 /** Change this date whenever the wording below changes. */
-export const POLICY_UPDATED = "30 December 2026";
+export const POLICY_UPDATED = "31 December 2026";
 
 const EMAIL = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/;
 
@@ -71,6 +71,7 @@ ${table(
     ["Account ID, display name and, with Google sign-in, your email address and profile photo", "To sign you in and show friends who you are. Guests get an account ID and choose a name.", "Until you delete your account"],
     ["Rooms you create: code, name, chosen service and time", "To open the room and let people join", "Until you delete your account"],
     ["What the room is playing: title or video, position, who holds the remote", "To keep everyone at the same moment", "The latest state is kept with the room"],
+    ["<strong>Off unless you turn it on, Android only:</strong> play state, position, playback speed and whether skipping is allowed, read from Netflix, JioHotstar or SonyLIV", "To keep that app in step with the room", "Checked on your phone while you follow. If you host, your play state and position become the room’s. If you’re a guest, your position is sent to the room about every 10 seconds and is not saved on our server."],
     ["Friends, friend code, the room you are in now and when you were last in one", "To show friends when you are watching. Accepted friends can see this.", "Until you remove the friend or delete your account"],
     ["Chat messages and reactions", "To deliver them to people in the room", "Not saved on our server when delivered, unless someone reports a message. Phones in the room show recent messages until they leave."],
     ["Voice, only while you are in a call with the microphone on", "To carry your voice to people in the room", "Not recorded"],
@@ -96,9 +97,10 @@ ${table(
 <h2>Your permissions</h2>
 <ul>
 <li><strong>Microphone</strong> is used only for room calls. You can mute or leave at any time.</li>
-<li><strong>Notifications</strong> are used for invites. The app works without them.</li>
+<li><strong>Notifications</strong> are used for invites and, on Android, for room chat, calls and sync warnings while you use another app. The app works without them.</li>
+<li><strong>Notification access</strong> is a separate Android setting, used only if you ask the room to follow Netflix, JioHotstar or SonyLIV. Android requires it before one app can see or control what another is playing. We use it to read the playback details listed above and to play, pause or skip in that app. We do not read your notifications, your messages or the title you are watching.</li>
 </ul>
-<p>You can withdraw either one in your phone’s settings. Withdrawing is as easy as allowing.</p>
+<p>You can withdraw any of these in your phone’s settings. To stop following a streaming app, you can also tap “Stop following” in the room. Withdrawing is as easy as allowing.</p>
 
 <h2>Who else handles the data</h2>
 <ul>
