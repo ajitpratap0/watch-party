@@ -80,7 +80,7 @@ void main() {
   void expectIdle(WidgetTester tester, {String code = 'ABCDEFGH'}) {
     expect(find.byType(JoinPartyScreen), findsNothing);
     expect(find.textContaining('No room with that code'), findsNothing);
-    expect(find.textContaining('Couldn’t reach SyncRoom'), findsNothing);
+    expect(find.textContaining('Couldn’t reach Yapcorn'), findsNothing);
     expect(tester.widget<PrimaryPill>(find.byType(PrimaryPill)).busy, isFalse);
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
@@ -253,7 +253,7 @@ void main() {
         await settle(tester);
         expect(find.byType(JoinPartyScreen), findsNothing);
         expect(find.textContaining('No room with that code'), findsNothing);
-        expect(find.textContaining('Couldn’t reach SyncRoom'), findsNothing);
+        expect(find.textContaining('Couldn’t reach Yapcorn'), findsNothing);
         expect(
           tester.widget<PrimaryPill>(find.byType(PrimaryPill)).busy,
           isTrue,
@@ -283,7 +283,7 @@ void main() {
           find.textContaining(
             outcome == 'missing'
                 ? 'No room with that code'
-                : 'Couldn’t reach SyncRoom',
+                : 'Couldn’t reach Yapcorn',
           ),
           findsOneWidget,
         );
@@ -354,7 +354,7 @@ void main() {
       await settle(tester);
       expect(find.byType(JoinPartyScreen), findsNothing);
       expect(find.textContaining('No room with that code'), findsNothing);
-      expect(find.textContaining('Couldn’t reach SyncRoom'), findsNothing);
+      expect(find.textContaining('Couldn’t reach Yapcorn'), findsNothing);
       expect(tester.widget<PrimaryPill>(find.byType(PrimaryPill)).busy, isTrue);
       fresh.complete(_party('K7Q2MXAB'));
       await settle(tester);

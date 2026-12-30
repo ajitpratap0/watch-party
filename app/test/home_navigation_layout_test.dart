@@ -48,7 +48,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(await figmaScreens()['home']!());
     await tester.pumpAndSettle();
-    final brand = find.text('SyncRoom');
+    final brand = find.text('Yapcorn');
     final text = tester.renderObject<RenderParagraph>(brand);
     final boxes = text.getBoxesForSelection(
       const TextSelection(baseOffset: 0, extentOffset: 8),
@@ -79,7 +79,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Plays here in SyncRoom').hitTestable(), findsOneWidget);
+    expect(find.text('Plays here in Yapcorn').hitTestable(), findsOneWidget);
     expect(find.textContaining('countdown').hitTestable(), findsOneWidget);
     for (final entry in ['YouTube', 'Manage']) {
       await tester.tap(find.text(entry));

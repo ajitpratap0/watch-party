@@ -88,7 +88,7 @@ android {
     defaultConfig {
         applicationId = if (beta) "app.watchparty.watch_party.beta" else "app.watchparty.watch_party"
         manifestPlaceholders["inviteHost"] = linkHost
-        manifestPlaceholders["appLabel"] = if (beta) "SyncRoom Beta" else "Watch Party"
+        manifestPlaceholders["appLabel"] = if (beta) "Yapcorn Beta" else "Yapcorn"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

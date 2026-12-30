@@ -57,7 +57,7 @@ class AppsScreen extends StatelessWidget {
         ],
         const SizedBox(height: SyncRoom.gutterLg),
         Text(
-          'SyncRoom never asks for your streaming passwords.',
+          'Yapcorn never asks for your streaming passwords.',
           style: theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant),
         ),
       ],
@@ -77,7 +77,7 @@ class _AppRow extends StatelessWidget {
     final s = theme.colorScheme;
     final stacked = MediaQuery.textScalerOf(context).scale(14) > 21;
     final subtitle = app.playsInApp
-        ? 'Ready • plays inside SyncRoom'
+        ? 'Ready • plays inside Yapcorn'
         : saved
         ? 'Saved • play in your own app'
         : 'Watch in your app';

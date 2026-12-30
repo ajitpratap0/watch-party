@@ -130,7 +130,7 @@ export async function inviteFriends(c: import("hono").Context<App>) {
   const url = inviteUrl(c.req.url, id);
   const msg: PushMessage = {
     title: "You’re invited to a watch party",
-    body: "Open SyncRoom to join.",
+    body: "Open Yapcorn to join.",
     data: { type: "invite", partyId: id, url },
     collapseKey: `party-${id}`,
   };
@@ -174,7 +174,7 @@ export async function notifyFriendsOfStart(
       ids,
       {
         title: "A watch party has started",
-        body: "Open SyncRoom to join.",
+        body: "Open Yapcorn to join.",
         data: { type: "party_started", partyId: party.id, url: party.url },
         collapseKey: `party-${party.id}`,
       },

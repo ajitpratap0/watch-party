@@ -198,7 +198,7 @@ establish matching playback.
   start. In an active room as host, tap **Open in Netflix**, then use the
   Netflix app’s **Share → More options → Watch Party**. Check that the
   original room stays open with one **Review Netflix link** prompt.
-  Confirm Android kept one SyncRoom MainActivity in the original task
+  Confirm Android kept one Yapcorn MainActivity in the original task
   and the temporary share activity finished. A direct SEND from adb
   alone misses chooser launches that forward an activity result.
   Test Back, Recents, interrupted sign-in and a verified room invite.
