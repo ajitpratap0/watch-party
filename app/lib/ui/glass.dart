@@ -448,16 +448,18 @@ class AppBadge extends StatelessWidget {
       color: app.background,
       borderRadius: BorderRadius.circular(size * .32),
     ),
-    child: Text(
-      app.initials,
-      textScaler: TextScaler.noScaling,
-      style: TextStyle(
-        fontFamily: SyncRoom.heading,
-        fontWeight: FontWeight.w700,
-        fontSize: size * .34,
-        color: app.foreground,
-      ),
-    ),
+    child: app.icon != null
+        ? Icon(app.icon, size: size * .55, color: app.foreground)
+        : Text(
+            app.initials,
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+              fontFamily: SyncRoom.heading,
+              fontWeight: FontWeight.w700,
+              fontSize: size * .34,
+              color: app.foreground,
+            ),
+          ),
   );
 }
 
