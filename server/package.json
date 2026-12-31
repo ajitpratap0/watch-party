@@ -13,6 +13,7 @@
   },
   "license": "UNLICENSED",
   "dependencies": {
+    "@sentry/core": "^11.30.0",
     "hono": "^5.0.6",
     "jose": "^6.3.1",
     "partyserver": "^0.5.10"

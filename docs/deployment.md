@@ -593,6 +593,19 @@ the iOS Swift package build, as in CI.
 See [Analytics collection](https://firebase.google.com/docs/analytics/configure-data-collection),
 and [Sentry for Flutter](https://docs.sentry.io/platforms/dart/guides/flutter/).
 
+## Server error reports
+
+With `SENTRY_DSN` set as a Worker variable, unexpected server errors go to
+Sentry (`server/src/report.ts`). Without it nothing is sent. The address can
+submit reports but not read them.
+
+A report holds the error type, code locations and a fixed label such as
+`room onMessage` or the matched route. Error messages can quote chat, names or
+room codes, so they stay in the Worker's own logs. The exception is
+database errors starting `D1_ERROR:`, which name tables and columns only. The same error
+at the same place is sent at most once a minute per running instance, to stay
+inside the free quota. Never add user IDs, addresses or request data.
+
 ## Install a test build
 
 **Android development** — [Build a debug APK locally](#build-an-app-for-phone-testing)

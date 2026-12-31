@@ -1,5 +1,7 @@
 import type { Context, Next } from "hono";
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { routePath } from "hono/route";
 import { getServerByName, routePartykitRequest } from "partyserver";
 import { accountPages, eraseAccount, purgeExpired } from "./account";
 import type { Env } from "./env";
@@ -10,6 +12,7 @@ import { policy } from "./policy";
 import { PartyRoom, USER_HEADER } from "./party";
 import { devices, inviteFriends, inviteUrl, notifyFriendsOfStart } from "./push";
 import { MAX_VOICE_BODY, VOICE_OPS, type Member, type VoiceOp } from "./protocol";
+import { report } from "./report";
 import { parseRoomCreate } from "./room-options";
 import { blockedByCreator, blocks, endRoom, removeFromRoom, reports } from "./safety";
 
@@ -18,6 +21,14 @@ export { PartyRoom };
 type Vars = { user: Member };
 type Ctx = Context<{ Bindings: Env; Variables: Vars }>;
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
+
+app.onError((e, c) => {
+  if (e instanceof HTTPException) return e.getResponse();
+  console.error(e);
+  // The matched route, never the address: that holds room codes.
+  report(c.env, c.executionCtx, `${c.req.method} ${routePath(c, -1)}`, e);
+  return c.text("Internal Server Error", 500);
+});
 
 app.get("/health", (c) => c.json({ ok: true }));
 
@@ -278,7 +289,10 @@ export default {
       onBeforeConnect: async (r, lobby) => {
         const ticket = new URL(r.url).searchParams.get("ticket");
         // The ticket is tied to this party, so an unknown party fails here too.
-        const user = ticket ? await redeemTicket(ticket, lobby.name, env) : null;
+        const user = ticket ? await redeemTicket(ticket, lobby.name, env).catch((e) => {
+          report(env, ctx, "redeem ticket", e);
+          throw e;
+        }) : null;
         if (!user) return new Response("unauthenticated", { status: 401 });
         const headers = new Headers(r.headers);
         headers.set(USER_HEADER, JSON.stringify(user));
@@ -290,7 +304,12 @@ export default {
     if (party) return party;
     return app.fetch(req, env, ctx);
   },
-  async scheduled(_event: ScheduledController, env: Env) {
-    await purgeExpired(env.DB);
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    try {
+      await purgeExpired(env.DB);
+    } catch (e) {
+      report(env, ctx, "daily cleanup", e);
+      throw e;
+    }
   },
 } satisfies ExportedHandler<Env>;
