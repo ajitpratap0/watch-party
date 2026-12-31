@@ -1125,6 +1125,7 @@
   "joinThatRoomHasEnded": "That room has ended",
   "joinUnmuteFromTheRoomWhen": "Unmute from the room when you’re ready",
   "joinUpdateThisAppToOpen": "Update this app to open it from here. You can still join and follow the host’s countdown.",
+  "joinVoiceIsOffInThis": "Voice is off in this room",
   "joinVoiceIsOnInThis": "Voice is on in this room",
   "joinWaitingForTheHostsSelection": "Waiting for the host’s selection",
   "joinWatchHereTheHostControls": "Watch here. The host controls playback for everyone.",
