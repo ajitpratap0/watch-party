@@ -30,7 +30,7 @@ import {
   HOLD_BURST, HOLD_MAX_MS, HOLD_PER_SEC, activeHold, canStartHold, holdDeadline, holdUsers,
   pauseForHold, resumeFromHold, withoutWaiting, type Hold,
 } from "./hold";
-import { applyMatch, emptyMatch, isLiveMatch, matchSnapshot, withoutPerson, type MatchRoom } from "./match";
+import { applyMatch, emptyMatch, isLiveMatch, matchSnapshot, withoutAbsent, withoutPerson, type MatchRoom } from "./match";
 import { applyWatch, liveSignal, watchSnapshot, type WatchMember } from "./watch";
 import { Sfu, SfuError, parseSessionDescription, parseTracks } from "./sfu";
 import { presenceJoin, presenceLeave, presenceSafely } from "./presence";
@@ -168,11 +168,17 @@ export class PartyRoom extends Server<Env> {
     this.match = match ?? emptyMatch();
   }
 
-  /** The single alarm covers host succession, live signal expiry, ad holds and old chat. */
+  /** The single alarm covers host succession, live signal expiry, ad holds, line-ups and old chat. */
   async onAlarm() {
     const now = Date.now();
     await this.chatLog.sweep(now);
     await this.endHold((_, until) => until <= now);
+    if ((this.match.line?.recheck ?? Infinity) <= now) {
+      const { recheck: _, ...line } = this.match.line!;
+      this.match = { ...this.match, line };
+      await this.ctx.storage.put("match", this.match);
+      await this.finishLineUp();
+    }
     const hostChanged = this.refreshHost();
     if (hostChanged) this.broadcastMembers();
     this.syncWatch({ hostChanged });
@@ -271,6 +277,7 @@ export class PartyRoom extends Server<Env> {
       } else {
         this.ctx.waitUntil(this.chatLog.left(user, Date.now()));
       }
+      this.leaveLineUp(conn.id, code === LEAVE_CLOSE_CODE);
     }
     const hostChanged = this.refreshHost(conn.id, code === LEAVE_CLOSE_CODE && user === this.host);
     this.broadcastMembers(undefined, conn.id);
@@ -718,7 +725,21 @@ export class PartyRoom extends Server<Env> {
 
   private async forgetDelay(user: string) {
     if (this.match.delays[user] === undefined && !this.match.line) return;
-    await this.setMatch(withoutPerson(this.match, user));
+    await this.setMatch(withoutAbsent(withoutPerson(this.match, user), this.presentUserIds(), Date.now()));
+  }
+
+  /** Don't keep a line-up waiting for someone who left. A dropped phone gets the host's grace period to return. */
+  private leaveLineUp(conn: string, onPurpose: boolean) {
+    if (!this.match.line) return;
+    if (onPurpose) return this.ctx.waitUntil(this.finishLineUp(conn));
+    this.match = { ...this.match, line: { ...this.match.line, recheck: Date.now() + this.hostGraceMs } };
+    this.ctx.waitUntil(this.ctx.storage.put("match", this.match));
+  }
+
+  private async finishLineUp(exclude?: string) {
+    if (!this.match.line) return;
+    const next = withoutAbsent(this.match, this.presentUserIds(exclude), Date.now());
+    if (next.line === null) await this.setMatch(next);
   }
 
   private async forgetPerson(user: string) {
@@ -781,6 +802,7 @@ export class PartyRoom extends Server<Env> {
     let next = Math.min(
       this.hostAwaySince === null ? Infinity : this.hostAwaySince + this.hostGraceMs,
       this.chatLog.deadline,
+      this.match.line?.recheck ?? Infinity,
     );
     const held = activeHold(this.hold, this.state);
     if (held) next = Math.min(next, holdDeadline(held));

@@ -291,7 +291,9 @@ feature with `matches` in the welcome.
 the earliest screen. People set it by hand or line up. In a line-up everyone
 taps on the first ball of the same named over, and the server compares the
 tap times. Someone who hasn't tapped keeps their earlier number, and the
-earliest tapper isn't reset to zero until the whole room has tapped. Delays
+earliest tapper isn't reset to zero until the whole room has tapped. If the
+last person without a tap leaves, the line-up closes, after 20 seconds when
+their connection dropped. Delays
 stay with the room and go when a person is removed. A line-up lasts ten minutes.
 While the keyboard hides the match panel, the line-up's button moves above the
 message box, because a late tap gives a wrong delay.
