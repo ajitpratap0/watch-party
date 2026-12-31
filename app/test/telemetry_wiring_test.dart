@@ -37,6 +37,7 @@ void main() {
       final report = SentryDiagnostics.scrub(
         SentryEvent(
           message: SentryMessage(canary),
+          sdk: SdkVersion(name: 'sentry.dart', version: '1'),
           transaction: canary,
           serverName: canary,
           culprit: canary,
@@ -69,6 +70,7 @@ void main() {
       final sent = jsonEncode(report.toJson());
       expect(sent, isNot(contains('private')));
       expect(sent, isNot(contains('SECRET12')));
+      expect(sent, contains('"infer_ip":"never"'));
       for (final kept in [
         'FormatException',
         'FlutterError',
@@ -92,6 +94,46 @@ void main() {
     expect(options.replay.sessionSampleRate, isNull);
     expect(options.replay.onErrorSampleRate, isNull);
     expect(options.beforeBreadcrumb!(Breadcrumb(message: 'x'), Hint()), isNull);
+  });
+  test(
+    'errors outside a tap or frame reach the listener that has the type',
+    () {
+      final options = SentryFlutterOptions()
+        ..addIntegration(IsolateErrorIntegration());
+      SentryDiagnostics.configure(options);
+      expect(
+        options.integrations.whereType<IsolateErrorIntegration>(),
+        isEmpty,
+      );
+    },
+  );
+  test('a timing keeps its name and the phone model, not the time zone', () {
+    final span = RecordingSentrySpanV2.root(
+      traceId: SentryId.newId(),
+      name: 'room_create',
+      onSpanEnd: (_) async {},
+      clock: DateTime.now,
+      dscCreator: (_) => throw UnimplementedError(),
+      samplingDecision: SentryTracesSamplingDecision(true),
+    );
+    for (final key in [
+      'sentry.origin',
+      'device.model',
+      'app.version',
+      'culture.timezone',
+      'device.battery_level',
+      'user.id',
+    ]) {
+      span.setAttribute(key, SentryAttribute.string('x'));
+    }
+    final options = SentryFlutterOptions();
+    SentryDiagnostics.configure(options);
+    options.beforeSendSpan!(span, Hint());
+    expect(span.attributes.keys, [
+      'sentry.origin',
+      'device.model',
+      'app.version',
+    ]);
   });
   test('only fixed operation labels are exposed to the SDKs', () {
     expect(RoomOperation.values.map(eventName), [
