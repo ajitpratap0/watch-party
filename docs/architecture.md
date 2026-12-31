@@ -293,6 +293,8 @@ taps on the first ball of the same named over, and the server compares the
 tap times. Someone who hasn't tapped keeps their earlier number, and the
 earliest tapper isn't reset to zero until the whole room has tapped. Delays
 stay with the room and go when a person is removed. A line-up lasts ten minutes.
+While the keyboard hides the match panel, the line-up's button moves above the
+message box, because a late tap gives a wrong delay.
 
 The server relays chat and reactions at once. Each phone's
 [SpoilerGuard](../app/lib/party/spoiler_guard.dart) holds what comes from a

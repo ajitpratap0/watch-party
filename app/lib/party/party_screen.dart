@@ -1112,6 +1112,7 @@ class RoomView extends StatelessWidget {
                       ),
                     ),
                     if (!typing) _Reactions(onReact: session.react),
+                    if (typing && session.isMatch) LineUpBar(session: session),
                     _ChatDock(
                       controller: chatInput,
                       voice: roomVoice,
