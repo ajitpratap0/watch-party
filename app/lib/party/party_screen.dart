@@ -1005,12 +1005,13 @@ class RoomView extends StatelessWidget {
                               : Icons.link_rounded,
                           onSubmitted: (_) => submit(),
                           suffix: IconButton(
+                            // A new video waits, paused, until the host plays.
                             tooltip: waiting
                                 ? 'Share title'
-                                : 'Play for everyone',
+                                : 'Load for everyone',
                             onPressed: submit,
                             icon: Icon(
-                              Icons.play_circle_rounded,
+                              Icons.arrow_circle_right_rounded,
                               size: 30,
                               color: Theme.of(context).colorScheme.primary,
                             ),

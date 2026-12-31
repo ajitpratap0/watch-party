@@ -216,6 +216,7 @@ Future<void> showAppRegionSheet(BuildContext context) {
         ),
         const SizedBox(height: 16),
         GroupCard(
+          indent: 16,
           children: [
             for (final region in AppRegion.values)
               MergeSemantics(

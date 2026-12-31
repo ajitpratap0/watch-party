@@ -320,7 +320,7 @@ establish matching playback.
   Verify the host, episode and clock. Pass the remote explicitly and
   reconnect. Check that chat and voice remain hidden and reactions work.
 - [ ] As the new host, choose **Change episode → Switch to YouTube**,
-  paste a YouTube link and tap **Play for everyone**. The room badge and
+  paste a YouTube link and tap **Load for everyone**. The room badge and
   a fresh invite preview should show YouTube. Verify in-app playback.
 - [ ] In another companion service, check the existing title entry,
   countdown, manual reports and direct YouTube link field.
