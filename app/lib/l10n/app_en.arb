@@ -1856,8 +1856,10 @@
       }
     }
   },
+  "shellAddYourName": "Add your name",
   "shellAppsTitle": "Your streaming apps",
   "shellCrewTitle": "Your crew",
+  "shellFriendsSeeYouAsGuest": "Friends see you as Guest",
   "shellProfileSettings": "Profile & settings",
   "spanMinutes": "{count, plural, =1{1 minute} other{{count} minutes}}",
   "@spanMinutes": {

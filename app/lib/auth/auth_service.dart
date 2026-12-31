@@ -1,7 +1,24 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../build_config.dart';
+
+/// Runs [save] until it works, five times at most, while it is still [wanted].
+Future<void> keepTrying(
+  Future<void> Function() save, {
+  required bool Function() wanted,
+}) async {
+  for (var seconds = 2; ; seconds *= 2) {
+    try {
+      return await save();
+    } catch (_) {
+      if (seconds > 16 || !wanted()) rethrow;
+      await Future<void>.delayed(Duration(seconds: seconds));
+      if (!wanted()) rethrow;
+    }
+  }
+}
 
 /// Firebase Auth for the app. The Worker trusts Firebase ID tokens, so the
 /// app only ever sends `getIdToken()` (refreshed by Firebase before expiry).
@@ -29,10 +46,25 @@ class AuthService {
   /// Fresh ID token for the Worker; null when signed out.
   Future<String?> idToken() async => _auth.currentUser?.getIdToken();
 
-  /// Guest: Firebase anonymous auth plus a display name.
+  /// True while a new guest's typed name is still being saved.
+  final namingGuest = ValueNotifier(false);
+
+  /// Guest: Firebase anonymous auth plus a display name. The app opens as soon
+  /// as the first part is done, so a name that fails to save is tried again.
   Future<void> signInAsGuest(String name) async {
-    final cred = await _auth.signInAnonymously();
-    await cred.user!.updateDisplayName(name);
+    namingGuest.value = true;
+    try {
+      final user = (await _auth.signInAnonymously()).user!;
+      await keepTrying(
+        () => user.updateDisplayName(name),
+        wanted: () {
+          final now = _auth.currentUser;
+          return now?.uid == user.uid && (now?.displayName ?? '').isEmpty;
+        },
+      );
+    } finally {
+      namingGuest.value = false;
+    }
   }
 
   /// Change the display name on the Firebase account (the Worker keeps its
