@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { routePath } from "hono/route";
 import { getServerByName, routePartykitRequest } from "partyserver";
-import { accountPages, eraseAccount, purgeExpired } from "./account";
+import { accountPages, dailyCleanup, eraseAccount } from "./account";
 import type { Env } from "./env";
 import { AuthError, isLocalRequest, verifyEmulatorIdToken, verifyFirebaseIdToken, type FirebaseUser } from "./firebase";
 import { ensureFriendCode, friends } from "./friends";
@@ -306,7 +306,7 @@ export default {
   },
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     try {
-      await purgeExpired(env.DB);
+      await dailyCleanup(env);
     } catch (e) {
       report(env, ctx, "daily cleanup", e);
       throw e;

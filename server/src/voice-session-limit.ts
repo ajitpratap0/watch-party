@@ -1,5 +1,5 @@
 const MAX_SESSIONS_PER_HOUR = 30;
-const HOUR_MS = 3_600_000;
+export const HOUR_MS = 3_600_000;
 
 /** Best-effort wait for a denied account, without adding reads to successful joins. */
 export async function voiceRetryAfterSeconds(db: D1Database, userId: string, now = Date.now()): Promise<number | undefined> {
