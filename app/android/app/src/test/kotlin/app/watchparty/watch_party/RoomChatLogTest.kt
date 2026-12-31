@@ -27,4 +27,32 @@ class RoomChatLogTest {
         log.open()
         assertTrue(log.lines.isEmpty())
     }
+
+    private fun shown(log: RoomChatLog) =
+        log.withUnsent { (if (it.unconfirmed) "maybe " else "failed ") + it.text }.map { it.text }
+
+    @Test fun anUnsentReplyStaysInPlaceUntilItArrives() {
+        val log = RoomChatLog(limit = 2)
+        log.open()
+        log.add(line(1))
+        log.fail("first", unconfirmed = false, at = 1)
+        log.add(line(2))
+        log.fail("second", unconfirmed = true, at = 2)
+        assertEquals(listOf("hi", "failed first", "hi", "maybe second"), shown(log))
+
+        log.add(RoomChatLine("3", "Dev", "second", 3, true))
+        assertEquals(listOf("failed first", "hi", "second"), shown(log))
+        log.fail("first", unconfirmed = true, at = 4)
+        assertEquals(listOf("hi", "second", "maybe first"), shown(log))
+    }
+
+    @Test fun anUnsentReplyNeverReachesTheNextRoom() {
+        val log = RoomChatLog()
+        log.open()
+        val room = log.generation
+        log.fail("hello", unconfirmed = false, at = 1)
+        log.open()
+        assertTrue(log.unsent.isEmpty())
+        assertFalse(room == log.generation)
+    }
 }

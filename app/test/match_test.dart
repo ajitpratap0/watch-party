@@ -291,7 +291,7 @@ void main() {
       await tester.pump();
       expect(find.byType(TimeSteps), findsNothing);
       expect(find.text('Line up screens'), findsNothing);
-      await tester.tap(find.text('Change delay'));
+      await tester.tap(find.text('Change'));
       await tester.pump();
       expect(find.text('Line up screens'), findsOneWidget);
       await close(tester);
@@ -319,6 +319,54 @@ void main() {
       expect(session.asked.last, containsPair('op', 'tap'));
       expect(find.byKey(const ValueKey('line-up-tap')), findsNothing);
       expect(find.text('Got it. Still to tap: Ann, Bob'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('starting a line-up keeps the keyboard away', (tester) async {
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      show(const MatchUpdate());
+      final prefs = await testPrefs({'watch_place': 'phone'});
+      await tester.pumpWidget(
+        app(
+          prefs,
+          Scaffold(
+            body: ListView(
+              children: [
+                TextField(focusNode: focus),
+                MatchPanel(session: session),
+              ],
+            ),
+          ),
+        ),
+      );
+      focus.requestFocus();
+      await tester.pump();
+      expect(focus.hasFocus, isTrue);
+      await tester.tap(find.text('Line up screens'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ask everyone to tap'));
+      await tester.pumpAndSettle();
+      expect(focus.hasFocus, isFalse);
+      await close(tester);
+    });
+
+    testWidgets('the bar over the keyboard takes one tap, then goes', (
+      tester,
+    ) async {
+      final button = find.byKey(const ValueKey('line-up-bar-tap'));
+      show(const MatchUpdate());
+      await tester.pumpWidget(
+        app(await testPrefs(), Scaffold(body: LineUpBar(session: session))),
+      );
+      expect(button, findsNothing);
+      show(MatchUpdate(line: line()));
+      await tester.pump();
+      expect(find.text('Over 15, first ball'), findsOneWidget);
+      await tester.tap(button);
+      await tester.pump();
+      expect(session.asked.single, containsPair('op', 'tap'));
+      expect(button, findsNothing);
       await close(tester);
     });
 

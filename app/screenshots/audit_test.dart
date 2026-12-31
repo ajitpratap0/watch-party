@@ -275,11 +275,31 @@ void main() {
       ('match_wait', <String, double>{}, {'u3'}, 'This phone'),
     ])
       name: (base['room_companion']!, [match(delays, line, place)]),
+    'match_edit': (
+      base['room_companion']!,
+      [
+        match({'u1': 0.0, 'u3': 14.0}, null, 'This phone'),
+        tapText('Change'),
+      ],
+    ),
+    'match_typing': (
+      base['room_companion']!,
+      [
+        match({}, {}, 'This phone'),
+        (t) async {
+          final wide = t.view.physicalSize.aspectRatio > 1;
+          t.view.viewInsets = FakeViewPadding(
+            bottom: (wide ? 190 : 300) * t.view.devicePixelRatio,
+          );
+          await t.pump(const Duration(milliseconds: 300));
+        },
+      ],
+    ),
     'match_sheet': (
       base['room_companion']!,
       [
         match({'u1': 0.0, 'u3': 14.0}, null, 'This phone'),
-        tapText('Change delay'),
+        tapText('Change'),
         tapText('Line up screens'),
       ],
     ),
