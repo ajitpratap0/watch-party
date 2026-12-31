@@ -43,11 +43,6 @@ Set them only when the statements are true of the deployed app. Reporting,
 blocking and account deletion must be live first, because the pages promise
 them.
 
-One Sentry fact is still open. Its first test reports held a city and country
-worked out from the IP address. A rule now deletes that. Confirm with a new
-report that the location is gone before publishing the privacy page. If it
-isn't, add approximate location to the page and the data safety form.
-
 ### Where each privacy statement comes from
 
 | Statement | Source |
@@ -61,6 +56,7 @@ isn't, add approximate location to the page and the data safety form.
 | A guest's position is sent about every 10 seconds and not saved | `_share` in [`auto_sync.dart`](../app/lib/party/auto_sync.dart), `at` case in [`party.ts`](../server/src/party.ts) |
 | Analytics and crash reports are off by default | [`telemetry_settings.dart`](../app/lib/profile/telemetry_settings.dart) |
 | Sentry keeps errors and timings for 30 days, in the EU, without IP addresses | Free Developer plan ([retention](https://docs.sentry.io/security-legal-pii/security/data-retention-periods/)) and the organisation setting "Prevent Storing of IP Addresses", checked 31 December 2026. Changing the plan or the setting means changing the page. |
+| Crash reports hold no location | A Sentry data-scrubbing rule deletes the city it works out from the IP address. New reports checked 31 December 2026 had none. Keep the rule, or declare approximate location. |
 | Crash reports go to Sentry without messages, names or room codes | `scrub` in [`sentry_diagnostics.dart`](../app/lib/telemetry/sentry_diagnostics.dart) and [`DiagnosticsBridge.kt`](../app/android/app/src/main/kotlin/app/watchparty/watch_party/DiagnosticsBridge.kt) |
 | A live match keeps each person's delay with the room | [`match.ts`](../server/src/match.ts) |
 
