@@ -43,9 +43,10 @@ Set them only when the statements are true of the deployed app. Reporting,
 blocking and account deletion must be live first, because the pages promise
 them.
 
-Two facts about Sentry are still open. Confirm both in the Sentry project and
-correct the privacy page before publishing it: how long Sentry keeps reports,
-and whether it stores IP addresses.
+One Sentry fact is still open. Its first test reports held a city and country
+worked out from the IP address. A rule now deletes that. Confirm with a new
+report that the location is gone before publishing the privacy page. If it
+isn't, add approximate location to the page and the data safety form.
 
 ### Where each privacy statement comes from
 
@@ -59,6 +60,7 @@ and whether it stores IP addresses.
 | Following a streaming app reads only play state, position, speed and whether skipping is allowed | [`MediaReading.kt`](../app/android/app/src/main/kotlin/app/watchparty/watch_party/MediaReading.kt); the manifest turns off every notification type for the listener |
 | A guest's position is sent about every 10 seconds and not saved | `_share` in [`auto_sync.dart`](../app/lib/party/auto_sync.dart), `at` case in [`party.ts`](../server/src/party.ts) |
 | Analytics and crash reports are off by default | [`telemetry_settings.dart`](../app/lib/profile/telemetry_settings.dart) |
+| Sentry keeps errors and timings for 30 days, in the EU, without IP addresses | Free Developer plan ([retention](https://docs.sentry.io/security-legal-pii/security/data-retention-periods/)) and the organisation setting "Prevent Storing of IP Addresses", checked 31 December 2026. Changing the plan or the setting means changing the page. |
 | Crash reports go to Sentry without messages, names or room codes | `scrub` in [`sentry_diagnostics.dart`](../app/lib/telemetry/sentry_diagnostics.dart) and [`DiagnosticsBridge.kt`](../app/android/app/src/main/kotlin/app/watchparty/watch_party/DiagnosticsBridge.kt) |
 | A live match keeps each person's delay with the room | [`match.ts`](../server/src/match.ts) |
 

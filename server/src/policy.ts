@@ -80,7 +80,7 @@ ${table(
     ["Technical request logs, which can include your IP address and phone type", "To keep the service working and secure", "Up to 7 days"],
     ["Reports you send: who and what you reported, the room, your reason and any message text or details", "To review abuse and keep people safe", `${REPORT_RETENTION_DAYS} days`],
     ["<strong>Off unless you turn it on</strong> in Profile → Optional sharing: usage events, with a random installation number", "To see which features are used", "As set by Google Firebase"],
-    ["<strong>Off unless you turn it on</strong> in Profile → Optional sharing: crash reports with the error type, place in the code, phone model, Android and app version, app sessions, how long creating and finding a room takes, and a random installation number", "To fix problems. Chat, names, email addresses, room codes and error messages are removed on your phone before a report is sent.", "As set by Sentry"],
+    ["<strong>Off unless you turn it on</strong> in Profile → Optional sharing: crash reports with the error type, place in the code, phone model, processor and memory, Android and app version, whether the app was open, app sessions, how long creating and finding a room takes, and a random installation number", "To fix problems. Chat, names, email addresses, room codes and error messages are removed on your phone before a report is sent.", "30 days for crash reports and timings. App sessions as set by Sentry."],
   ],
 )}
 <p>The app does not ask for your location, contacts, photo library or streaming-service passwords.</p>
@@ -108,7 +108,7 @@ ${table(
 <ul>
 <li><strong>Cloudflare</strong> runs our server and database and carries calls.</li>
 <li><strong>Google Firebase</strong> handles sign-in, notifications and the optional usage events.</li>
-<li><strong>Sentry</strong> (Functional Software, Inc.) receives the optional crash reports. It can also receive reports of faults in our own server, which hold the error and its place in our code, not your name, account ID, chat or room code.</li>
+<li><strong>Sentry</strong> (Functional Software, Inc.) receives the optional crash reports, stores them in the EU and is set not to store IP addresses. It can also receive reports of faults in our own server, which hold the error and its place in our code, not your name, account ID, chat or room code.</li>
 <li><strong>YouTube</strong> plays videos inside YouTube rooms. YouTube receives data directly from your phone, under the <a href="https://policies.google.com/privacy">Google Privacy Policy</a> and the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>.</li>
 </ul>
 <p>Netflix and other streaming services open in their own apps under their own policies. Cloudflare, Google and Sentry may process data outside your country. We share data with authorities only when the law requires it.</p>
