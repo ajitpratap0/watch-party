@@ -598,6 +598,36 @@ void main() {
     await tester.pump();
   });
 
+  check('every connection of one client carries the same random id', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    PartyClient make() => PartyClient(
+      uri: () async => Uri.parse('ws://test/room?ticket=t${opened.length}'),
+      connect: (uri) {
+        opened.add(uri);
+        return open(uri);
+      },
+    );
+    client = make()..start();
+    await tester.pump();
+    channels.first.closeCode = 1006;
+    unawaited(channels.first.incoming.close());
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await stop(tester);
+    client = make()..start();
+    await tester.pump();
+    expect(
+      [for (final uri in opened) uri.queryParameters['ticket']],
+      ['t0', 't1', 't2'],
+    );
+    final ids = [for (final uri in opened) uri.queryParameters['client']];
+    expect(ids.first, matches(RegExp(r'^[0-9a-f]{32}$')));
+    expect(ids[1], ids.first);
+    expect(ids[2], isNot(ids.first));
+  });
+
   check('old ping bursts never send on a replacement channel', (tester) async {
     client = PartyClient(
       uri: () async => Uri.parse('ws://test'),

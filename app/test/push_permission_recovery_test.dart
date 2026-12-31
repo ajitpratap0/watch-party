@@ -10,10 +10,13 @@ import 'package:watch_party/push/push_service.dart';
 class _Messaging implements PushMessaging {
   Future<String?> Function() lookup = () async => null;
   Future<AuthorizationStatus>? pendingAuthorization;
-  AuthorizationStatus authorization = AuthorizationStatus.denied;
+  AuthorizationStatus authorization = AuthorizationStatus.authorized;
   int asks = 0;
   int lookups = 0;
   int statusChecks = 0;
+  int deletions = 0;
+  int deletionRetries = 0;
+  Future<void> Function()? deleting;
   final refresh = StreamController<String>.broadcast();
 
   @override
@@ -35,7 +38,17 @@ class _Messaging implements PushMessaging {
   }
 
   @override
-  Future<void> deleteToken() async {}
+  Future<void> deleteToken() async {
+    deletions++;
+    await deleting?.call();
+  }
+
+  @override
+  Future<void> finishTokenDeletion() async {
+    deletionRetries++;
+    throw StateError('offline');
+  }
+
   @override
   Stream<String> get onTokenRefresh => refresh.stream;
   @override
@@ -86,6 +99,7 @@ void main() {
       api: api,
       messaging: messaging,
       links: links,
+      signOutTimeout: const Duration(milliseconds: 300),
       registrationLookupTimeout: const Duration(milliseconds: 500),
     );
   }
@@ -102,6 +116,98 @@ void main() {
     await pumpEventQueue();
   }
 
+  for (final status in [
+    AuthorizationStatus.denied,
+    AuthorizationStatus.notDetermined,
+    AuthorizationStatus.deniedPermanently,
+  ]) {
+    test('$status registers nothing until notifications are allowed', () async {
+      initialize();
+      messaging.authorization = status;
+      messaging.lookup = () async => 'current-device';
+      await push.start();
+      await push.onAuthChanged('alice');
+      messaging.refresh.add('rotated-device');
+      await resume();
+      expect(messaging.lookups, 0);
+      expect(api.registered, isEmpty);
+
+      messaging.authorization = AuthorizationStatus.authorized;
+      await push.requestPermissionOnce();
+      expect(api.registered, ['current-device']);
+    });
+  }
+
+  test('a phone that allows notifications without asking registers', () async {
+    initialize();
+    messaging.lookup = () async => 'current-device';
+    await push.onAuthChanged('alice');
+    expect(api.registered, ['current-device']);
+    expect(messaging.asks, 0);
+  });
+
+  test('sign-out deletes the token as well as its registration', () async {
+    initialize();
+    messaging.lookup = () async => 'current-device';
+    await push.onAuthChanged('alice');
+    await push.unregister();
+    expect(api.removed, ['current-device']);
+    expect(messaging.deletions, 1);
+  });
+
+  test(
+    'sign-out with the server unreachable still deletes the token',
+    () async {
+      initialize();
+      messaging.lookup = () async => 'current-device';
+      await push.onAuthChanged('alice');
+      // A refresh is stuck in the queue ahead of the clean-up.
+      final stuck = Completer<void>();
+      addTearDown(stuck.complete);
+      api.registering = (_) => stuck.future;
+      messaging.refresh.add('rotated-device');
+      await pumpEventQueue();
+      await push.unregister().timeout(const Duration(seconds: 1));
+      expect(messaging.deletions, 1);
+    },
+  );
+
+  test('sign-out does not wait for a stalled token deletion', () async {
+    initialize();
+    final stuck = Completer<void>();
+    addTearDown(stuck.complete);
+    messaging.deleting = () => stuck.future;
+    messaging.lookup = () async => 'current-device';
+    await push.onAuthChanged('alice');
+    await push.unregister().timeout(const Duration(seconds: 1));
+    expect(api.removed, ['current-device']);
+  });
+
+  test('an owed token deletion is retried at launch and on return', () async {
+    initialize();
+    await push.start();
+    expect(messaging.deletionRetries, 1);
+    await resume();
+    expect(messaging.deletionRetries, 2);
+  });
+
+  test('resume retries a launch lookup that stalled while allowed', () async {
+    initialize();
+    final pending = Completer<String?>();
+    messaging.lookup = () => pending.future;
+    await push.start();
+    final signingIn = push.onAuthChanged('alice');
+    await pumpEventQueue();
+    messaging.lookup = () async => 'recovered-device';
+    await resume();
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(api.registered, ['recovered-device']);
+    pending.complete('obsolete-device');
+    await signingIn;
+    await pumpEventQueue();
+    expect(api.registered, ['recovered-device']);
+  });
+
   for (final failed in [false, true]) {
     test(
       'resume recovers a ${failed ? 'failed' : 'null'} launch lookup only after permission grant',
@@ -112,6 +218,8 @@ void main() {
           messaging.lookup = () async => throw StateError('unavailable');
         }
         await push.onAuthChanged('alice');
+        expect(messaging.lookups, 1);
+        messaging.authorization = AuthorizationStatus.denied;
         await push.requestPermissionOnce();
         messaging.lookup = () async => 'current-device';
         await resume();
@@ -190,6 +298,7 @@ void main() {
       initialize();
       await push.start();
       await push.onAuthChanged('alice');
+      messaging.authorization = AuthorizationStatus.denied;
       final pending = Completer<AuthorizationStatus>();
       messaging.pendingAuthorization = pending.future;
       await resume();
@@ -297,6 +406,7 @@ void main() {
 
   test('a later room visit recovers without a second prompt', () async {
     initialize();
+    messaging.authorization = AuthorizationStatus.denied;
     await push.onAuthChanged('alice');
     await push.requestPermissionOnce();
     messaging.authorization = AuthorizationStatus.authorized;

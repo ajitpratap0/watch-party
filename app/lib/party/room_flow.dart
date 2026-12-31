@@ -8,6 +8,7 @@ import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import 'create_party_screen.dart';
 import 'join_party_screen.dart';
+import 'open_room.dart';
 
 // Match the prefix produced by inviteMessage, stopping at its first URL.
 // Invites sent before the rename to Yapcorn still say SyncRoom.
@@ -82,18 +83,29 @@ abstract final class RoomFlow {
     ),
   );
 
+  /// Whether this phone is already in [code]. A preview covering that room
+  /// goes away, since its room is the one asked for.
+  static bool returnTo(BuildContext context, String code) {
+    if (!OpenRoom.isIn(code)) return false;
+    Navigator.of(context).popUntil((route) => route is! JoinPartyRoute);
+    return true;
+  }
+
   /// Looks the room up, then opens the join screen. Returns an error to
-  /// show, or null when the join screen opened.
+  /// show, or null when the join screen opened or the room is already open.
+  /// [onUnreachable] runs when trying again could help.
   static Future<String?> join(
     BuildContext context,
     ApiClient api,
     String code, {
     bool Function()? isCurrent,
     VoidCallback? onOpened,
+    VoidCallback? onUnreachable,
   }) async {
     if (code.trim().isEmpty) return context.text.joinEnterARoomCodeFirst;
     final c = _roomCode(code);
     if (c == null) return context.text.joinEnterAValidRoomCode;
+    if (returnTo(context, c)) return null;
     final prefs = PrefsScope.of(context);
     final generation = prefs.accountGeneration;
     bool current() =>
@@ -103,6 +115,7 @@ abstract final class RoomFlow {
       party = await api.getParty(c);
     } catch (e) {
       if (!context.mounted || !current()) return null;
+      if (e is! ApiException || e.status != 410) onUnreachable?.call();
       return _lookupError(e);
     }
     if (!context.mounted || !current()) return null;
@@ -199,6 +212,10 @@ class _CodeSheetState extends State<_CodeSheet> {
             ? appText.joinEnterAllEightCharactersOr
             : appText.joinEnterAValidRoomCode;
       });
+      return;
+    }
+    if (OpenRoom.isIn(c)) {
+      Navigator.of(context).pop();
       return;
     }
     final request = ++_request;

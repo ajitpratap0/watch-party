@@ -41,6 +41,9 @@ export async function presenceLeave(db: D1Database, userId: string, partyId: str
     .run();
 }
 
+/** A restarted room never sees its people leave, so a visit this long no longer counts as watching. */
+export const MAX_VISIT_MS = 12 * 3_600_000;
+
 /** Run a presence write without letting a failure touch the room. */
 export function presenceSafely(write: Promise<unknown>): Promise<void> {
   return write.then(

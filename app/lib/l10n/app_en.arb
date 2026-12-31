@@ -1064,6 +1064,7 @@
   "inviteInThisRoom": "In this room",
   "inviteInviteRequested": "Invite requested",
   "inviteJoinTheRoomToInvite": "Join the room to invite friends.",
+  "inviteLinksOpeningYourInvite": "Opening your invite…",
   "inviteLinksYapcornInvitation": "Yapcorn invitation",
   "inviteLoadingFriends": "Loading friends",
   "inviteMessage": "Join my watch party on Yapcorn: {link}",
@@ -1378,6 +1379,7 @@
   "privacyYouCanChangeTheseChoices": "You can change these choices anytime. Turning them off won’t erase reports already sent.",
   "profileAllowedOnThisPhone": "Allowed on this phone",
   "profileAllowedQuietlyOnThisPhone": "Allowed quietly on this phone",
+  "profileAppName": "Yapcorn",
   "profileAppsSaved": "{count, plural, =1{1 app saved} other{{count} apps saved}}",
   "@profileAppsSaved": {
     "placeholders": {
@@ -1404,6 +1406,7 @@
   "profileNotificationSettings": "Notification settings",
   "profileNotificationStatusUnavailable": "Notification status unavailable",
   "profileOpenSettingsNotificationsYapcornTo": "Open Settings → Notifications → Yapcorn to change permission. Return here to refresh the permission status.",
+  "profileOpenSourceLicences": "Open-source licences",
   "profileOpenYourPhonesSettingsApps": "Open your phone’s Settings → Apps → Yapcorn → Notifications. Your phone may call this App notifications. Return here to refresh the permission status.",
   "profilePermissionDoesNotConfirmDelivery": "Permission does not confirm delivery of an invite. Invite codes and links still work.",
   "profilePermissionNotDecided": "Permission not decided",
@@ -1415,6 +1418,7 @@
       }
     }
   },
+  "profilePrivacyPolicy": "Privacy Policy",
   "profilePrivacyAndSafety": "Privacy and safety",
   "profileProfile": "Profile",
   "profileRefreshStatus": "Refresh status",
@@ -1424,6 +1428,7 @@
   "profileSignOut": "Sign out",
   "profileSignOutGuestBody": "You can’t sign back in to a guest account, so its friends and recent rooms will be lost.",
   "profileSignOutGuestTitle": "Sign out of this guest account?",
+  "profileTermsOfUse": "Terms of use",
   "profileThisBetaUsesGuestAccounts": "This beta uses guest accounts. Save your room links before signing out or switching devices.",
   "profileUseARoomLinkOr": "Use a room link or code to join.",
   "profileWatchPartyDefaults": "Watch party defaults",
@@ -1713,6 +1718,14 @@
       }
     }
   },
+  "roomNameIsHostYourPickHasntLoaded": "{name} is the host now, so what you picked hasn’t loaded. Ask them to pass you the remote.",
+  "@roomNameIsHostYourPickHasntLoaded": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "roomNameLeft": "{name} left",
   "@roomNameLeft": {
     "placeholders": {
@@ -1848,8 +1861,10 @@
       }
     }
   },
+  "shellAddYourName": "Add your name",
   "shellAppsTitle": "Your streaming apps",
   "shellCrewTitle": "Your crew",
+  "shellFriendsSeeYouAsGuest": "Friends see you as Guest",
   "shellProfileSettings": "Profile & settings",
   "spanMinutes": "{count, plural, =1{1 minute} other{{count} minutes}}",
   "@spanMinutes": {

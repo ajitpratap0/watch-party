@@ -34,6 +34,18 @@ class PartyClient {
   final Duration pingInterval;
   static const _setupTimeout = Duration(seconds: 10);
 
+  /// The same for every connection of this client, so the server can drop a
+  /// socket that a lost network left behind. Random and never saved.
+  final String _id = _randomId();
+
+  static String _randomId() {
+    final random = Random.secure();
+    return [
+      for (var i = 0; i < 16; i++)
+        random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ].join();
+  }
+
   final clock = ClockSync();
   int? _clockResetAt;
   int? _probeIdAtClockReset;
@@ -226,7 +238,9 @@ class PartyClient {
       _lastPongAt = null;
       _clockResetAt = null;
       _probeIdAtClockReset = null;
-      final channel = _connect(url);
+      final channel = _connect(
+        url.replace(queryParameters: {...url.queryParameters, 'client': _id}),
+      );
       _channel = channel;
       // Failed handshakes can also fail the stream before ready completes.
       // Listen now so both error paths belong to the same connection attempt.

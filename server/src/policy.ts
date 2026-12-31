@@ -14,7 +14,7 @@ import { REPORT_RETENTION_DAYS } from "./safety";
  */
 
 /** Change this date whenever the wording below changes. */
-export const POLICY_UPDATED = "31 December 2026";
+export const POLICY_UPDATED = "1 January 2027";
 
 const EMAIL = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/;
 
@@ -56,13 +56,26 @@ const table = (head: string[], rows: string[][]) =>
     .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
     .join("")}</tbody></table></div>`;
 
+/** What outlives an account. /privacy and /delete-account both show this list. */
+export const KEPT_AFTER_DELETION = `<ul>
+<li>Reports about you, including your name and any reported message, for ${REPORT_RETENTION_DAYS} days from the report, so that deleting an account can’t hide abuse.</li>
+<li>Reports you made, for the same time, without your account ID.</li>
+<li>Messages you sent in a room you had just left, with your name, until they are 10 minutes old.</li>
+<li>Your random account ID for up to two days, so an old sign-in can’t bring the account back.</li>
+<li>That same ID, without your name, in a room someone else created, until that room ends.</li>
+<li>Technical request logs, for up to 7 days.</li>
+<li>Recovery copies of our database and rooms, for up to 30 days. They let us undo a serious fault.</li>
+<li>Optional usage events already sent to Google Firebase and crash reports already sent to Sentry. They don’t carry your account ID. Write to us about those.</li>
+</ul>
+<p>Google Firebase, which handles sign-in, sometimes refuses to delete a sign-in record. The app tells you if that happens. For a guest, a random sign-in ID remains. For a Google account, your email address, name and photo can remain with it. Write to us and we will remove the record.</p>`;
+
 const mailto = (email: string) => `<a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>`;
 
 function privacy({ publisher, email }: PolicyOwner): string {
   const owner = escapeHtml(publisher);
   return `
 <p>${APP_NAME} lets friends watch together from their own phones. ${owner} runs it and decides how your data is used. This page lists what is collected, why, and how to remove it.</p>
-<p><strong>In short:</strong> no ads, no sale of data, no recording of calls, and chat is deleted from our server within 10 minutes unless someone reports a message.</p>
+<p><strong>In short:</strong> no ads, no sale of data, no recording of calls, and chat is deleted from our server within 10 minutes unless someone reports a message. Recovery copies last longer, as explained below.</p>
 
 <h2>What we collect and why</h2>
 ${table(
@@ -75,9 +88,9 @@ ${table(
     ["Friends, friend code, the room you are in now and when you were last in one", "To show friends when you are watching. Accepted friends can see this.", "Until you remove the friend or delete your account"],
     ["Chat messages and reactions", "To deliver them to people in the room, and to show anyone whose phone drops out what they missed", "Messages are kept on our server for up to 10 minutes, or longer if someone reports one. Reactions are not saved. Phones in the room show recent messages until they leave."],
     ["Voice, only while you are in a call with the microphone on", "To carry your voice to people in the room", "Not recorded"],
-    ["Notification token for your phone", "To deliver invites, if you allow notifications", "Until you sign out, delete your account or the token expires"],
-    ["Short logs of invites sent and calls joined", "To prevent spam and overuse", "Kept only to apply short limits, then cleared as the service is used"],
-    ["Technical request logs, which can include your IP address and phone type", "To keep the service working and secure", "Up to 7 days"],
+    ["Notification token for your phone", "To deliver invites. Collected only if you allow notifications.", "Until you sign out, delete your account or the token expires"],
+    ["Short logs of invites sent and calls joined", "To prevent spam and overuse", "Up to two days"],
+    ["Technical request logs, which can include your IP address, phone type and the address requested, such as a link with a room code", "To keep the service working and secure", "Up to 7 days"],
     ["Reports you send: who and what you reported, the room, your reason and any message text or details", "To review abuse and keep people safe", `${REPORT_RETENTION_DAYS} days`],
     ["<strong>Off unless you turn it on</strong> in Profile → Optional sharing: usage events, with a random installation number", "To see which features are used", "As set by Google Firebase"],
     ["<strong>Off unless you turn it on</strong> in Profile → Optional sharing: crash reports with the error type, place in the code, phone model, processor and memory, Android and app version, whether the app was open, app sessions, how long creating and finding a room takes, and a random installation number", "To fix problems. Chat, names, email addresses, room codes and error messages are removed on your phone before a report is sent.", "30 days for crash reports and timings. App sessions as set by Sentry."],
@@ -85,16 +98,12 @@ ${table(
 )}
 <p>The app does not ask for your location, contacts, photo library or streaming-service passwords.</p>
 
+<h2>Recovery copies</h2>
+<p>Cloudflare, which stores our data, keeps a history that lets us restore it after a serious fault. Anything deleted, including chat, can stay in that history for up to 30 days.</p>
+
 <h2>When you delete your account</h2>
-<p>Delete your account in the app, or see <a href="/delete-account">how to ask without the app</a>. Guests can do this too. Your name, picture, friends, notification token, invites, rooms and sign-in record are deleted at once. We keep only:</p>
-<ul>
-<li>reports about you, including your name and any reported message, for ${REPORT_RETENTION_DAYS} days from the report, so that deleting an account can’t hide abuse</li>
-<li>reports you made, for the same time, without your account ID</li>
-<li>messages you sent in a room you had just left, with your name, until they are 10 minutes old</li>
-<li>your random account ID for up to two days, so an old sign-in can’t bring the profile back</li>
-<li>that same ID, without your name, in a room someone else created, until that room ends</li>
-</ul>
-<p>Optional usage events already sent to Google Firebase and crash reports already sent to Sentry are not removed by this. They don’t carry your account ID. Write to us about those.</p>
+<p>Delete your account in the app, or see <a href="/delete-account">how to ask without the app</a>. Guests can do this too. The app deletes your name, picture, friends, notification token, invites, rooms and sign-in record straight away. These remain:</p>
+${KEPT_AFTER_DELETION}
 
 <h2>Your permissions</h2>
 <ul>

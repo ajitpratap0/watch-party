@@ -44,6 +44,7 @@ import 'create_party_screen.dart' show InviteSheet, youtubeIdFrom;
 import 'fullscreen_reactions.dart';
 import 'hold_banner.dart';
 import 'match_panel.dart';
+import 'open_room.dart';
 import 'party_session.dart';
 import 'reaction_overlay.dart';
 import 'room_chat.dart';
@@ -187,6 +188,7 @@ class PartyScreen extends StatefulWidget {
 // This also works while another route covers it and never pops that route.
 class _AccountRoomState extends State<PartyScreen> {
   int? _generation;
+  bool _left = false;
 
   @override
   Widget build(BuildContext context) {
@@ -194,21 +196,54 @@ class _AccountRoomState extends State<PartyScreen> {
     _generation ??= prefs.accountGeneration;
     bool current() =>
         mounted && prefs.roomsAllowed && prefs.accountGeneration == _generation;
-    if (current()) return _ActiveRoom(widget, current);
+    if (_left && current()) return const SizedBox.shrink();
+    if (current()) {
+      return _ActiveRoom(
+        widget,
+        current,
+        onLeave: () => setState(() => _left = true),
+      );
+    }
     return const AccountEndedRoom();
   }
 }
 
 class _ActiveRoom extends StatefulWidget {
-  const _ActiveRoom(this.screen, this.isCurrent);
+  const _ActiveRoom(this.screen, this.isCurrent, {required this.onLeave});
   final PartyScreen screen;
   final bool Function() isCurrent;
+
+  /// Takes this room off the screen, which disposes it.
+  final VoidCallback onLeave;
 
   @override
   State<_ActiveRoom> createState() => _PartyScreenState();
 }
 
-class _PartyScreenState extends State<_ActiveRoom> {
+class _PartyScreenState extends State<_ActiveRoom> implements OpenRoom {
+  final _closed = Completer<Object?>();
+  bool _leaving = false;
+
+  @override
+  String get code => _screen.code;
+  @override
+  bool get usable =>
+      !_leaving &&
+      _accountCurrent &&
+      !session.roomFull &&
+      session.closure == null;
+  @override
+  Route<Object?>? get route => mounted ? ModalRoute.of(context) : null;
+
+  @override
+  Future<void> leave() {
+    if (!_leaving && mounted) {
+      _leaving = true;
+      widget.onLeave();
+    }
+    return _closed.future;
+  }
+
   // Share one native subscription across overlapping routes. The platform
   // suppresses its initial snapshot and reports no network identifiers.
   static final Stream<void> _pathChanges =
@@ -274,6 +309,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
   @override
   void initState() {
     super.initState();
+    OpenRoom.entered(this);
     _pendingVideo = _screen.initialVideoId;
     session = PartySession(
       _screen.code,
@@ -387,6 +423,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
 
   @override
   void dispose() {
+    OpenRoom.left(this, _closed.future);
     _lifecycle.dispose();
     unawaited(_pathSubscription.cancel());
     _tick.cancel();
@@ -401,9 +438,11 @@ class _PartyScreenState extends State<_ActiveRoom> {
     _backgroundChat.dispose();
     adHold.dispose();
     sync.dispose();
-    unawaited(voice.dispose());
+    final voiceClosed = voice.dispose();
     session.dispose();
-    unawaited(_closePlayer(player));
+    _closed.complete(
+      Future.wait([voiceClosed, session.closed, _closePlayer(player)]),
+    );
     _chatInput.dispose();
     _videoInput.dispose();
     _health.dispose();
@@ -434,11 +473,13 @@ class _PartyScreenState extends State<_ActiveRoom> {
       );
       if (session.ready) _pendingVideo = null;
     }
+    _explainPendingVideo();
+    if (session.roomFull || session.closure != null) unawaited(_stopPlayer());
     // Joins and leaves show as small lines in the chat.
     final ids = {for (final m in session.members) m.id};
     final before = _memberIds;
     if (before != null && session.me != null) {
-      final now = DateTime.now().millisecondsSinceEpoch;
+      final now = session.roomTime;
       for (final m in session.members) {
         if (!before.contains(m.id) && m.id != session.me!.id) {
           _events.add(RoomEvent(now, appText.roomNameJoinedTheRoom(m.name)));
@@ -460,6 +501,45 @@ class _PartyScreenState extends State<_ActiveRoom> {
   }
 
   final _names = <String, String>{};
+
+  /// A friend who came in first can hold the remote. Say why the video picked
+  /// on the create screen isn't on. It still loads if they pass the remote.
+  void _explainPendingVideo() {
+    final host = session.hostId;
+    if (_pendingExplained ||
+        _pendingVideo == null ||
+        !session.ready ||
+        host == null ||
+        session.isHost) {
+      return;
+    }
+    _pendingExplained = true;
+    final name = session.members.where((m) => m.id == host).firstOrNull?.name;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          appText.roomNameIsHostYourPickHasntLoaded(
+            name ?? appText.roomSomeone,
+          ),
+        ),
+        duration: const Duration(seconds: 8),
+      ),
+    );
+  }
+
+  bool _pendingExplained = false;
+  bool _playerStopped = false;
+
+  /// The page that replaces a closed room hides the player but doesn't stop it.
+  Future<void> _stopPlayer() async {
+    if (_playerStopped) return;
+    _playerStopped = true;
+    try {
+      await player.stopVideo();
+    } catch (_) {
+      // Leaving the page closes the player anyway.
+    }
+  }
 
   RoomEvent? _chatGap;
 

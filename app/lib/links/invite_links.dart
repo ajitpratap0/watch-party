@@ -8,6 +8,7 @@ import '../l10n.dart';
 import '../api/api_client.dart';
 import '../build_config.dart';
 import '../party/room_flow.dart';
+import '../ui/glass.dart';
 
 /// Where invite links live: the Worker serves `/j/<code>` landing pages and
 /// the App Links / Universal Links files for this host.
@@ -158,7 +159,12 @@ class _InviteLinkJoinerState extends State<InviteLinkJoiner> {
     // The preview we open clears _lookingUp before pushing its own route.
     if (_lookingUp == null) return;
     _request++;
-    _lookingUp = null;
+    _setLookingUp(null);
+  }
+
+  void _setLookingUp(String? code) {
+    if (_lookingUp == code) return;
+    if (mounted) setState(() => _lookingUp = code);
   }
 
   void _observeRoute() {
@@ -195,13 +201,14 @@ class _InviteLinkJoinerState extends State<InviteLinkJoiner> {
     final code = widget.links.take()!;
     if (code == _lookingUp) return;
     final request = ++_request;
-    _lookingUp = null;
-    if (_openCodes.contains(code)) return;
-    _lookingUp = code;
+    _setLookingUp(null);
+    if (RoomFlow.returnTo(context, code) || _openCodes.contains(code)) return;
+    _setLookingUp(code);
     final route = ModalRoute.of(context);
     final startedCurrent = route?.isCurrent ?? true;
     final messenger = ScaffoldMessenger.maybeOf(context);
     var opened = false;
+    var retry = false;
     try {
       final error = await RoomFlow.join(
         context,
@@ -213,19 +220,92 @@ class _InviteLinkJoinerState extends State<InviteLinkJoiner> {
             (!startedCurrent || route?.isCurrent != false),
         onOpened: () {
           opened = true;
-          _lookingUp = null;
+          _setLookingUp(null);
           _openCodes.add(code);
         },
+        onUnreachable: () => retry = true,
       );
       if (mounted && request == _request && error != null) {
-        messenger?.showSnackBar(SnackBar(content: Text(error)));
+        messenger?.showSnackBar(
+          retry ? _retryBar(error, code) : SnackBar(content: Text(error)),
+        );
       }
     } finally {
-      if (request == _request) _lookingUp = null;
+      if (request == _request) _setLookingUp(null);
       if (opened) _openCodes.remove(code);
     }
   }
 
+  /// The link is gone from the screen by now, so keep a way back to it.
+  SnackBar _retryBar(String error, String code) => SnackBar(
+    content: Text(error),
+    duration: const Duration(seconds: 10),
+    persist: MediaQuery.accessibleNavigationOf(context),
+    action: SnackBarAction(
+      label: appText.friendsRetry,
+      onPressed: () {
+        if (mounted) widget.links.open(code);
+      },
+    ),
+  );
+
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.passthrough,
+    children: [
+      widget.child,
+      if (_lookingUp != null && ModalRoute.isCurrentOf(context) != false)
+        const PositionedDirectional(
+          top: 0,
+          start: 0,
+          end: 0,
+          child: _OpeningInvite(),
+        ),
+    ],
+  );
+}
+
+/// On slow data the lookup takes seconds, with only Home to look at.
+class _OpeningInvite extends StatelessWidget {
+  const _OpeningInvite();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Center(
+          heightFactor: 1,
+          child: Material(
+            color: theme.colorScheme.surfaceContainerHigh,
+            elevation: 3,
+            borderRadius: Glass.pill,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        context.text.inviteLinksOpeningYourInvite,
+                        style: theme.textTheme.titleSmall,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

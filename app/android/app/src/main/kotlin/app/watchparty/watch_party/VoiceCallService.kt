@@ -30,7 +30,7 @@ class VoiceCallService : Service() {
                 val bridge = bridge
                 if (bridge == null) stopSelf() else bridge.send(intent.action!!)
             }
-            else -> startInForeground(VoiceNotice.from(intent))
+            else -> startInForeground(notice)
         }
         // The call lives in the Flutter engine. A restarted process has none.
         return START_NOT_STICKY
@@ -49,7 +49,8 @@ class VoiceCallService : Service() {
             // Refused if the viewer left before this ran, or without microphone
             // access. Voice continues in the foreground; resuming tries again.
             Log.w("VoiceCallService", "not started (${e.javaClass.simpleName})")
-            stopSelf()
+            // A refused restart leaves the running service as it was.
+            if (current !== this) stopSelf()
         }
     }
 
@@ -126,6 +127,9 @@ class VoiceCallService : Service() {
         private var current: VoiceCallService? = null
         private var bridge: VoiceCallBridge? = null
 
+        // Read when the service runs, so a queued start can't show an old mute.
+        private var notice = VoiceNotice("", "", false)
+
         fun attach(value: VoiceCallBridge) {
             bridge = value
         }
@@ -134,19 +138,24 @@ class VoiceCallService : Service() {
             if (bridge === value) bridge = null
         }
 
-        fun show(context: Context, notice: VoiceNotice): Boolean {
-            current?.let {
-                it.update(notice)
-                return true
-            }
+        /**
+         * [restart] asks again from the foreground. Android 11 to 13 decide at
+         * each start whether a running service may use the microphone.
+         */
+        fun show(context: Context, value: VoiceNotice, restart: Boolean): Boolean {
+            notice = value
+            current?.update(value)
+            if (!needsStart(running = current != null, restart)) return true
             return try {
                 // Not startForegroundService: a quick leave would then crash the
                 // app, and microphone services must start from the foreground anyway.
-                context.startService(notice.into(Intent(context, VoiceCallService::class.java))) != null
+                context.startService(Intent(context, VoiceCallService::class.java)) != null
             } catch (_: IllegalStateException) {
-                false
+                current != null
             }
         }
+
+        internal fun needsStart(running: Boolean, restart: Boolean) = restart || !running
 
         fun stop(context: Context) {
             context.stopService(Intent(context, VoiceCallService::class.java))
@@ -154,18 +163,7 @@ class VoiceCallService : Service() {
     }
 }
 
-data class VoiceNotice(val title: String, val text: String, val muted: Boolean) {
-    fun into(intent: Intent): Intent =
-        intent.putExtra("title", title).putExtra("text", text).putExtra("muted", muted)
-
-    companion object {
-        fun from(intent: Intent?) = VoiceNotice(
-            intent?.getStringExtra("title").orEmpty(),
-            intent?.getStringExtra("text").orEmpty(),
-            intent?.getBooleanExtra("muted", false) ?: false,
-        )
-    }
-}
+data class VoiceNotice(val title: String, val text: String, val muted: Boolean)
 
 /** Connects one Flutter engine to [VoiceCallService]. */
 class VoiceCallBridge(private val context: Context, messenger: BinaryMessenger) : MethodChannel.MethodCallHandler {
@@ -188,6 +186,7 @@ class VoiceCallBridge(private val context: Context, messenger: BinaryMessenger) 
                         call.argument<String>("text").orEmpty(),
                         call.argument<Boolean>("muted") == true,
                     ),
+                    restart = call.argument<Boolean>("restart") == true,
                 ),
             )
             "stop" -> {

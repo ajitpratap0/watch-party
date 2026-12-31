@@ -57,11 +57,21 @@ class PushPayload {
   }
 }
 
+bool _isAllowed(AuthorizationStatus status) =>
+    status == AuthorizationStatus.authorized ||
+    status == AuthorizationStatus.provisional;
+
 /// The slice of FirebaseMessaging the app uses, so tests can fake it.
 abstract class PushMessaging {
   Future<String?> getToken();
   Stream<String> get onTokenRefresh;
+
+  /// Ends delivery to the current token. Offline this fails, and
+  /// [finishTokenDeletion] tries again.
   Future<void> deleteToken();
+
+  /// Completes a [deleteToken] that never got through, also after a restart.
+  Future<void> finishTokenDeletion();
 
   /// Asks to show notifications (Android 13+ / iOS). True when allowed.
   Future<bool> requestPermission();
@@ -92,16 +102,66 @@ class FirebasePushMessaging implements PushMessaging {
   static const _permissionHandledKey = 'push_permission_handled';
   Future<bool>? _permissionRequest;
 
-  static bool _allowed(AuthorizationStatus status) =>
-      status == AuthorizationStatus.authorized ||
-      status == AuthorizationStatus.provisional;
+  // Survives a restart, so an offline sign-out still ends delivery later.
+  static const _deletionOwedKey = 'push_token_deletion_owed';
+  static const _deletionLimit = Duration(seconds: 30);
+  Future<void>? _deletion;
+
+  /// Never returns a token that a previous account's sign-out has to delete.
+  @override
+  Future<String?> getToken() async {
+    await finishTokenDeletion();
+    return _m.getToken();
+  }
 
   @override
-  Future<String?> getToken() => _m.getToken();
+  Stream<String> get onTokenRefresh => _m.onTokenRefresh
+      .asyncMap<String?>((token) async {
+        if (_deletion == null && !await _deletionOwed()) return token;
+        // A deletion still to finish takes this token with it. Get the next one.
+        try {
+          return await getToken();
+        } catch (e) {
+          debugPrint('push: refreshed token unavailable (${e.runtimeType})');
+          return null;
+        }
+      })
+      .where((token) => token != null)
+      .cast<String>();
   @override
-  Stream<String> get onTokenRefresh => _m.onTokenRefresh;
+  Future<void> deleteToken() =>
+      _deletion ??= _deleteToken().whenComplete(() => _deletion = null);
+
+  Future<void> _deleteToken() async {
+    SharedPreferences? preferences;
+    try {
+      preferences = await SharedPreferences.getInstance();
+      await preferences.setBool(_deletionOwedKey, true);
+    } catch (e) {
+      // Still delete now. Only a retry after a restart is lost.
+      debugPrint('push: deletion history unavailable (${e.runtimeType})');
+    }
+    // A stalled deletion must not hold up every later registration.
+    await _m.deleteToken().timeout(_deletionLimit);
+    await preferences?.remove(_deletionOwedKey);
+  }
+
   @override
-  Future<void> deleteToken() => _m.deleteToken();
+  Future<void> finishTokenDeletion() async {
+    if (_deletion case final pending?) return pending;
+    if (await _deletionOwed()) await deleteToken();
+  }
+
+  Future<bool> _deletionOwed() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      return preferences.getBool(_deletionOwedKey) == true;
+    } catch (e) {
+      // Storage trouble must not block registration.
+      debugPrint('push: deletion history unavailable (${e.runtimeType})');
+      return false;
+    }
+  }
 
   @override
   Future<bool> requestPermission() {
@@ -116,7 +176,7 @@ class FirebasePushMessaging implements PushMessaging {
 
   Future<bool> _requestPermission() async {
     final status = await getAuthorizationStatus();
-    if (_allowed(status)) return true;
+    if (_isAllowed(status)) return true;
     final preferences = await SharedPreferences.getInstance();
     if (preferences.getBool(_permissionHandledKey) == true) return false;
     // Write before the OS call: it may interrupt or restart this process.
@@ -125,13 +185,13 @@ class FirebasePushMessaging implements PushMessaging {
     if (status == AuthorizationStatus.deniedPermanently) return false;
     // Android can report denied before the first request. The durable history,
     // rather than denial alone, decides whether this is a first-time prompt.
-    return _allowed((await _m.requestPermission()).authorizationStatus);
+    return _isAllowed((await _m.requestPermission()).authorizationStatus);
   }
 
   @override
   Future<AuthorizationStatus> getAuthorizationStatus() async {
     final status = (await _m.getNotificationSettings()).authorizationStatus;
-    if (_allowed(status)) {
+    if (_isAllowed(status)) {
       try {
         final preferences = await SharedPreferences.getInstance();
         if (preferences.getBool(_permissionHandledKey) != true) {
@@ -161,8 +221,9 @@ class FirebasePushMessaging implements PushMessaging {
 
 /// Push notifications for party invites.
 ///
-/// - Registers this device's FCM token with the Worker once signed in, and
-///   again whenever FCM rotates it; [unregister] removes it before sign-out.
+/// - Registers this device's FCM token with the Worker once signed in and
+///   allowed to notify, and again whenever FCM rotates it; [unregister]
+///   removes it before sign-out.
 /// - Asks for notification permission the first time you're in a room
 ///   ([requestPermissionOnce]), never on launch.
 /// - A tapped notification queues its party on [links], the same path as an
@@ -175,6 +236,7 @@ class PushService with WidgetsBindingObserver {
     required this.links,
     String? platform,
     this.signOutLookupTimeout = const Duration(seconds: 2),
+    this.signOutTimeout = const Duration(seconds: 5),
     this.registrationLookupTimeout = const Duration(seconds: 2),
   }) : platform = platform ?? _platformName();
 
@@ -185,6 +247,9 @@ class PushService with WidgetsBindingObserver {
 
   /// Maximum wait for the current device token during sign-out cleanup.
   final Duration signOutLookupTimeout;
+
+  /// Maximum wait for the whole sign-out cleanup, such as when offline.
+  final Duration signOutTimeout;
 
   /// Limits authorization and token reads so later recovery can try again.
   final Duration registrationLookupTimeout;
@@ -247,6 +312,7 @@ class PushService with WidgetsBindingObserver {
           if (p.joinCode != null) _foreground.add(p);
         }),
       );
+    unawaited(_finishTokenDeletion());
     try {
       final initial = await messaging.initialMessage();
       if (_disposed || _launchExpired) return;
@@ -264,7 +330,8 @@ class PushService with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.resumed && !_disposed) {
+      unawaited(_finishTokenDeletion());
       unawaited(_recoverRegistration());
     }
   }
@@ -281,22 +348,36 @@ class PushService with WidgetsBindingObserver {
   }
 
   Future<void> _recoverForAccount(int generation, int version) async {
+    if (!await _allowed()) return;
+    if (!_current(generation) || version != _tokenVersion) return;
+    await _lookupAndRegister(generation, retryPending: true);
+  }
+
+  /// Whether this phone may show notifications now. Android 12 and older
+  /// allow them without asking.
+  Future<bool> _allowed() async {
     try {
-      final status = await messaging.getAuthorizationStatus().timeout(
-        registrationLookupTimeout,
+      return _isAllowed(
+        await messaging.getAuthorizationStatus().timeout(
+          registrationLookupTimeout,
+        ),
       );
-      if (!_current(generation) || version != _tokenVersion) return;
-      if (status == AuthorizationStatus.authorized ||
-          status == AuthorizationStatus.provisional) {
-        await _lookupAndRegister(generation, retryPending: true);
-      }
     } catch (e) {
       debugPrint('push: authorization unavailable (${e.runtimeType})');
+      return false;
+    }
+  }
+
+  Future<void> _finishTokenDeletion() async {
+    try {
+      await messaging.finishTokenDeletion();
+    } catch (e) {
+      debugPrint('push: token deletion still owed (${e.runtimeType})');
     }
   }
 
   /// Signed in as [userId] (null: signed out). Registers the token for a new
-  /// user and keeps it registered when FCM rotates it.
+  /// user who allows notifications, and again when FCM rotates it.
   Future<void> onAuthChanged(String? userId) async {
     if (_disposed) return;
     if (userId == _userId) {
@@ -316,10 +397,18 @@ class PushService with WidgetsBindingObserver {
     await _cancelRefresh(previous?.cancel());
     if (!_current(generation)) return;
     _refreshSub = messaging.onTokenRefresh.listen((token) {
-      _tokenVersion++;
-      unawaited(_register(token, generation));
+      unawaited(_registerRefreshed(token, generation, ++_tokenVersion));
     });
-    await _lookupAndRegister(generation);
+    if (await _allowed()) await _lookupAndRegister(generation);
+  }
+
+  Future<void> _registerRefreshed(
+    String token,
+    int generation,
+    int version,
+  ) async {
+    if (!await _allowed() || version != _tokenVersion) return;
+    await _register(token, generation);
   }
 
   Future<void> _lookupAndRegister(int generation, {bool retryPending = false}) {
@@ -421,8 +510,9 @@ class PushService with WidgetsBindingObserver {
   }
 
   /// Removes this device from the signed-in account. Call before sign-out,
-  /// while the ID token still works.
-  Future<void> unregister() {
+  /// while the ID token still works. Also deletes the token itself, so that
+  /// nothing reaches this phone if the server can't be told.
+  Future<void> unregister() async {
     _launchExpired = true;
     final lookup = _userId == null || _registeredTokens.isNotEmpty
         ? null
@@ -437,7 +527,7 @@ class PushService with WidgetsBindingObserver {
     // Attach the error handler now, before this waits behind a pending PUT.
     final cancelled = _cancelRefresh(_refreshSub?.cancel());
     _refreshSub = null;
-    return _ordered(() async {
+    final removed = _ordered(() async {
       await cancelled;
       // The server can retain a registration from a previous app process.
       // Discover that token before auth is lost, even if launch lookup is pending.
@@ -450,6 +540,23 @@ class PushService with WidgetsBindingObserver {
         await _forget(token);
       }
     });
+    // Outside the queue, where a stalled registration could hold it up.
+    final deleted = discovery.then((_) async {
+      // A new account already owns this token on the server.
+      if (_disposed || generation != _authGeneration) return;
+      try {
+        await messaging.deleteToken();
+      } catch (e) {
+        debugPrint('push: token deletion failed (${e.runtimeType})');
+      }
+    });
+    await Future.wait([removed, deleted]).timeout(
+      signOutTimeout,
+      onTimeout: () {
+        debugPrint('push: sign-out cleanup is taking too long');
+        return const [];
+      },
+    );
   }
 
   Future<String?> _discoverForCleanup(Future<String?>? lookup) async {

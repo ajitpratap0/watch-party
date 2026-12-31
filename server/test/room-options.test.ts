@@ -11,8 +11,8 @@ const create = (body?: string) => api("/api/parties", alice, { method: "POST", b
 const settings = { appId: "netflix", chatOn: false, voiceOn: false };
 
 describe("room options", () => {
-  it("holds initial companion control for the creator across guest-first joins and storage reload", async () => {
-    const { id } = await (await create(JSON.stringify({ appId: "netflix" }))).json<{ id: string }>();
+  it.each(["netflix", "youtube"])("holds initial %s control for the creator across guest-first joins and storage reload", async (appId) => {
+    const { id } = await (await create(JSON.stringify({ appId }))).json<{ id: string }>();
     const b = await join(id, bob);
     expect((await b.next("welcome")).host).toBeNull();
     b.send({ t: "ctl", op: "load", mediaId: "nf:guest" });
@@ -43,8 +43,35 @@ describe("room options", () => {
     reconnect.ws.close();
   });
 
-  it("reserves a companion creator's slot while allowing seven invitees and their reconnects", async () => {
-    const { id } = await (await create(JSON.stringify({ appId: "prime" }))).json<{ id: string }>();
+  it.each([["youtube", "options-bob"], ["netflix", null]])("gives a %s room's remote to waiting guests after five minutes: %s", async (appId, host) => {
+    const { id } = await (await create(JSON.stringify({ appId }))).json<{ id: string }>();
+    const stub = env.PartyRoom.get(env.PartyRoom.idFromName(id));
+    const wait = (ms: number) => runInDurableObject(stub, async (room: PartyRoom, state) => {
+      const meta = (await state.storage.get<{ creatorBy?: number }>("meta"))!;
+      if (meta.creatorBy) await state.storage.put("meta", { ...meta, creatorBy: meta.creatorBy - ms });
+      await room.onStart();
+      await room.onAlarm();
+      return (await room.snapshot()).host;
+    });
+    // A guest who looks in and leaves doesn't use up the creator's time.
+    const early = await join(id, bob);
+    expect((await early.next("welcome")).host).toBeNull();
+    early.ws.close(4000, "leaving");
+    await expect.poll(() => runInDurableObject(stub, async (room: PartyRoom) => (await room.snapshot()).members.length)).toBe(0);
+    expect(await wait(6 * 60_000)).toBeNull();
+    const b = await join(id, bob);
+    expect((await b.next("welcome")).host).toBeNull();
+    expect(await wait(4 * 60_000)).toBeNull();
+    expect(await wait(60_000)).toBe(host);
+    // Arriving late no longer takes the remote from whoever has it.
+    const a = await join(id, alice);
+    expect((await a.next("welcome")).host).toBe(host ?? "options-alice");
+    a.ws.close();
+    b.ws.close();
+  });
+
+  it.each(["prime", "youtube"])("reserves a %s creator's slot while allowing seven invitees and their reconnects", async (appId) => {
+    const { id } = await (await create(JSON.stringify({ appId }))).json<{ id: string }>();
     const sockets = [];
     for (let i = 0; i < 7; i++) {
       const guest = await join(id, emulatorToken(`reserved-${i}`));
@@ -66,15 +93,13 @@ describe("room options", () => {
     for (const socket of [...sockets, reconnect, creator]) socket.ws.close();
   });
 
-  it.each(["youtube", "legacy-companion"])("preserves guest-first host election for %s rooms", async (kind) => {
-    const { id } = await (await create(JSON.stringify({ appId: "youtube" }))).json<{ id: string }>();
-    if (kind === "legacy-companion") {
-      const stub = env.PartyRoom.get(env.PartyRoom.idFromName(id));
-      await runInDurableObject(stub, async (room: PartyRoom, state) => {
-        await state.storage.put("meta", { hostUserId: "options-alice", title: "Legacy companion", appId: "netflix" });
-        await room.onStart();
-      });
-    }
+  it.each(["youtube", "netflix"])("preserves guest-first host election for %s rooms made before the reservation", async (appId) => {
+    const { id } = await (await create(JSON.stringify({ appId }))).json<{ id: string }>();
+    const stub = env.PartyRoom.get(env.PartyRoom.idFromName(id));
+    await runInDurableObject(stub, async (room: PartyRoom, state) => {
+      await state.storage.put("meta", { hostUserId: "options-alice", title: "Legacy", appId });
+      await room.onStart();
+    });
     const b = await join(id, bob);
     expect((await b.next("welcome")).host).toBe("options-bob");
     const a = await join(id, alice);

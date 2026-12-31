@@ -11,7 +11,7 @@ Copy this form into a private run log. Every dash means **NOT RUN**. Use PASS / 
 - Run ID / UTC start–end / observer aliases: `—`
 - Candidate app commit / version+build / CI run / artifact digest: `—`
 - Worker commit / deployment ID / API and invite origins: `—`
-- Same intended Worker confirmed on both phones / schema through 0007 / CI evidence: `—`
+- Same intended Worker confirmed on both phones / schema through 0008 / CI evidence: `—`
 - Android signer match / signed iOS app ID and capabilities / association evidence: `—`
 - [Signed APK check](deployment.md#private-android-beta-preflight) / previous → candidate version code / file digest rechecked before upload: `—`
 - [Exported iOS check](deployment.md#ios-universal-links) / profile validity / production APNs and associated domain confirmed: `—`
