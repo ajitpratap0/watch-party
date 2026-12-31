@@ -24,7 +24,15 @@ class _Client extends PartyClient {
   @override
   ConnectionStatus currentStatus = ConnectionStatus.connecting;
   @override
+  bool roomFull = false;
+  @override
   void start() {}
+  void fillUp() {
+    roomFull = true;
+    currentStatus = ConnectionStatus.closed;
+    changes.add(currentStatus);
+  }
+
   void disconnect() {
     currentStatus = ConnectionStatus.reconnecting;
     changes.add(currentStatus);
@@ -205,6 +213,20 @@ void main() {
       await voice.dispose();
     },
   );
+
+  test('coming back to a full room ends the call', () async {
+    final voice = _Voice();
+    session.voice = voice;
+    client.welcome();
+    voice.status.value = VoiceStatus.live;
+    client.disconnect();
+    expect(voice.leaves, 0);
+    client.fillUp();
+    expect(session.roomFull, true);
+    expect(voice.leaves, 1);
+    session.voice = null;
+    await voice.dispose();
+  });
 
   test('unavailable capability is checked again on reconnect', () async {
     client.welcome();

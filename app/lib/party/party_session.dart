@@ -49,7 +49,11 @@ class PartySession extends ChangeNotifier {
           _clockReadyNotified = false;
           _dropVoiceCalls();
         }
-        if (client.roomFull) roomFull = true;
+        if (client.roomFull) {
+          // This socket won't be back, so the call must not outlive it.
+          roomFull = true;
+          unawaited(voice?.leave());
+        }
         _close(client.closure);
         notifyListeners();
       }),

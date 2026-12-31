@@ -219,8 +219,9 @@ client's older socket, which a lost network can leave open for minutes. Apps
 that send no ID keep the old socket until it closes. A new room
 reserves one seat and the remote for its creator until their first arrival,
 so seven guests can arrive first. Until then guests can chat, react and talk,
-but nobody can control playback, even if the creator never comes. Rooms made
-before this rule covered YouTube still give the remote to the first arrival.
+but nobody can control playback. In a YouTube room the remote goes to the
+earliest guest once guests have waited five minutes; a companion room keeps
+waiting for its creator. Rooms made before this rule covered YouTube still give the remote to the first arrival.
 After a host disconnects, the role remains
 reserved for 20 seconds. Once grace expires, the creator takes precedence
 if present, followed by the earliest remaining member. Intentional host

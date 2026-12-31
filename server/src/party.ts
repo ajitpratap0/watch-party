@@ -65,6 +65,8 @@ interface ConnState {
 }
 
 /** Per-connection message budget: bursts of 40, then 10 a second. */
+/** How long guests in a YouTube room wait for its creator to take the remote. */
+const CREATOR_WAIT_MS = 5 * 60_000;
 const MSG_BURST = 40;
 const MSG_PER_SEC = 10;
 /** "I'm at" reports: bursts of 3, then one every 2 seconds. */
@@ -95,6 +97,8 @@ interface RoomMeta extends Partial<RoomOptions> {
   title: string;
   /** New rooms reserve initial control and one seat until their creator arrives. */
   creatorPending?: boolean;
+  /** When guests waiting in a YouTube room get the remote without its creator. */
+  creatorBy?: number;
 }
 
 /**
@@ -233,7 +237,7 @@ export class PartyRoom extends Server<Env> {
     }
     const retired = this.retireSockets(conn as Connection<ConnState>);
     if (this.meta?.creatorPending && user.id === this.meta.hostUserId) {
-      this.meta = { ...this.meta, creatorPending: false };
+      this.meta = { ...this.meta, creatorPending: false, creatorBy: undefined };
       await this.ctx.storage.put("meta", this.meta);
     }
 
@@ -838,6 +842,7 @@ export class PartyRoom extends Server<Env> {
       this.hostAwaySince === null ? Infinity : this.hostAwaySince + this.hostGraceMs,
       this.chatLog.deadline,
       this.match.line?.recheck ?? Infinity,
+      this.meta?.creatorBy ?? Infinity,
     );
     const held = activeHold(this.hold, this.state);
     if (held) next = Math.min(next, holdDeadline(held));
@@ -918,13 +923,31 @@ export class PartyRoom extends Server<Env> {
   }
 
   /**
+   * Whether the remote is still kept for a creator who hasn't arrived. Guests
+   * in a YouTube room can play something themselves, so they wait only so long.
+   */
+  private awaitingCreator(excludeConn: string | undefined, now: number): boolean {
+    const meta = this.meta;
+    if (!meta?.creatorPending) return false;
+    if (meta.appId !== "youtube") return true;
+    const waiting = this.presentUserIds(excludeConn).length > 0;
+    const expired = waiting && meta.creatorBy !== undefined && now >= meta.creatorBy;
+    const creatorBy = waiting && !expired ? (meta.creatorBy ?? now + CREATOR_WAIT_MS) : undefined;
+    if (expired || creatorBy !== meta.creatorBy) {
+      this.meta = { ...meta, creatorPending: !expired, creatorBy };
+      void this.ctx.storage.put("meta", this.meta);
+    }
+    return !expired;
+  }
+
+  /**
    * Keep the host while present, and for a grace period after they drop off;
    * then the creator if present; else the earliest joiner.
    * Returns true when the host changed.
    */
   private refreshHost(excludeConn?: string, leftOnPurpose = false): boolean {
-    if (this.meta?.creatorPending) return false;
     const now = Date.now();
+    if (this.awaitingCreator(excludeConn, now)) return false;
     const grace = leftOnPurpose ? 0 : this.hostGraceMs;
     const next = nextHost(this.host, this.hostAwaySince, this.presentUserIds(excludeConn), this.meta?.hostUserId, now, grace);
     const changed = next.host !== this.host;

@@ -43,6 +43,33 @@ describe("room options", () => {
     reconnect.ws.close();
   });
 
+  it.each([["youtube", "options-bob"], ["netflix", null]])("gives a %s room's remote to waiting guests after five minutes: %s", async (appId, host) => {
+    const { id } = await (await create(JSON.stringify({ appId }))).json<{ id: string }>();
+    const stub = env.PartyRoom.get(env.PartyRoom.idFromName(id));
+    const wait = (ms: number) => runInDurableObject(stub, async (room: PartyRoom, state) => {
+      const meta = (await state.storage.get<{ creatorBy?: number }>("meta"))!;
+      if (meta.creatorBy) await state.storage.put("meta", { ...meta, creatorBy: meta.creatorBy - ms });
+      await room.onStart();
+      await room.onAlarm();
+      return (await room.snapshot()).host;
+    });
+    // A guest who looks in and leaves doesn't use up the creator's time.
+    const early = await join(id, bob);
+    expect((await early.next("welcome")).host).toBeNull();
+    early.ws.close(4000, "leaving");
+    await expect.poll(() => runInDurableObject(stub, async (room: PartyRoom) => (await room.snapshot()).members.length)).toBe(0);
+    expect(await wait(6 * 60_000)).toBeNull();
+    const b = await join(id, bob);
+    expect((await b.next("welcome")).host).toBeNull();
+    expect(await wait(4 * 60_000)).toBeNull();
+    expect(await wait(60_000)).toBe(host);
+    // Arriving late no longer takes the remote from whoever has it.
+    const a = await join(id, alice);
+    expect((await a.next("welcome")).host).toBe(host ?? "options-alice");
+    a.ws.close();
+    b.ws.close();
+  });
+
   it.each(["prime", "youtube"])("reserves a %s creator's slot while allowing seven invitees and their reconnects", async (appId) => {
     const { id } = await (await create(JSON.stringify({ appId }))).json<{ id: string }>();
     const sockets = [];
