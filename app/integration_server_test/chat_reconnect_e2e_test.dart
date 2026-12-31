@@ -212,7 +212,7 @@ void main() {
   final base = Platform.environment['WP_API'];
   final emulator = Platform.environment['WP_AUTH_EMULATOR'] ?? '127.0.0.1:9099';
   test(
-    'a guest reconnects after a host change without replaying missed chat',
+    'a guest reconnects after a host change and gets the chat they missed',
     () async {
       final owner = ApiClient(
         base: Uri.parse(base!),
@@ -396,7 +396,7 @@ void main() {
           nextHost.state.position + 10,
         );
       }
-      expect(guest.chat.map((m) => m.text), ['before the drop']);
+      expect(guest.chat.map((m) => m.id), host.chat.map((m) => m.id));
       expect(host.chat.map((m) => m.text), [
         'before the drop',
         'while disconnected',
@@ -410,6 +410,7 @@ void main() {
       await _barrier(host.client, 10000000000005);
       expect(guest.chat.map((m) => m.text), [
         'before the drop',
+        'while disconnected',
         'manual resend',
         'reply after reconnect',
       ]);
@@ -431,7 +432,7 @@ void main() {
     skip: base == null ? 'set WP_API to run against a server' : false,
   );
   test(
-    'shared-account sender recovers a lost echo and a handoff without replay',
+    'shared-account sender gets a lost echo and a handoff on return',
     () async {
       final owner = ApiClient(
         base: Uri.parse(base!),
@@ -540,7 +541,7 @@ void main() {
       expect(host.isHost, isFalse);
       expect(otherDevice.chat.map((m) => m.text), [original]);
       expect(host.chat.map((m) => m.text), [original]);
-      expect(guest.chat, isEmpty);
+      expect(guest.chat.single.id, host.chat.single.id);
 
       // The returning device must be able to use its new role, even though
       // the transfer reached the other connection while this one was offline.
@@ -564,6 +565,7 @@ void main() {
         'former host reply',
       ]);
       expect(guest.chat.map((m) => m.text), [
+        original,
         'after reconnect',
         'former host reply',
       ]);

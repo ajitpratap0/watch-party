@@ -42,15 +42,17 @@ class _Client extends PartyClient {
 
   static const me = Member(id: 'me', name: 'Me');
   static const guest = Member(id: 'guest', name: 'Guest');
-  void welcome({String host = 'me', int now = 0}) => incoming.add(
-    Welcome(
-      you: me,
-      host: host,
-      members: const [me, guest],
-      state: PlaybackState.empty,
-      serverNow: now,
-    ),
-  );
+  void welcome({String host = 'me', int now = 0, int? chatSince}) =>
+      incoming.add(
+        Welcome(
+          you: me,
+          host: host,
+          members: const [me, guest],
+          state: PlaybackState.empty,
+          serverNow: now,
+          chatSince: chatSince,
+        ),
+      );
 }
 
 class _Player implements YoutubePlayerController {
@@ -189,6 +191,44 @@ void main() {
     );
     await back(start + 200000);
     expect(gap, findsNWidgets(2));
+    await dispose(tester);
+  });
+
+  testWidgets('a returning phone gets only the chat it missed', (tester) async {
+    await mount(tester);
+    final session = room(tester).session;
+    const start = 1000000;
+    ChatMessage said(String id, int at, {Member from = _Client.guest}) =>
+        ChatMessage(id: id, from: from, text: 'Text $id', at: at);
+    client.incoming.add(ChatReceived(said('m1', start)));
+    await send(tester, 'Text mine');
+    client.report(ConnectionStatus.reconnecting);
+    await tester.pump();
+    final review = find.byTooltip('Review messages');
+    expect(review, findsOneWidget);
+
+    client.report(ConnectionStatus.connected);
+    client.welcome(now: start + 60000, chatSince: start - 1000);
+    client.incoming.add(
+      MissedChat([
+        said('m1', start),
+        said('mine', start + 1000, from: _Client.me),
+        said('m2', start + 2000),
+      ]),
+    );
+    await tester.pump();
+    expect(session.chat.map((m) => m.id), ['m1', 'mine', 'm2']);
+    expect(session.chat.last.at, start + 2000);
+    expect(review, findsNothing, reason: 'the room did get it');
+    final gap = find.text('You were disconnected and may have missed messages');
+    expect(gap, findsNothing);
+
+    // Away for longer than the room remembers.
+    client.report(ConnectionStatus.reconnecting);
+    client.report(ConnectionStatus.connected);
+    client.welcome(now: start + 900000, chatSince: start + 360000);
+    await tester.pump();
+    expect(gap, findsOneWidget);
     await dispose(tester);
   });
 

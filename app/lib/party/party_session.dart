@@ -199,18 +199,18 @@ class PartySession extends ChangeNotifier {
     }
   }
 
-  void _guarded(ServerMessage message, String from) => from == me?.id
+  void _guarded(ServerMessage message, String from, {int? at}) => from == me?.id
       ? _release(message)
-      : _guard.add(message, from, matchDelays[from]);
+      : _guard.add(message, from, matchDelays[from], at: at);
 
   void _release(ServerMessage message) {
     if (!_active) return;
     switch (message) {
-      case ChatReceived(message: final m):
+      case ChatReceived(message: final m, :final replayed):
         // Shown when it lands here, so a held message is still the newest.
         final late = serverNow();
         roomChat.add(
-          isMatch && m.from.id != me?.id && late - m.at >= 2000
+          isMatch && !replayed && m.from.id != me?.id && late - m.at >= 2000
               ? ChatMessage(id: m.id, from: m.from, text: m.text, at: late)
               : m,
         );
@@ -305,7 +305,7 @@ class PartySession extends ChangeNotifier {
   int? _heardAt;
 
   /// When this phone last returned after a silence long enough to lose chat.
-  /// The room doesn't keep messages, so it can't say what was missed.
+  /// Null while the room could replay everything said meanwhile.
   int? chatGapAt;
 
   /// Pongs arrive every five seconds, so a brief drop stays below this.
@@ -319,10 +319,25 @@ class PartySession extends ChangeNotifier {
     final heard = _heardAt;
     _hear(m.serverNow);
     if (heard == null || !chatOn || m.serverNow - heard < chatGapMs) return;
+    if (m.chatSince case final since? when since <= heard) return;
     // Alone, there was nobody to miss.
     final others = [...members, ...m.members].any((p) => p.id != m.you.id);
     if (others) chatGapAt = m.serverNow;
   }
+
+  /// Ids of chat that reached this phone, so a replay adds only the rest.
+  final _seenChat = <String>{};
+  static const _maxSeenChat = 1000;
+
+  bool _firstSight(ChatMessage message) {
+    if (!_seenChat.add(message.id)) return false;
+    if (_seenChat.length > _maxSeenChat) _seenChat.remove(_seenChat.first);
+    return true;
+  }
+
+  /// Chat said while this phone was away, as it arrives in a replay.
+  Stream<ChatMessage> get missedChat => _missedChat.stream;
+  final _missedChat = StreamController<ChatMessage>.broadcast();
 
   String? lastError;
 
@@ -443,8 +458,24 @@ class PartySession extends ChangeNotifier {
         _prunePositionReports();
       case ChatReceived():
         _hear(m.message.at);
+        _firstSight(m.message);
         if (!chatOn || _hidden.contains(m.message.from.id)) return;
         _guarded(m, m.message.from.id);
+        return;
+      case MissedChat():
+        if (!chatOn) return;
+        // This clock isn't measured yet, so go by the server's own times.
+        final skew = serverNow() - (_heardAt ?? serverNow());
+        for (final message in m.messages) {
+          if (!_firstSight(message)) continue;
+          if (_hidden.contains(message.from.id)) continue;
+          _missedChat.add(message);
+          _guarded(
+            ChatReceived(message, replayed: true),
+            message.from.id,
+            at: message.at + skew,
+          );
+        }
         return;
       case ReactionReceived():
         // Shown by the room's overlay, off [reactions].
@@ -654,6 +685,7 @@ class PartySession extends ChangeNotifier {
     _stateChanges.close();
     _guard.clear();
     _reactions.close();
+    _missedChat.close();
     roomChat.dispose();
     client.close();
     super.dispose();

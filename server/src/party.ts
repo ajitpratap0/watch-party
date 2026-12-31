@@ -24,6 +24,7 @@ import {
   type VoiceOp,
   type VoicePeer,
 } from "./protocol";
+import { ChatLog } from "./chat-log";
 import type { Env } from "./env";
 import {
   HOLD_BURST, HOLD_MAX_MS, HOLD_PER_SEC, activeHold, canStartHold, holdDeadline, holdUsers,
@@ -43,6 +44,8 @@ export const USER_HEADER = "x-wp-user";
 interface ConnState {
   user: Member;
   joinedAt: number;
+  /** Since when this person has been here, across dropped connections. */
+  since?: number;
   chat: Bucket;
   /** All messages from this connection; caps pings, control and heartbeats. */
   msgs: Bucket;
@@ -114,6 +117,8 @@ export class PartyRoom extends Server<Env> {
   /** How far behind each screen runs, for live matches. */
   private match: MatchRoom = emptyMatch();
 
+  private readonly chatLog = new ChatLog(this.ctx.storage);
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     if (env.SENTRY_DSN) this.reportErrors();
@@ -150,6 +155,7 @@ export class PartyRoom extends Server<Env> {
       this.ctx.storage.get<string[]>("removed"),
       this.ctx.storage.get<boolean>("ended"),
       this.ctx.storage.get<MatchRoom>("match"),
+      this.chatLog.load(),
     ]);
     // States stored before `mediaTitle` existed lack it.
     this.state = state ? { ...state, mediaTitle: state.mediaTitle ?? null } : initialState(Date.now());
@@ -162,9 +168,10 @@ export class PartyRoom extends Server<Env> {
     this.match = match ?? emptyMatch();
   }
 
-  /** The single alarm covers host succession, live signal expiry and ad holds. */
+  /** The single alarm covers host succession, live signal expiry, ad holds and old chat. */
   async onAlarm() {
     const now = Date.now();
+    await this.chatLog.sweep(now);
     await this.endHold((_, until) => until <= now);
     const hostChanged = this.refreshHost();
     if (hostChanged) this.broadcastMembers();
@@ -207,7 +214,9 @@ export class PartyRoom extends Server<Env> {
     }
     const now = Date.now();
     const accounts = this.watchAccounts(conn.id);
-    conn.setState({ user, joinedAt: now, chat: { tokens: 5, at: now }, msgs: { tokens: MSG_BURST, at: now }, watch: accounts.get(user.id) });
+    // Someone new sees only what is said from now on.
+    const since = this.hereSince(user.id, conn.id) ?? this.chatLog.joinedBefore(user.id, now);
+    conn.setState({ user, joinedAt: now, since: since ?? now, chat: { tokens: 5, at: now }, msgs: { tokens: MSG_BURST, at: now }, watch: accounts.get(user.id) });
     if (!accounts.has(user.id)) {
       this.ctx.waitUntil(presenceSafely(presenceJoin(this.env.DB, user.id, this.name, now)));
     }
@@ -216,6 +225,9 @@ export class PartyRoom extends Server<Env> {
       await this.ctx.storage.put("meta", this.meta);
     }
 
+    const missed = since !== undefined && this.options.chatOn ? await this.chatLog.missed(since, now) : undefined;
+    await this.chatLog.returned(user.id, now);
+
     const hostChanged = this.refreshHost();
     this.send(conn, {
       t: "welcome",
@@ -223,6 +235,7 @@ export class PartyRoom extends Server<Env> {
       holds: true,
       sfu: true,
       matches: true,
+      ...(missed && { chatSince: missed.since }),
       ...this.options,
       creator: this.meta?.hostUserId ?? null,
       v: PROTOCOL_VERSION,
@@ -236,6 +249,8 @@ export class PartyRoom extends Server<Env> {
     const hold = activeHold(this.hold, this.state);
     if (hold) this.send(conn, { t: "hold", version: hold.version, from: holdUsers(hold) });
     if (isLiveMatch(this.state.mediaId)) this.send(conn, matchSnapshot(this.match, now));
+    // After the delays, so a live match can hold these back too.
+    if (missed?.messages.length) this.send(conn, { t: "missed", messages: missed.messages });
     this.broadcastMembers(conn.id);
     this.syncWatch({ joined: conn.id, hostChanged });
   }
@@ -247,10 +262,13 @@ export class PartyRoom extends Server<Env> {
     // A host who leaves on purpose hands over at once; a dropped one gets the grace period.
     // Only the host's own deliberate leave skips the grace period; a guest
     // leaving must not cut short an absent host's grace.
-    const { user: { id: user }, watch } = conn.state as ConnState;
+    const { user: { id: user }, watch, since, joinedAt } = conn.state as ConnState;
     const last = !this.hasOtherConnection(user, conn.id);
     if (last) {
       this.ctx.waitUntil(presenceSafely(presenceLeave(this.env.DB, user, this.name)));
+      if (code !== LEAVE_CLOSE_CODE && this.options.chatOn) {
+        this.ctx.waitUntil(this.chatLog.dropped(user, since ?? joinedAt, Date.now()));
+      }
     }
     const hostChanged = this.refreshHost(conn.id, code === LEAVE_CLOSE_CODE && user === this.host);
     this.broadcastMembers(undefined, conn.id);
@@ -459,7 +477,10 @@ export class PartyRoom extends Server<Env> {
         const [ok, bucket] = takeToken(me.chat, now);
         conn.setState({ ...me, chat: bucket });
         if (!ok) return this.send(conn, { t: "err", code: "rate_limited", msg: "slow down" });
-        this.broadcastMsg({ t: "chat", id: crypto.randomUUID(), from: me.user, text, at: now });
+        const line = { id: crypto.randomUUID(), from: me.user, text, at: now };
+        this.broadcastMsg({ t: "chat", ...line });
+        await this.chatLog.add(line);
+        await this.wakeBy(this.chatLog.deadline);
         return;
       }
 
@@ -511,8 +532,7 @@ export class PartyRoom extends Server<Env> {
           waiting: { ...held?.waiting, [conn.id]: { user: me.user.id, until } },
         });
         if (next) await this.setState(next, me.user.id);
-        const alarm = await this.ctx.storage.getAlarm();
-        if (alarm === null || alarm > until) await this.ctx.storage.setAlarm(until);
+        await this.wakeBy(until);
         return;
       }
 
@@ -583,14 +603,14 @@ export class PartyRoom extends Server<Env> {
       await this.ctx.storage.put("removed", this.removed);
     }
     this.eject(target, "removed");
-    await this.forgetDelay(target);
+    await this.forgetPerson(target);
     return true;
   }
 
   /** Disconnect someone whose account is gone or whom the creator blocked. */
   async turnAway(target: string): Promise<void> {
     this.eject(target, "unavailable");
-    await this.forgetDelay(target);
+    await this.forgetPerson(target);
   }
 
   /** Close the room for good and forget everything about it. Safe to repeat. */
@@ -610,6 +630,7 @@ export class PartyRoom extends Server<Env> {
     this.match = emptyMatch();
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+    this.chatLog.clear();
     await this.ctx.storage.put("ended", true);
   }
 
@@ -689,6 +710,17 @@ export class PartyRoom extends Server<Env> {
     await this.setMatch(withoutPerson(this.match, user));
   }
 
+  private async forgetPerson(user: string) {
+    await this.forgetDelay(user);
+    await this.chatLog.forget(user, Date.now());
+  }
+
+  /** Bring the alarm forward if it is later than `at`. */
+  private async wakeBy(at: number) {
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null || alarm > at) await this.ctx.storage.setAlarm(at);
+  }
+
   private async setHold(hold: Hold) {
     this.hold = hold;
     this.broadcastMsg({ t: "hold", version: hold.version, from: holdUsers(hold) });
@@ -735,7 +767,10 @@ export class PartyRoom extends Server<Env> {
     const accounts = this.watchAccounts(exclude);
     const now = Date.now();
     const presentHost = this.host && accounts.has(this.host) ? this.host : null;
-    let next = this.hostAwaySince === null ? Infinity : this.hostAwaySince + this.hostGraceMs;
+    let next = Math.min(
+      this.hostAwaySince === null ? Infinity : this.hostAwaySince + this.hostGraceMs,
+      this.chatLog.deadline,
+    );
     const held = activeHold(this.hold, this.state);
     if (held) next = Math.min(next, holdDeadline(held));
     // Restrict even empty clearing frames to viewers who could see the old
@@ -788,6 +823,14 @@ export class PartyRoom extends Server<Env> {
       if (c.id !== connId && c.state?.user.id === userId) return true;
     }
     return false;
+  }
+
+  /** Since when someone has been here, from their other connections. */
+  private hereSince(userId: string, connId: string): number | undefined {
+    const since = [...this.getConnections<ConnState>()].flatMap((c) =>
+      c.id !== connId && c.state?.user.id === userId ? [c.state.since ?? c.state.joinedAt] : [],
+    );
+    return since.length ? Math.min(...since) : undefined;
   }
 
   private members(excludeConn?: string): Member[] {

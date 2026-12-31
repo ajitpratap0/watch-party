@@ -72,7 +72,7 @@ Invite URLs must use the configured invite host and `/j/<code>` path.
 | Anyone with the link | The [web page](../server/src/links.ts) shows the code for manual entry. The page title, social metadata and [new shared messages](../app/lib/links/invite_links.dart) omit names and room titles. The URL still carries the code. |
 | Signed-in code holder | [GET /api/parties/:id](../server/src/index.ts) returns the code, room title, effective service and chat and voice settings. It returns the same fields even to a current member. |
 | Accepted friend | [Presence](../server/src/friends.ts) can show the room code, title and start time. [Friend alerts](../server/src/push.ts) use generic text. Their routing data still contains the code and link. |
-| Joined viewer | The [socket welcome](../server/src/party.ts) supplies the current host, members and playback state. A fresh welcome omits earlier chat and manual position reports. |
+| Joined viewer | The [socket welcome](../server/src/party.ts) supplies the current host, members and playback state. A fresh welcome omits manual position reports. Earlier chat goes only to someone [returning](#room-chat). |
 
 The preview sends `hostUserId: ""` because the [existing app parser](../app/lib/api/api_client.dart)
 requires a string. The create response still identifies the creator.
@@ -99,7 +99,7 @@ reconnecting. Older apps retry and are refused each time.
 [Server tests](../server/test/safety.test.ts) and [app tests](../app/test/safety_test.dart)
 cover these rules.
 
-Chat isn't stored, so a report carries the message text that the reporter's
+Chat is deleted after ten minutes, so a report carries the message text that the reporter's
 phone supplied. Treat it as a claim, not proof.
 
 ### Entering the room
@@ -397,6 +397,15 @@ Netflix resuming after a paused jump come from a phone trial on 30 December
 
 ### Room chat
 
+The room keeps chat in its storage for up to ten minutes, in
+[ChatLog](../server/src/chat-log.ts), and its alarm deletes it. Someone
+whose connection dropped gets a `missed` message after the next welcome, with
+chat since they first joined. The phone skips messages it already has, and
+sends the rest through the same block and live match rules as new ones.
+New people get nothing, and nor does someone who left on purpose. Removing a
+person or deleting an account in the room deletes their kept messages.
+[Server tests](../server/test/chat-log.test.ts) cover these rules.
+
 [RoomChat](../app/lib/party/room_chat.dart) keeps the last 200 messages in
 the active session. Arrivals notify the transcript directly. The room still
 updates badges and membership, and reactions use their existing stream.
@@ -491,7 +500,7 @@ each reservation expires after an hour. Quota storage requires
 | --- | --- |
 | Invite opens no preview | Check code and host parsing, sign-in state and HTTP lookup. Check platform association separately using the [deployment guide](deployment.md). [Link tests](../app/test/invite_links_test.dart) cover local parsing. |
 | Preview opens but room stays connecting | Trace ticket issue and redemption, socket handshake and welcome arrival. Inspect current connection status and membership readiness in the [client lifecycle tests](../app/test/party_client_lifecycle_test.dart). |
-| Reconnected room ignores input | Confirm a new welcome arrived and the room is ready. Offline chat sends and missed broadcasts are not replayed. After eight silent seconds the chat says messages may be missing. The [chat reconnect integration test](../app/integration_server_test/chat_reconnect_e2e_test.dart) exercises recovery. |
+| Reconnected room ignores input | Confirm a new welcome arrived and the room is ready. Offline chat sends are not replayed. Missed chat is, for ten minutes. After a longer absence, or on an older server, the chat says messages may be missing. The [chat reconnect integration test](../app/integration_server_test/chat_reconnect_e2e_test.dart) exercises recovery. |
 | Video stalls while chat works | Inspect the local player's readiness, retry UI and playback snapshot. [Player retry tests](../app/test/party_player_retry_test.dart) cover recovery without replacing the party session. |
 | Drift seems large or implausibly good | Compare clock offset, best ping, sample span, gaps and corrections. Copy the report before changing title or host role. [Report tests](../app/test/sync_report_test.dart) cover the exported capture. |
 | Voice is absent, slow or silent | Check room policy, capability, membership, microphone permission, quota and measured setup stages. Then check peer transport and actual audio. [Timing tests](../app/test/voice_timing_test.dart) validate measurements. |

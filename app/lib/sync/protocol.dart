@@ -143,6 +143,12 @@ class ChatMessage {
     required this.text,
     required this.at,
   });
+  factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
+    id: j['id'] as String,
+    from: Member.fromJson(j['from'] as Map<String, dynamic>),
+    text: j['text'] as String,
+    at: (j['at'] as num).toInt(),
+  );
   final String id;
   final Member from;
   final String text;
@@ -210,6 +216,7 @@ sealed class ServerMessage {
           holds: j['holds'] == true,
           voiceCalls: j['sfu'] == true,
           matches: j['matches'] == true,
+          chatSince: (j['chatSince'] as num?)?.toInt(),
           serverNow: (j['now'] as num).toInt(),
         );
       case 'pong':
@@ -225,14 +232,12 @@ sealed class ServerMessage {
       case 'members':
         return MembersUpdate(members(j['members']), host: j['host'] as String?);
       case 'chat':
-        return ChatReceived(
-          ChatMessage(
-            id: j['id'] as String,
-            from: Member.fromJson(j['from'] as Map<String, dynamic>),
-            text: j['text'] as String,
-            at: (j['at'] as num).toInt(),
-          ),
-        );
+        return ChatReceived(ChatMessage.fromJson(j));
+      case 'missed':
+        return MissedChat([
+          for (final m in j['messages'] as List)
+            ChatMessage.fromJson(m as Map<String, dynamic>),
+        ]);
       case 'voice':
         return VoiceUpdate(peers(j['peers']));
       case 'sfu':
@@ -285,6 +290,7 @@ class Welcome extends ServerMessage {
     this.holds = false,
     this.voiceCalls = false,
     this.matches = false,
+    this.chatSince,
     required this.serverNow,
   });
   final Member you;
@@ -308,6 +314,10 @@ class Welcome extends ServerMessage {
 
   /// The server can keep each person's delay in a live match.
   final bool matches;
+
+  /// The room can replay all chat from this server time on, and does so in a
+  /// [MissedChat] right after this. Null for someone new or an older server.
+  final int? chatSince;
   final int serverNow;
 }
 
@@ -347,8 +357,17 @@ class MembersUpdate extends ServerMessage {
 }
 
 class ChatReceived extends ServerMessage {
-  const ChatReceived(this.message);
+  const ChatReceived(this.message, {this.replayed = false});
   final ChatMessage message;
+
+  /// Said while this phone was away.
+  final bool replayed;
+}
+
+/// Recent chat for someone returning, oldest first. Some may be known already.
+class MissedChat extends ServerMessage {
+  const MissedChat(this.messages);
+  final List<ChatMessage> messages;
 }
 
 /// A reaction from user [from] (sent to everyone, the sender too).
