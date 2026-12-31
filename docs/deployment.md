@@ -567,9 +567,10 @@ deletes its unsent reports and installation number from the phone, and the
 same happens before a new grant. Confirm the result after restart on a
 controlled build.
 
-Sentry needs a client address at build time:
-`--dart-define=SENTRY_DSN=...`. It can submit reports but not read them. Without
-it the app runs normally and leaves the Diagnostics switch out. The filters are `SentryDiagnostics.scrub`
+The Sentry client address is in `app/lib/build_config.dart`, for the project
+`yapcorn-app` (EU region, free plan: 5,000 errors a month, kept for 30 days, IP
+addresses not stored). It can submit reports but not read them. Build with
+`--dart-define=SENTRY_DSN=` to leave the Diagnostics switch out. The filters are `SentryDiagnostics.scrub`
 for Dart and `DiagnosticsBridge.scrub` for Android; a new field stays out of
 Dart reports until it is added there. R8 shortens Java and Kotlin names in a release build:
 keep `build/app/outputs/mapping/release/mapping.txt` with each candidate to read them.
