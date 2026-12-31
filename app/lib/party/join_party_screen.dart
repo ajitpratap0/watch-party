@@ -132,8 +132,12 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
       children: [
         ListRow(
           leading: IconTile(Icons.mic_off_rounded),
-          title: context.text.joinYoullJoinWithYourMicrophone,
-          subtitle: context.text.joinUnmuteFromTheRoomWhen,
+          title: widget.party.voiceOn
+              ? context.text.joinYoullJoinWithYourMicrophone
+              : context.text.joinVoiceIsOffInThis,
+          subtitle: widget.party.voiceOn
+              ? context.text.joinUnmuteFromTheRoomWhen
+              : null,
         ),
         if (_voice)
           ListRow(

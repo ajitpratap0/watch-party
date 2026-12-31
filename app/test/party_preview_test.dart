@@ -106,6 +106,14 @@ void main() {
           find.text('Voice is on in this room'),
           voiceOn ? findsOneWidget : findsNothing,
         );
+        expect(
+          find.text('Voice is off in this room'),
+          voiceOn ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.textContaining('nmute'),
+          voiceOn ? findsOneWidget : findsNothing,
+        );
         expect(tester.takeException(), isNull);
       });
     }
