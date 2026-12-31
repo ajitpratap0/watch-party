@@ -159,9 +159,9 @@ app.put("/api/me", async (c) => {
   const body = await c.req.json<{ name?: string }>().catch(() => ({}) as { name?: string });
   const name = cleanName(body.name);
   if (!name) return c.json({ error: "name_required" }, 400);
-  await c.env.DB.prepare("UPDATE user SET name = ?, updated_at = ? WHERE id = ?")
-    .bind(name, Date.now(), c.get("user").id)
-    .run();
+  // requireUser has set updated_at. Setting it again could undo the mark of a
+  // deletion that began meanwhile (see eraseAccount).
+  await c.env.DB.prepare("UPDATE user SET name = ? WHERE id = ?").bind(name, c.get("user").id).run();
   return c.json({ ...c.get("user"), name });
 });
 

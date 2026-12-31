@@ -117,8 +117,8 @@ class FirebasePushMessaging implements PushMessaging {
   @override
   Stream<String> get onTokenRefresh => _m.onTokenRefresh
       .asyncMap<String?>((token) async {
-        if (_deletion == null) return token;
-        // A deletion under way takes this token with it. Get the next one.
+        if (_deletion == null && !await _deletionOwed()) return token;
+        // A deletion still to finish takes this token with it. Get the next one.
         try {
           return await getToken();
         } catch (e) {
@@ -149,15 +149,18 @@ class FirebasePushMessaging implements PushMessaging {
   @override
   Future<void> finishTokenDeletion() async {
     if (_deletion case final pending?) return pending;
-    var owed = false;
+    if (await _deletionOwed()) await deleteToken();
+  }
+
+  Future<bool> _deletionOwed() async {
     try {
       final preferences = await SharedPreferences.getInstance();
-      owed = preferences.getBool(_deletionOwedKey) == true;
+      return preferences.getBool(_deletionOwedKey) == true;
     } catch (e) {
       // Storage trouble must not block registration.
       debugPrint('push: deletion history unavailable (${e.runtimeType})');
+      return false;
     }
-    if (owed) await deleteToken();
   }
 
   @override

@@ -121,6 +121,13 @@ void main() {
     await deleting;
     await pumpEventQueue();
     expect(tokens, ['first', 'device-token']);
+
+    // The same goes for one that failed and is still owed.
+    firebase.deleting = () async => throw StateError('offline');
+    await expectLater(messaging.deleteToken(), throwsStateError);
+    firebase.refreshes.add('doomed');
+    await pumpEventQueue();
+    expect(tokens, ['first', 'device-token']);
     await refreshed.cancel();
   });
 
