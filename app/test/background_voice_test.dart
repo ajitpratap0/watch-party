@@ -225,6 +225,53 @@ void main() {
     expect(calls.single.method, 'show');
   });
 
+  test('only returning to the app starts a running service again', () {
+    bool restarts() => (calls.last.arguments as Map)['restart'] as bool;
+    voice.connect();
+    expect(restarts(), isFalse);
+    leaveApp();
+    returnToApp();
+    expect(restarts(), isTrue);
+    voice.muted.value = true;
+    expect(restarts(), isFalse);
+  });
+
+  test('a call in another room makes the earlier one leave', () {
+    fakeAsync((async) {
+      final other = _Voice();
+      final otherBackground = BackgroundVoice(other);
+      voice.connect();
+      other.connect();
+      async.flushMicrotasks();
+      expect(voice.status.value, VoiceStatus.off);
+      expect(other.status.value, VoiceStatus.live);
+      expect(calls.map((c) => c.method), isNot(contains('stop')));
+      unawaited(tap('toggleMute'));
+      async.flushMicrotasks();
+      expect(other.muted.value, isTrue);
+      expect(voice.muted.value, isFalse);
+      otherBackground.dispose();
+      expect(calls.last.method, 'stop');
+    });
+  });
+
+  test('a call in another room ends the earlier one’s retries', () {
+    fakeAsync((async) {
+      final other = _Voice();
+      final otherBackground = BackgroundVoice(other);
+      voice.connect();
+      final before = voice.joins;
+      leaveApp();
+      voice.status.value = VoiceStatus.failed;
+      other.connect();
+      async.elapse(const Duration(minutes: 5));
+      expect(voice.joins, before);
+      expect(voice.wantsVoice, isFalse);
+      expect(calls.last.method, 'show');
+      otherBackground.dispose();
+    });
+  });
+
   test('closing the room stops the service', () {
     voice.connect();
     background.dispose();
