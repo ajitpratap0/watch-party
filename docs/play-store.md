@@ -43,6 +43,10 @@ Set them only when the statements are true of the deployed app. Reporting,
 blocking and account deletion must be live first, because the pages promise
 them.
 
+Two facts about Sentry are still open. Confirm both in the Sentry project and
+correct the privacy page before publishing it: how long Sentry keeps reports,
+and whether it stores IP addresses.
+
 ### Where each privacy statement comes from
 
 | Statement | Source |
