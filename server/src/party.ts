@@ -619,6 +619,8 @@ export class PartyRoom extends Server<Env> {
   async end(): Promise<void> {
     this.ended = true;
     const now = Date.now();
+    const live = this.voicePeers().map((p) => p.sessionId);
+    const sessions = [...(await this.ctx.storage.list({ prefix: SFU_KEY("") })).keys()].map((key) => key.slice(SFU_KEY("").length));
     for (const user of this.presentUserIds()) {
       this.ctx.waitUntil(presenceSafely(presenceLeave(this.env.DB, user, this.name, now)));
     }
@@ -634,6 +636,7 @@ export class PartyRoom extends Server<Env> {
     await this.ctx.storage.deleteAll();
     this.chatLog.clear();
     await this.ctx.storage.put("ended", true);
+    if (sessions.length) this.ctx.waitUntil(this.stopSessions([...new Set([...live, ...sessions])].slice(0, MAX_STOPPED_SESSIONS * MAX_MEMBERS)));
   }
 
   /** Say why, then close. Without state the socket is ignored from here on. */
@@ -671,10 +674,16 @@ export class PartyRoom extends Server<Env> {
       const owned = [...keys].filter(([, owner]) => owner === userId).map(([key]) => key.slice(SFU_KEY("").length));
       for (const id of owned) void this.ctx.storage.delete(SFU_KEY(id));
       const ids = [...new Set([...live, ...owned])].slice(0, MAX_STOPPED_SESSIONS);
-      await Promise.allSettled(ids.map((id) => this.sfu()?.stopSession(id)));
+      await this.stopSessions(ids);
     } catch (e) {
       console.error("stopping voice failed", e);
       report(this.env, this.ctx, "stop voice", e);
+    }
+  }
+
+  private async stopSessions(ids: string[]) {
+    for (let i = 0; i < ids.length; i += MAX_STOPPED_SESSIONS) {
+      await Promise.allSettled(ids.slice(i, i + MAX_STOPPED_SESSIONS).map((id) => this.sfu()?.stopSession(id)));
     }
   }
 
