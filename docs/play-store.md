@@ -51,7 +51,7 @@ and whether it stores IP addresses.
 
 | Statement | Source |
 | --- | --- |
-| Chat is relayed, not stored | `chat` case in [`party.ts`](../server/src/party.ts); phones keep the last 200 messages in memory |
+| Chat is deleted from the server within 10 minutes | `CHAT_KEEP_MS` in [`chat-log.ts`](../server/src/chat-log.ts); phones keep the last 200 messages in memory |
 | Calls are not recorded | [`sfu.ts`](../server/src/sfu.ts) only connects tracks |
 | Invite and call logs are short-lived | `invite_log` in [`push.ts`](../server/src/push.ts), [`voice-session-limit.ts`](../server/src/voice-session-limit.ts) |
 | Request logs last up to 7 days | `observability` in `wrangler.jsonc` and [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) |

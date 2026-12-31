@@ -43,10 +43,11 @@ class SpoilerGuard {
   static const _maxHeld = 300;
 
   /// Deliver [message] now or once this screen gets there.
-  void add(ServerMessage message, String from, double? theirs) {
+  /// A replayed one has waited since [at], on the same clock as [now].
+  void add(ServerMessage message, String from, double? theirs, {int? at}) {
     if (spoilerWait(_mine, theirs) == 0) return release(message);
     if (_held.length >= _maxHeld) _held.removeAt(0).timer?.cancel();
-    final held = _Held(message, from, now(), theirs);
+    final held = _Held(message, from, at ?? now(), theirs);
     _held.add(held);
     _schedule(held);
   }

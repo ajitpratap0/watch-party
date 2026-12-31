@@ -62,7 +62,7 @@ function privacy({ publisher, email }: PolicyOwner): string {
   const owner = escapeHtml(publisher);
   return `
 <p>${APP_NAME} lets friends watch together from their own phones. ${owner} runs it and decides how your data is used. This page lists what is collected, why, and how to remove it.</p>
-<p><strong>In short:</strong> no ads, no sale of data, no recording of calls, and chat is passed along without being saved on our server unless someone reports a message.</p>
+<p><strong>In short:</strong> no ads, no sale of data, no recording of calls, and chat is deleted from our server within 10 minutes unless someone reports a message.</p>
 
 <h2>What we collect and why</h2>
 ${table(
@@ -73,7 +73,7 @@ ${table(
     ["What the room is playing: title or video, position, who holds the remote and, in a live match, how far behind each person’s screen runs. For your own video file: the name the host gives it and its length. The file itself stays on your phone.", "To keep everyone at the same moment", "The latest state is kept with the room"],
     ["<strong>Off unless you turn it on, Android only:</strong> play state, position, playback speed and whether skipping is allowed, read from Netflix, JioHotstar or SonyLIV", "To keep that app in step with the room", "Checked on your phone while you follow. If you host, your play state and position become the room’s. If you’re a guest, your position is sent to the room about every 10 seconds and is not saved on our server."],
     ["Friends, friend code, the room you are in now and when you were last in one", "To show friends when you are watching. Accepted friends can see this.", "Until you remove the friend or delete your account"],
-    ["Chat messages and reactions", "To deliver them to people in the room", "Not saved on our server when delivered, unless someone reports a message. Phones in the room show recent messages until they leave."],
+    ["Chat messages and reactions", "To deliver them to people in the room, and to show anyone whose phone drops out what they missed", "Messages are kept on our server for up to 10 minutes, or longer if someone reports one. Reactions are not saved. Phones in the room show recent messages until they leave."],
     ["Voice, only while you are in a call with the microphone on", "To carry your voice to people in the room", "Not recorded"],
     ["Notification token for your phone", "To deliver invites, if you allow notifications", "Until you sign out, delete your account or the token expires"],
     ["Short logs of invites sent and calls joined", "To prevent spam and overuse", "Kept only to apply short limits, then cleared as the service is used"],
@@ -90,6 +90,7 @@ ${table(
 <ul>
 <li>reports about you, including your name and any reported message, for ${REPORT_RETENTION_DAYS} days from the report, so that deleting an account can’t hide abuse</li>
 <li>reports you made, for the same time, without your account ID</li>
+<li>messages you sent in a room you had just left, with your name, until they are 10 minutes old</li>
 <li>your random account ID for up to two days, so an old sign-in can’t bring the profile back</li>
 <li>that same ID, without your name, in a room someone else created, until that room ends</li>
 </ul>

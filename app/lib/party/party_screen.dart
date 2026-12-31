@@ -306,6 +306,8 @@ class _PartyScreenState extends State<_ActiveRoom> {
     _blocks.addListener(_onBlocks);
     unawaited(_loadBlocks());
     _roomFeedback = session.client.messages.listen(_onRoomFeedback);
+    // Closes with the session.
+    session.missedChat.listen(_confirmChat);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _checkHealth());
     // First time in a room: a good moment to ask for invite notifications.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -576,23 +578,26 @@ class _PartyScreenState extends State<_ActiveRoom> {
     }
   }
 
+  /// This only establishes that matching text is visible in the room.
+  /// The protocol cannot attribute a send to one of an account's sockets.
+  void _confirmChat(ChatMessage message) {
+    if (!_accountCurrent || message.from.id != session.me?.id) return;
+    final previous = _recoverableChats.indexWhere(
+      (text) => text.trim() == message.text,
+    );
+    if (previous != -1) {
+      setState(() => _recoverableChats.removeAt(previous));
+    } else if (_pendingChat != null && message.text == _pendingChat!.trim()) {
+      _chatDeadline?.cancel();
+      _pendingChat = null;
+    }
+  }
+
   void _onRoomFeedback(ServerMessage message) {
     if (!_accountCurrent) return;
     switch (message) {
       case ChatReceived():
-        // This only establishes that matching text is visible in the room.
-        // The protocol cannot attribute a send to one of an account's sockets.
-        if (message.message.from.id != session.me?.id) return;
-        final previous = _recoverableChats.indexWhere(
-          (text) => text.trim() == message.message.text,
-        );
-        if (previous != -1) {
-          setState(() => _recoverableChats.removeAt(previous));
-        } else if (_pendingChat != null &&
-            message.message.text == _pendingChat!.trim()) {
-          _chatDeadline?.cancel();
-          _pendingChat = null;
-        }
+        _confirmChat(message.message);
       case ServerError():
         if (message.code == ErrorCodes.roomFull ||
             RoomClosure.of(code: message.code) != null) {

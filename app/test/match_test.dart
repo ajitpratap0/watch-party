@@ -146,6 +146,41 @@ void main() {
       session.dispose();
     });
 
+    testWidgets('replayed chat waits only for what is left of the gap', (
+      tester,
+    ) async {
+      await open(tester);
+      // This phone's own clock is a minute behind the server's.
+      const server = 60000;
+      client.incoming.add(
+        Welcome(
+          you: _me,
+          host: 'ann',
+          state: _state(),
+          members: const [_ann, _bob, _me],
+          matches: true,
+          chatSince: 0,
+          serverNow: server,
+        ),
+      );
+      delays({'ann': 0, 'bob': 0, 'me': 10});
+      ChatMessage said(String text, int at) =>
+          ChatMessage(id: text, from: _ann, text: text, at: at);
+      client.incoming.add(
+        MissedChat([
+          said('Toss won', server - 30000),
+          said('OUT!', server - 4000),
+        ]),
+      );
+      expect(shown(), ['Toss won']);
+      expect(session.chat.single.at, server - 30000);
+      await tester.pump(const Duration(milliseconds: 7900));
+      expect(shown(), ['Toss won']);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(shown(), ['Toss won', 'OUT!']);
+      session.dispose();
+    });
+
     testWidgets('a new delay moves what is already waiting', (tester) async {
       await open(tester);
       delays({'ann': 0, 'me': 60});

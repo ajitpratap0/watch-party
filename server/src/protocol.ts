@@ -106,6 +106,13 @@ export type ClientMessage =
   /** A voice signalling call over this socket. The reply carries the same `id`. */
   | { t: "sfu"; id: number; op: VoiceOp; body: Record<string, unknown> };
 
+export interface ChatLine {
+  id: string;
+  from: Member;
+  text: string;
+  at: number;
+}
+
 /** Server → client */
 export type ServerMessage =
   | (RoomOptions & {
@@ -120,6 +127,8 @@ export type ServerMessage =
       sfu: true;
       /** The server understands "match"; older servers omit this. */
       matches: true;
+      /** This person was here before: a "missed" message follows with all chat since then. */
+      chatSince?: number;
       you: Member;
       host: string | null;
       state: PlaybackState;
@@ -130,7 +139,9 @@ export type ServerMessage =
   | { t: "pong"; c: number; s: number }
   | { t: "state"; state: PlaybackState; by: string }
   | { t: "members"; members: Member[]; host: string | null }
-  | { t: "chat"; id: string; from: Member; text: string; at: number }
+  | ({ t: "chat" } & ChatLine)
+  /** Recent chat for someone returning, oldest first. Their phone may already have some of it. */
+  | { t: "missed"; messages: ChatLine[] }
   | { t: "voice"; peers: VoicePeer[] }
   /** The answer to this connection's "sfu" call `id`, with an HTTP-style status. */
   | { t: "sfu"; id: number; status: number; body: Record<string, unknown> }
