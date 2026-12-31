@@ -48,6 +48,7 @@ void main() {
   Completer<void>? nativeStepResponse;
   Completer<void>? releaseTrackDisposal;
   Completer<void>? releaseStreamDisposal;
+  Completer<void>? releasePeerDisposal;
   Completer<void>? localTrackResponse;
   Completer<void>? requestingLocalTracks;
   var tokenDelay = Duration.zero;
@@ -161,6 +162,7 @@ void main() {
     nativeStepResponse = null;
     releaseTrackDisposal = null;
     releaseStreamDisposal = null;
+    releasePeerDisposal = null;
     localTrackResponse = null;
     requestingLocalTracks = null;
     failIce = false;
@@ -205,6 +207,9 @@ void main() {
             (_) async => null,
           );
           return {'peerConnectionId': 'timing-$peers'};
+        case 'peerConnectionDispose':
+          await releasePeerDisposal?.future;
+          return null;
         case 'trackDispose':
           await releaseTrackDisposal?.future;
           if (failTrackDisposal) {
@@ -1071,6 +1076,64 @@ void main() {
       );
       expect(announcements.where((a) => a.containsKey('sessionId')), isEmpty);
       expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
+    },
+  );
+
+  // Android gives its audio routing back when the last peer is disposed. Doing
+  // that after the next peer exists, or its capture began, would mute the call.
+  for (final reconnect in [false, true]) {
+    test(
+      'the next call waits for peer disposal, reconnect=$reconnect',
+      () async {
+        final disposal = releasePeerDisposal = Completer<void>();
+        Iterable<String> peerCalls() => nativeCalls
+            .where(
+              (c) => const {
+                'createPeerConnection',
+                'getUserMedia',
+                'peerConnectionClose',
+                'peerConnectionDispose',
+              }.contains(c.method),
+            )
+            .map((c) => c.method);
+        await voice.join();
+        await event('connected');
+        nativeCalls.clear();
+        final pending = <Future<void>>[];
+        if (reconnect) {
+          await event('failed');
+        } else {
+          pending
+            ..add(voice.leave())
+            ..add(voice.join());
+        }
+        await pumpEventQueue();
+        expect(peerCalls(), ['peerConnectionClose', 'peerConnectionDispose']);
+        disposal.complete();
+        await Future.wait(pending);
+        await pumpEventQueue();
+        expect(peerCalls(), [
+          'peerConnectionClose',
+          'peerConnectionDispose',
+          'createPeerConnection',
+          'getUserMedia',
+        ]);
+        expect(voice.status.value, VoiceStatus.live);
+      },
+    );
+  }
+
+  test(
+    'joining leaves the choice of headphones or speaker to Android',
+    () async {
+      await voice.join();
+      await event('connected');
+      expect(
+        nativeCalls.map((c) => c.method.toLowerCase()),
+        everyElement(
+          isNot(anyOf(contains('speaker'), contains('audiooutput'))),
+        ),
+      );
     },
   );
 
