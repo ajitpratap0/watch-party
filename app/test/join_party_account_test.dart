@@ -198,7 +198,7 @@ void main() {
         expect(find.text('Invited room').hitTestable(), findsOneWidget);
         expect(find.text('Room ABCDEFGH').hitTestable(), findsOneWidget);
         expect(find.text('Join watch room').hitTestable(), findsOneWidget);
-        final instructions = find.textContaining('Press Play yourself');
+        final instructions = find.textContaining('press Play yourself');
         await tester.ensureVisible(instructions);
         await tester.pumpAndSettle();
         expect(instructions.hitTestable(), findsOneWidget);
@@ -240,7 +240,7 @@ void main() {
       expect(find.text('Invited room'), findsOneWidget);
       expect(find.text('host'), findsNothing);
       expect(find.textContaining('Hosted by'), findsNothing);
-      expect(find.textContaining('Press Play yourself'), findsOneWidget);
+      expect(find.textContaining('press Play yourself'), findsOneWidget);
       expect(find.textContaining('microphone off'), findsOneWidget);
       expect(find.text('Voice is on in this room'), findsNothing);
       final leave = find.byTooltip('Back');

@@ -9,13 +9,13 @@ import 'package:watch_party/profile/profile_screen.dart';
 import 'support/harness.dart';
 
 class _User implements User {
-  _User(this.uid);
+  _User(this.uid, {this.isAnonymous = false});
   @override
   final String uid;
   @override
   String get displayName => uid;
   @override
-  bool get isAnonymous => false;
+  final bool isAnonymous;
   @override
   String get email => '$uid@example.test';
   @override
@@ -23,10 +23,11 @@ class _User implements User {
 }
 
 class _Firebase extends Fake implements FirebaseAuth {
-  _Firebase({required this.fails});
+  _Firebase({required this.fails, bool guest = false})
+    : currentUser = _User('alice', isAnonymous: guest);
   final bool fails;
   @override
-  User? currentUser = _User('alice');
+  User? currentUser;
   @override
   Stream<User?> userChanges() => const Stream.empty();
   @override
@@ -195,6 +196,28 @@ void main() {
       tester.getSemantics(title).getSemanticsData().flagsCollection.isToggled,
       Tristate.isTrue,
     );
+  });
+
+  testWidgets('a guest is asked before signing out', (tester) async {
+    final auth = AuthService(auth: _Firebase(fails: false, guest: true));
+    await tester.pumpWidget(
+      app(await testPrefs(), ProfileScreen(auth: auth, api: fakeApi())),
+    );
+    Future<void> ask() async {
+      await tester.scrollUntilVisible(find.text('Sign out'), 300);
+      await tester.tap(find.text('Sign out'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign out of this guest account?'), findsOneWidget);
+    }
+
+    await ask();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(auth.user, isNotNull);
+    await ask();
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
+    await tester.pumpAndSettle();
+    expect(auth.user, isNull);
   });
 
   for (final fails in [false, true]) {

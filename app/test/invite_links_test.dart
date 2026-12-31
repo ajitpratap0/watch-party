@@ -248,7 +248,7 @@ void main() {
         expect(find.text('Join watch room'), findsOneWidget);
         if (service != 'YouTube') {
           expect(find.textContaining('YouTube'), findsNothing);
-          expect(find.textContaining('countdown'), findsWidgets);
+          expect(find.textContaining('press Play yourself'), findsWidgets);
           expect(find.textContaining('Account linked'), findsNothing);
           expect(find.text('Connect $service'), findsNothing);
         }
