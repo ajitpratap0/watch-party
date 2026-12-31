@@ -64,8 +64,8 @@ class MainActivity : FlutterActivity() {
 
     private fun showShareFeedback(result: ShareResult) {
         val message = when (result) {
-            ShareResult.REJECTED -> "Share one Netflix title link."
-            ShareResult.SIGNED_OUT -> "Sign in to Yapcorn and share the title again."
+            ShareResult.REJECTED -> getString(R.string.share_rejected)
+            ShareResult.SIGNED_OUT -> getString(R.string.share_signed_out)
             else -> return
         }
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
@@ -159,10 +159,10 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val channel = NotificationChannel(
             INVITE_CHANNEL_ID,
-            "Party invites",
+            getString(R.string.invites_channel),
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "When friends invite you to a watch party"
+            description = getString(R.string.invites_channel_about)
         }
         getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
     }

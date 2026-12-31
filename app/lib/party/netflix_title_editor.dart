@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../apps/companion.dart';
 import '../sync/protocol.dart' show maxTitleLength;
 import '../ui/glass.dart';
@@ -60,13 +61,12 @@ class NetflixTitleController extends ChangeNotifier {
 
   String? get _labelError {
     if (_title.text.trim().isEmpty && _submitted) {
-      return 'Add what you’re watching on Netflix.';
+      return appText.netflixAddWhatYoureWatchingOn;
     }
     if (_label.length > maxTitleLength) {
-      return 'Shorten the title and episode to $maxTitleLength characters '
-          'combined. Some symbols count as two.';
+      return appText.netflixShortenTheTitleAndEpisode(maxTitleLength);
     }
-    if (_url.hasMatch(_label)) return 'Put links in the link field only.';
+    if (_url.hasMatch(_label)) return appText.netflixPutLinksInTheLink;
     return null;
   }
 
@@ -176,7 +176,7 @@ class NetflixTitleEditor extends StatelessWidget {
         final episode = field(
           'episode',
           draft._episode,
-          'Episode (optional)',
+          context.text.netflixEpisodeOptional,
           'S2 E3',
           Icons.tv_rounded,
           capitalize: true,
@@ -184,7 +184,7 @@ class NetflixTitleEditor extends StatelessWidget {
         final time = field(
           'position',
           draft._time,
-          'Start at (optional)',
+          context.text.netflixStartAtOptional,
           '00:00',
           Icons.schedule_rounded,
         );
@@ -196,8 +196,8 @@ class NetflixTitleEditor extends StatelessWidget {
               field(
                 'title',
                 draft._title,
-                'What are you watching?',
-                'Show or movie',
+                context.text.commonWhatAreYouWatching,
+                context.text.netflixShowOrMovie,
                 Icons.movie_outlined,
                 capitalize: true,
               ),
@@ -226,23 +226,23 @@ class NetflixTitleEditor extends StatelessWidget {
               if (labelError == null &&
                   draft._submitted &&
                   draft._position == null)
-                error('Enter mm:ss or h:mm:ss up to 48:00:00.')
+                error(context.text.commonEnterMmSsOrH)
               else
-                const HelperText('Start at takes mm:ss or h:mm:ss.'),
+                HelperText(context.text.netflixStartAtTakesMmSs),
               gap,
               field(
                 'link',
                 draft._link,
-                'Netflix link (optional)',
+                context.text.netflixNetflixLinkOptional,
                 'netflix.com/title/…',
                 Icons.link_rounded,
               ),
               HelperText(
                 ref != null
-                    ? 'netflix.com/title/$ref\nCheck the episode in Netflix.'
+                    ? context.text.netflixNetflixComTitleIdCheck(ref)
                     : link.isEmpty
-                    ? 'No link? Everyone can search by title on Netflix.'
-                    : 'Link unrecognized. Search by title on Netflix instead.',
+                    ? context.text.netflixNoLinkEveryoneCanSearch
+                    : context.text.netflixLinkUnrecognizedSearchByTitle,
               ),
             ],
           ),

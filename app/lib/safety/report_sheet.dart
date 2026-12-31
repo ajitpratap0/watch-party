@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import '../sync/protocol.dart';
 import '../theme/syncroom.dart';
@@ -20,14 +21,14 @@ class ReportSheet extends StatefulWidget {
   final String? message;
 
   /// Server REPORT_REASONS, in the order people see them.
-  static const reasons = {
-    'harassment': 'Harassment or bullying',
-    'hate': 'Hate speech',
-    'sexual': 'Sexual content',
-    'child_safety': 'A child may be at risk',
-    'violence': 'Violence or threats',
-    'spam': 'Spam or scam',
-    'other': 'Something else',
+  static Map<String, String> get reasons => {
+    'harassment': appText.reportHarassment,
+    'hate': appText.reportHate,
+    'sexual': appText.reportSexual,
+    'child_safety': appText.reportChildSafety,
+    'violence': appText.reportViolence,
+    'spam': appText.reportSpam,
+    'other': appText.reportOther,
   };
 
   @override
@@ -51,7 +52,7 @@ class _ReportSheetState extends State<ReportSheet> {
     if (_busy) return;
     final reason = _reason;
     if (reason == null) {
-      setState(() => _error = 'Choose a reason first');
+      setState(() => _error = appText.reportChooseAReasonFirst);
       return;
     }
     setState(() {
@@ -71,10 +72,9 @@ class _ReportSheetState extends State<ReportSheet> {
       setState(() {
         _busy = false;
         _error = switch (e) {
-          ApiException(status: 429) =>
-            'You’ve sent a lot of reports today. Try again tomorrow.',
-          ApiException(status: 404) => 'That account no longer exists.',
-          _ => 'Couldn’t send the report. Check your connection and try again.',
+          ApiException(status: 429) => appText.reportYouveSentALotOf,
+          ApiException(status: 404) => appText.commonThatAccountNoLongerExists,
+          _ => appText.reportCouldntSendTheReportCheck,
         };
       });
       return;
@@ -95,11 +95,13 @@ class _ReportSheetState extends State<ReportSheet> {
       children: [
         SheetHeader(
           widget.message == null
-              ? 'Report ${widget.person.name}'
-              : 'Report message from ${widget.person.name}',
+              ? context.text.commonReportName(widget.person.name)
+              : context.text.reportReportMessageFromName(widget.person.name),
           note: widget.message == null
-              ? 'The Yapcorn team sees this report. ${widget.person.name} isn’t told.'
-              : 'The Yapcorn team sees this report and the message. ${widget.person.name} isn’t told.',
+              ? context.text.reportTheYapcornTeamSeesThis(widget.person.name)
+              : context.text.reportTheYapcornTeamSeesThisReport(
+                  widget.person.name,
+                ),
         ),
         if (widget.message case final message?) ...[
           const SizedBox(height: SyncRoom.gutterLg),
@@ -133,12 +135,9 @@ class _ReportSheetState extends State<ReportSheet> {
           ),
         ),
         if (_reason == 'child_safety')
-          Text(
-            'If someone is in danger now, contact your local police too.',
-            style: muted,
-          ),
+          Text(context.text.reportIfSomeoneIsInDanger, style: muted),
         const SizedBox(height: SyncRoom.gutterLg),
-        const FieldLabel('What happened? (optional)'),
+        FieldLabel(context.text.reportWhatHappenedOptional),
         TextField(
           controller: _details,
           enabled: !_busy,
@@ -146,8 +145,8 @@ class _ReportSheetState extends State<ReportSheet> {
           maxLines: 4,
           maxLength: _maxDetails,
           textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(
-            hintText: 'Anything that helps us understand',
+          decoration: InputDecoration(
+            hintText: context.text.reportAnythingThatHelpsUsUnderstand,
           ),
         ),
         if (_error != null)
@@ -157,7 +156,7 @@ class _ReportSheetState extends State<ReportSheet> {
           ),
         const SizedBox(height: SyncRoom.gutterMd),
         PrimaryPill(
-          label: 'Send report',
+          label: context.text.reportSendReport,
           icon: Icons.flag_outlined,
           busy: _busy,
           onPressed: _send,

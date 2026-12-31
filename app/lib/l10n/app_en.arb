@@ -1,11 +1,1962 @@
 {
   "@@locale": "en",
-  "tabHome": "Home",
-  "tabFriends": "Friends",
+  "accountErrorCheckYourConnectionAndTry": "Check your connection and try again.",
+  "accountErrorChooseTheGoogleAccountYoure": "Choose the Google account you’re signed in with.",
+  "accountErrorPleaseSignInAgainTo": "Please sign in again to continue.",
+  "accountErrorSomethingWentWrongPleaseTry": "Something went wrong. Please try again.",
+  "accountErrorThatGoogleAccountIsAlready": "That Google account is already linked to another account.",
+  "accountErrorTooManyAttemptsPleaseWait": "Too many attempts. Please wait and try again.",
+  "accountRoomGuardYourAccountChangedReopenThe": "Your account changed. Reopen the room to continue.",
+  "accountRoomGuardYourAccountChangedReopenTheRoom": "Your account changed. Reopen the room to join.",
+  "appBlurbAppleTv": "Apple originals and films",
+  "appBlurbCricbuzz": "Live cricket in the Gulf",
+  "appBlurbDisneyPlus": "Disney, Pixar, Marvel and Star Wars",
+  "appBlurbFile": "Everyone opens their own copy",
+  "appBlurbHboMax": "HBO series, films and specials",
+  "appBlurbJioHotstar": "Cricket, Disney and Indian originals",
+  "appBlurbKayo": "Live cricket and other sport in Australia",
+  "appBlurbNetflix": "Movies, series and specials",
+  "appBlurbNow": "Sky shows and live sport passes",
+  "appBlurbOsnPlus": "HBO, Arabic and Turkish series",
+  "appBlurbPrimeVideo": "Movies, series and live sport",
+  "appBlurbShahid": "Arabic series, films and live TV",
+  "appBlurbSkyGo": "Sky channels and live sport",
+  "appBlurbSonyLiv": "Live football, cricket & originals",
+  "appBlurbStarzPlay": "Series, films and live sport in the Gulf",
+  "appBlurbWillow": "Live cricket in the US and Canada",
+  "appBlurbYoutube": "Plays right inside Yapcorn",
+  "appBlurbZee5": "Movies, regional shows & live TV",
+  "appOwnVideo": "Your own video",
+  "appsAppsUsedThereAreListed": "Apps used there are listed first. You can still pick any app.",
+  "appsMoreAppsToSave": "More apps to save",
+  "appsPlayInYourOwnApp": "Play in your own app",
+  "appsPlaysInsideYapcorn": "Plays inside Yapcorn",
+  "appsPopularInOtherCountries": "Popular in other countries",
+  "appsRemoveAppFromSavedApps": "Remove {app} from saved apps",
+  "@appsRemoveAppFromSavedApps": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "appsSaveAppOnThisPhone": "Save {app} on this phone",
+  "@appsSaveAppOnThisPhone": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "appsSaveAShortcut": "Save a shortcut",
+  "appsSaveAShortcutOnThis": "Save a shortcut on this phone without connecting a streaming account. Each person needs their own subscription where required.",
+  "appsSavedOnThisPhone": "Saved on this phone",
+  "appsShowAppsFor": "Show apps for",
+  "appsYapcornNeverAsksForYour": "Yapcorn never asks for your streaming passwords.",
+  "appsYoutubePlaysHereForOther": "YouTube plays here. For other services, use the shared countdown and press Play in your own app.",
+  "appUnknown": "Another app",
+  "@appUnknown": {
+    "description": "Stands in for a streaming service this build does not know."
+  },
+  "autoSyncCatchingUpWithTheRoom": "Catching up with the room…",
+  "autoSyncContinue": "Continue",
+  "autoSyncFollowMyApp": "Follow my {app}",
+  "@autoSyncFollowMyApp": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "autoSyncFollowNameOnThisPhone": "Follow {name} on this phone?",
+  "@autoSyncFollowNameOnThisPhone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "autoSyncInSyncWithTheRoom": "In sync with the room.",
+  "autoSyncJumpToTheRoom": "Jump to the room",
+  "autoSyncMovingTheRoomToYou": "Moving the room to you…",
+  "autoSyncNameDidntRespondUseIts": "{name} didn’t respond. Use its own controls.",
+  "@autoSyncNameDidntRespondUseIts": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "autoSyncNameIsntSharingItsPosition": "{name} isn’t sharing its position.",
+  "@autoSyncNameIsntSharingItsPosition": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "autoSyncNameIsReadyItStarts": "{name} is ready. It starts with the countdown.",
+  "@autoSyncNameIsReadyItStarts": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "autoSyncNameIsReadyStartThe": "{name} is ready. Start the countdown.",
+  "@autoSyncNameIsReadyStartThe": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "autoSyncNotificationAccessIsOffSo": "Notification access is off, so the room can’t follow {app}.",
+  "@autoSyncNotificationAccessIsOffSo": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "autoSyncNotNow": "Not now",
+  "autoSyncOpenSettingsAndSearchFor": "Open Settings and search for “notification access”",
+  "autoSyncOpenTheTitleInName": "Open the title in {name} to begin.",
+  "@autoSyncOpenTheTitleInName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "autoSyncSettings": "Settings",
+  "autoSyncStopFollowingApp": "Stop following {app}",
+  "@autoSyncStopFollowingApp": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "autoSyncTheRoomCanThenPause": "The room can then pause and play {name} here. If you’re the host, pausing or skipping in {name} does the same for everyone. Guests share their position in the title with the room.\n\nAndroid allows this only with notification access. Yapcorn doesn’t read your notifications. It checks play, pause and time in the streaming apps it supports.\n\nYour phone will warn that this access can include your messages. On Xiaomi, Redmi and POCO phones it’s a full-screen warning with a box to tick. If you’d rather not, the countdown works without it.",
+  "@autoSyncTheRoomCanThenPause": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "autoSyncTheRoomIsFollowingYour": "The room is following your {name}.",
+  "@autoSyncTheRoomIsFollowingYour": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "autoSyncTheRoomIsPaused": "The room is paused",
+  "autoSyncTheRoomIsPausedYour": "The room is paused. Your {name} is playing.",
+  "@autoSyncTheRoomIsPausedYour": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "autoSyncTheRoomIsPlayingYour": "The room is playing. Your {name} is paused.",
+  "@autoSyncTheRoomIsPlayingYour": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "autoSyncThisLooksLikeLiveTv": "This looks like live TV. Pause and play are shared, times aren’t.",
+  "autoSyncWaitingForNameItMay": "Waiting for {name}. It may be showing an ad.",
+  "@autoSyncWaitingForNameItMay": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "autoSyncYouAndTheRoomAre": "You and the room are far apart. Check that it’s the same episode.",
+  "backgroundVoiceConnectingVoice": "Connecting voice…",
+  "backgroundVoiceReconnectingVoice": "Reconnecting voice…",
+  "backgroundVoiceYoureInVoice": "You’re in voice",
+  "backgroundVoiceYoureMuted": "You’re muted",
+  "backgroundVoiceYourMicrophoneIsOn": "Your microphone is on",
+  "blockedBlockedPeopleCantAddYou": "Blocked people can’t add you or join rooms you create. You don’t see their messages or hear them.",
+  "blockedCouldntLoadTryAgain": "Couldn’t load. Try again",
+  "blockedCouldntUnblockTryAgain": "Couldn’t unblock. Try again.",
+  "blockedUnblock": "Unblock",
+  "blockedYouHaventBlockedAnyone": "You haven’t blocked anyone.",
+  "catchUpCatchUpPrivately": "Catch up privately",
+  "catchUpElapsedTime": "Elapsed time",
+  "catchUpMaximum480000": "Maximum 48:00:00",
+  "catchUpMmSsOrHMm": "mm:ss or h:mm:ss",
+  "catchUpNewTarget": "New target",
+  "catchUpOnlyYouSeeThisThe": "Only you see this. The room clock stays the same.",
+  "catchUpPressIn": "Press play in {seconds, plural, =1{1 second} other{{seconds} seconds}}",
+  "@catchUpPressIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "catchUpPressPlayNow": "Press play now",
+  "catchUpPreviewPosition": "Preview {position}",
+  "@catchUpPreviewPosition": {
+    "placeholders": {
+      "position": {
+        "type": "String"
+      }
+    }
+  },
+  "catchUpReconnectingYourEditIsStill": "Reconnecting. Your edit is still here.",
+  "catchUpSeekToThisTimeIn": "Seek to this time in {service}",
+  "@catchUpSeekToThisTimeIn": {
+    "placeholders": {
+      "service": {
+        "type": "String"
+      }
+    }
+  },
+  "catchUpSetTime": "Set time",
+  "catchUpStartingTime": "Starting time",
+  "catchUpStayPausedUntilTheHost": "Stay paused until the host starts the room clock.",
+  "catchUpTheHostOrTitleChanged": "The host or title changed. Return to the room to continue.",
+  "catchUpThisPausesTheRoomClock": "This pauses the room clock. Set {service} to the same time.",
+  "@catchUpThisPausesTheRoomClock": {
+    "placeholders": {
+      "service": {
+        "type": "String"
+      }
+    }
+  },
+  "catchUpThisTargetHasExpired": "This target has expired.",
+  "catchUpTimeUnconfirmedCheckTheRoom": "Time unconfirmed. Check the room and try again.",
+  "catchUpTypeItAs421842": "Type it as 4218, 42:18 or 1:02:03. Only you see this until you share it.",
+  "catchUpUseMinutesAndSecondsFrom": "Use minutes and seconds from 00 to 59. Maximum 48:00:00.",
+  "catchUpUseTime": "Use time",
+  "catchUpWaitingForRoom": "Waiting for room…",
+  "catchUpWaitingForTheRoomClock": "Waiting for the room clock…",
+  "catchUpYourTime": "Your time",
+  "commonBack": "Back",
+  "commonBlockedPeople": "Blocked people",
+  "commonCancel": "Cancel",
+  "commonChangeTitle": "Change title",
+  "commonChangeWhereYoureWatching": "Change where you’re watching",
+  "commonClose": "Close",
+  "commonCouldntOpenAppOnThis": "Couldn’t open {app} on this device",
+  "@commonCouldntOpenAppOnThis": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "commonCouldntReachYapcornTryAgain": "Couldn’t reach Yapcorn. Try again.",
+  "commonCountWatching": "{count} watching",
+  "@commonCountWatching": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "commonDone": "Done",
+  "commonEdit": "Edit",
+  "commonEnterMmSsOrH": "Enter mm:ss or h:mm:ss up to 48:00:00.",
+  "commonGuest": "Guest",
+  "commonInviteFriends": "Invite friends",
+  "commonJoin": "Join",
+  "commonJoiningRoom": "Joining {room}",
+  "@commonJoiningRoom": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "commonJustNow": "just now",
+  "commonLinkGoogle": "Link Google",
+  "commonLiveMatch": "Live match",
+  "commonLoadForEveryone": "Load for everyone",
+  "commonMatchingClocks": "Matching clocks…",
+  "commonNameYou": "{name} (you)",
+  "@commonNameYou": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "commonOpenApp": "Open {app}",
+  "@commonOpenApp": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "commonPasteAYoutubeLink": "Paste a YouTube link",
+  "commonPaused": "Paused",
+  "commonPauseForEveryone": "Pause for everyone",
+  "commonPeopleAndSafety": "People and safety",
+  "commonPlaysHereInYapcorn": "Plays here in Yapcorn",
+  "commonRecentRooms": "Recent rooms",
+  "commonReconnecting": "Reconnecting…",
+  "commonReconnectingTryAgainWhenConnected": "Reconnecting. Try again when connected.",
+  "commonRemove": "Remove",
+  "commonRemoveName": "Remove {name}?",
+  "@commonRemoveName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "commonReportName": "Report {name}",
+  "@commonReportName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "commonReviewNetflixLink": "Review Netflix link",
+  "commonRoomCode": "Room {code}",
+  "@commonRoomCode": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "commonSecondsSBehind": "{seconds}s behind",
+  "@commonSecondsSBehind": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "commonSetStartingTime": "Set starting time",
+  "commonShareTitle": "Share title",
+  "commonThatAccountNoLongerExists": "That account no longer exists.",
+  "commonTheRoomChanged": "The room changed",
+  "commonUnblockName": "Unblock {name}",
+  "@commonUnblockName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "commonWatchParty": "Watch party",
+  "commonWatchTogether": "Watch together",
+  "commonWhatAreYouWatching": "What are you watching?",
+  "commonYou": "You",
+  "companionBeforeReconnectAge": "Before reconnect · {age}",
+  "@companionBeforeReconnectAge": {
+    "placeholders": {
+      "age": {
+        "type": "String"
+      }
+    }
+  },
+  "companionCancelCountdown": "Cancel countdown",
+  "companionCatchUp": "Catch up",
+  "companionChooseATimeUpTo": "Choose a time up to 48:00:00.",
+  "companionCountdownStartedPlayAtTime": "Countdown started. Play at {time} local time.",
+  "@companionCountdownStartedPlayAtTime": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "companionCountWatchingOnApp": "{count} watching on {app}",
+  "@companionCountWatchingOnApp": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "companionEditManualTime": "Edit manual time",
+  "companionEveryoneControlsTheirOwnNetflix": "Everyone controls their own Netflix player.",
+  "companionGetReady": "Get ready",
+  "companionHideMyTime": "Hide my time",
+  "companionHoursHMinutesMAgo": "{hours}h {minutes}m ago",
+  "@companionHoursHMinutesMAgo": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "companionImHere": "I’m here",
+  "companionInApp": "in {app}",
+  "@companionInApp": {
+    "description": "Fills in “where” in messages such as “Press play {where} now.”",
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "companionInSync": "in sync",
+  "companionMatchImAtToScreen": "Match “I’m at” to {screen} if they differ.",
+  "@companionMatchImAtToScreen": {
+    "placeholders": {
+      "screen": {
+        "type": "String"
+      }
+    }
+  },
+  "companionMatchImAtToScreenThen": "Match “I’m at” to {screen}, then start the countdown.",
+  "@companionMatchImAtToScreenThen": {
+    "placeholders": {
+      "screen": {
+        "type": "String"
+      }
+    }
+  },
+  "companionMatchPlayerToTheHost": "Match {player} to the host clock.",
+  "@companionMatchPlayerToTheHost": {
+    "placeholders": {
+      "player": {
+        "type": "String"
+      }
+    }
+  },
+  "companionMatchYourTimeThenCount": "Match your time, then count everyone in.",
+  "companionMinutesMSecondsSAgo": "{minutes}m {seconds}s ago",
+  "@companionMinutesMSecondsSAgo": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "companionMyTime": "My time",
+  "companionNetflixOptions": "Netflix options",
+  "companionOlderReportAge": "Older report · {age}",
+  "@companionOlderReportAge": {
+    "placeholders": {
+      "age": {
+        "type": "String"
+      }
+    }
+  },
+  "companionOnScreen": "on {screen}",
+  "@companionOnScreen": {
+    "description": "Fills in “where” in messages such as “Press play {where} now.”",
+    "placeholders": {
+      "screen": {
+        "type": "String"
+      }
+    }
+  },
+  "companionPauseNetflixAtPositionThen": "Pause Netflix at {position}, then count everyone in.",
+  "@companionPauseNetflixAtPositionThen": {
+    "placeholders": {
+      "position": {
+        "type": "String"
+      }
+    }
+  },
+  "companionPauseNetflixHereWhenYoure": "Pause Netflix here when you’re ready.",
+  "companionPausePlayerAtPositionWait": "Pause {player} at {position}. Wait for the countdown.",
+  "@companionPausePlayerAtPositionWait": {
+    "placeholders": {
+      "player": {
+        "type": "String"
+      },
+      "position": {
+        "type": "String"
+      }
+    }
+  },
+  "companionPlay": "Play!",
+  "companionPlaying": "Playing",
+  "companionPlayingOnScreen": "Playing on {screen}",
+  "@companionPlayingOnScreen": {
+    "placeholders": {
+      "screen": {
+        "type": "String"
+      }
+    }
+  },
+  "companionPlayWhereNow": "Play {where} now",
+  "@companionPlayWhereNow": {
+    "placeholders": {
+      "where": {
+        "type": "String"
+      }
+    }
+  },
+  "companionPressPlayAtTimeLocal": "Press play at {time} local time.\nKeep {player} paused at {position} until then.",
+  "@companionPressPlayAtTimeLocal": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      },
+      "player": {
+        "type": "String"
+      },
+      "position": {
+        "type": "String"
+      }
+    }
+  },
+  "companionPressPlayInNetflixWhen": "Press play in Netflix when the countdown ends.",
+  "companionPressPlayWhereNow": "Press play {where} now.",
+  "@companionPressPlayWhereNow": {
+    "placeholders": {
+      "where": {
+        "type": "String"
+      }
+    }
+  },
+  "companionPressPlayWhereWhenThe": "Press play {where} when the countdown ends.",
+  "@companionPressPlayWhereWhenThe": {
+    "placeholders": {
+      "where": {
+        "type": "String"
+      }
+    }
+  },
+  "companionReportedAge": "Reported {age}",
+  "@companionReportedAge": {
+    "placeholders": {
+      "age": {
+        "type": "String"
+      }
+    }
+  },
+  "companionReportTimeUnavailable": "Report time unavailable",
+  "companionSecondsSAgo": "{seconds}s ago",
+  "@companionSecondsSAgo": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "companionShareAgain": "Share again",
+  "companionShareYourAdjustedPositionIn": "Share your adjusted position in the streaming app",
+  "companionSpanAhead": "{span} ahead",
+  "@companionSpanAhead": {
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "companionSpanBehind": "{span} behind",
+  "@companionSpanBehind": {
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "companionStart321": "Start 3-2-1",
+  "companionStart321From": "Start 3-2-1 from {position}",
+  "@companionStart321From": {
+    "placeholders": {
+      "position": {
+        "type": "String"
+      }
+    }
+  },
+  "companionTimesCantGoPast48": "Times can’t go past 48:00:00.",
+  "companionUpdateThisAppToOpen": "Update this app to open the title from here. Ask the host where to watch.",
+  "companionWaitingForTheRoomClock": "Waiting for the room clock before matching playback.",
+  "companionYoureInSyncWithThe": "You’re in sync with the host",
+  "companionYoureSpanAheadPauseFor": "You’re {span} ahead, pause for {span}",
+  "@companionYoureSpanAheadPauseFor": {
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "companionYoureSpanBehindSkipAhead": "You’re {span} behind, skip ahead {span}",
+  "@companionYoureSpanBehindSkipAhead": {
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "companionYourLaptop": "your laptop",
+  "@companionYourLaptop": {
+    "description": "Used inside sentences, such as Match “I’m at” to your laptop."
+  },
+  "companionYourManualTime": "your manual time",
+  "@companionYourManualTime": {
+    "description": "The target in “Add 5 seconds to {target}”."
+  },
+  "companionYourTimeInService": "Your time in {service}",
+  "@companionYourTimeInService": {
+    "placeholders": {
+      "service": {
+        "type": "String"
+      }
+    }
+  },
+  "companionYourTv": "your TV",
+  "@companionYourTv": {
+    "description": "Used inside sentences, such as Match “I’m at” to your TV."
+  },
+  "createAddANameForThe": "Add a name for the video.",
+  "createAddATitleToLaunch": "Add a title to launch. Everyone presses Play in Netflix when the countdown ends.",
+  "createAddTheMatchYoureWatching": "Add the match you’re watching.",
+  "createAddWhatYoureWatchingOn": "Add what you’re watching on {app}.",
+  "@createAddWhatYoureWatchingOn": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "createAnyoneWithThisLinkOr": "Anyone with this link or code can join. Friends can choose Join with code on Home.",
+  "createAppLinkOptional": "{app} link (optional)",
+  "@createAppLinkOptional": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "createChangeApp": "Change app",
+  "createChatWaitsForSlowerScreens": "Chat waits for slower screens",
+  "createChooseTheVideoYouWant": "Choose the video you want to watch.",
+  "createCodeNote": "Anyone with the room code can join. Share it only with people you trust.",
+  "createCodeNoteLocks": "Anyone with the room code can join. Share it only with people you trust. Invite locks the app, room name, voice and chat.",
+  "createCopyRoomCode": "Copy room code",
+  "createCouldntConfirmTheRoomRetry": "Couldn’t confirm the room. Retry here with the same settings. Older servers may create another room.",
+  "createCouldntOpenARoomTry": "Couldn’t open a room. Try again.",
+  "createCountdownInYourOwnApp": "Countdown in your own app",
+  "createCreatingYourRoomAppName": "Creating your room. App, name and modes are locked.",
+  "createEGMumbaiVChennai": "e.g. Mumbai v Chennai",
+  "createEGPanchayatS3E1": "e.g. Panchayat S3 E1",
+  "createEnterAValidYoutubeLink": "Enter a valid YouTube link or video ID, or leave it blank.",
+  "createEveryonePressesPlayWhenThe": "Everyone presses Play when the countdown ends.",
+  "createInvite": "Invite",
+  "createInviteToWatchParty": "Invite to watch party",
+  "createLaunchWatchRoom": "Launch watch room",
+  "createLiveChat": "Live chat",
+  "createMessagesAndReactions": "Messages and reactions",
+  "createMoreApps": "More apps",
+  "createNameSWatchParty": "{name}’s watch party",
+  "@createNameSWatchParty": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "createNetflixLink": "Netflix link",
+  "createPlaysHere": "Plays here",
+  "createRoomCodeCopied": "Room code copied",
+  "createRoomDetails": "Room details",
+  "createRoomName": "Room name",
+  "createRoomSettingsAreSavedYou": "Room settings are saved. You can still choose what to watch.",
+  "createRoomsOnAppArentAvailable": "Rooms on {app} aren’t available yet.",
+  "@createRoomsOnAppArentAvailable": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "createSelectedForThisRoom": "Selected for this room",
+  "createShareInvite": "Share invite",
+  "createStartAParty": "Start a party",
+  "createStartFresh": "Start fresh",
+  "createTalkWhileYouWatch": "Talk while you watch",
+  "createThisServerDidNotSave": "This server did not save your chat or voice settings. Start a new room with both modes on, or update the server before inviting anyone.",
+  "createUnconfirmedRoomSettingsRestoredRetry": "Unconfirmed room settings restored. Retry to confirm.",
+  "createVoiceCall": "Voice call",
+  "createWatchingYourOwnVideoIsnt": "Watching your own video isn’t switched on yet. Pick another way to watch for now.",
+  "createWatchInYourOwnApp": "Watch in your own app",
+  "createWhereWillYouWatch": "Where will you watch?",
+  "createWhichMatch": "Which match?",
+  "createYouCanAlsoPickA": "You can also pick a video in the room.",
+  "createYourAccountChangedGoBack": "Your account changed. Go back and start again.",
+  "createYoutubeLinkOptional": "YouTube link (optional)",
+  "createYoutubeVideo": "YouTube video",
+  "createYoutubeVideoSelected": "YouTube video selected.",
+  "crewHost": "host",
+  "@crewHost": {
+    "description": "Small label after a name in a list of people."
+  },
+  "crewYou": "you",
+  "@crewYou": {
+    "description": "Small label after a name in a list of people."
+  },
+  "deleteAccountBody": "Your name, friends, blocked people and the rooms you created are deleted now, and those rooms end for everyone in them. This can’t be undone.\n\nReports about you or by you are kept for a limited time, as the Privacy Policy explains.",
+  "deleteAccountGoogle": "Google will ask you to confirm it’s you.",
+  "driftAhead": "You’re {span} ahead of the room",
+  "@driftAhead": {
+    "description": "span is a length of time such as 12s or 1:05.",
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "driftBehind": "You’re {span} behind the room",
+  "@driftBehind": {
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "errorTheRequestTimedOutCheck": "The request timed out. Check your connection and try again.",
+  "fileAVideo": "A video",
+  "fileCatchingUp": "Catching up",
+  "fileCheckingTheVideo": "Checking the video…",
+  "fileChooseAnotherVideoForEveryone": "Choose another video for everyone",
+  "fileChooseAVideo": "Choose a video",
+  "fileCopyLonger": "Your copy is {span} longer than the host’s, so scenes may not line up",
+  "@fileCopyLonger": {
+    "description": "span is a length of time such as 12 seconds.",
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "fileCopyShorter": "Your copy is {span} shorter than the host’s, so scenes may not line up",
+  "@fileCopyShorter": {
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "fileEGOurHolidayFilm": "e.g. Our holiday film",
+  "fileEveryoneInTheRoomSees": "Everyone in the room sees this name and the video’s length. The file stays on your phone.",
+  "fileEveryonesCopyIsOpen": "Everyone’s copy is open",
+  "fileEveryonesCopyIsOpenPress": "Everyone’s copy is open. Press play when you’re ready.",
+  "fileFriendsOpenTheirOwnCopy": "Friends open their own copy of the same video. Files stay on each phone; the room shares only the name, length and timing.",
+  "fileFromThisPhone": "From this phone",
+  "fileFullScreen": "Full screen",
+  "fileInSync": "In sync",
+  "fileLeaveFullScreen": "Leave full screen",
+  "fileLengthTapToChange": "{length} · Tap to change",
+  "@fileLengthTapToChange": {
+    "placeholders": {
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "fileNameThisVideo": "Name this video",
+  "fileOpenADifferentCopy": "Open a different copy",
+  "fileOpenAgain": "Open again",
+  "fileOpenYourCopy": "Open your copy",
+  "fileOpenYourOwnCopyOf": "Open your own copy of this video. It stays on your phone, and Yapcorn keeps everyone at the same moment.",
+  "filePlayForEveryone": "Play for everyone",
+  "fileTheVideoStoppedOnThis": "The video stopped on this phone",
+  "fileThisPhoneCantPlayThat": "This phone can’t play that file. Try an MP4 copy.",
+  "fileThisPhoneCantPlayThis": "This phone can’t play this file’s sound. A copy with AAC sound will work.",
+  "fileThisPhoneHasNoFile": "This phone has no file picker to open.",
+  "fileUseThisVideo": "Use this video",
+  "fileWaitingForCountPeopleTo": "Waiting for {count} people to open their copies",
+  "@fileWaitingForCountPeopleTo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fileWaitingForNameToOpen": "Waiting for {name} to open their copy",
+  "@fileWaitingForNameToOpen": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "fileWatchingYourOwnFileWorks": "Watching your own file works on Android phones for now.",
+  "fileYourCopyOfTheVideo": "Your copy of the video",
+  "fileYourVideo": "Your video",
+  "friendInviteCode": "{name} wants to watch with you on Yapcorn. In Yapcorn, open Friends → Add friend and enter my friend code: {code}",
+  "@friendInviteCode": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "friendInviteCodeNoName": "I want to watch with you on Yapcorn. In Yapcorn, open Friends → Add friend and enter my friend code: {code}",
+  "@friendInviteCodeNoName": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "friendInviteRoom": "{name} wants to watch with you on Yapcorn. Tap Join with code and enter the room code I send you.",
+  "@friendInviteRoom": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "friendInviteRoomNoName": "I want to watch with you on Yapcorn. Tap Join with code and enter the room code I send you.",
+  "friendsAccept": "Accept",
+  "friendsAcceptFriendRequestFromName": "Accept friend request from {name}",
+  "@friendsAcceptFriendRequestFromName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "friendsAddAFriend": "Add a friend",
+  "friendsAddFriend": "Add friend",
+  "friendsAWhileAgo": "a while ago",
+  "friendsBlockOrReport": "Block or report",
+  "friendsBlockOrReportName": "Block or report {name}",
+  "@friendsBlockOrReportName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "friendsCancelFriendRequestToName": "Cancel friend request to {name}",
+  "@friendsCancelFriendRequestToName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "friendsCopyCode": "Copy code",
+  "friendsCopyFriendInvite": "Copy friend invite",
+  "friendsCouldntLoadFriendsPullTo": "Couldn’t load friends. Pull to try again.",
+  "friendsCountNew": "{count} new",
+  "@friendsCountNew": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "friendsDaysDAgo": "{days}d ago",
+  "@friendsDaysDAgo": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "friendsDecline": "Decline",
+  "friendsDeclineFriendRequestFromName": "Decline friend request from {name}",
+  "@friendsDeclineFriendRequestFromName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "friendsEnterAFriendCodeFirst": "Enter a friend code first",
+  "friendsEnterThe7CharacterFriend": "Enter the 7-character friend code they shared with you.",
+  "friendsEnterThe7CharacterFriendCode": "Enter the 7-character friend code they shared with you. Yours is {code}.",
+  "@friendsEnterThe7CharacterFriendCode": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "friendsForget": "Forget",
+  "friendsForgetRoom": "Forget {room}",
+  "@friendsForgetRoom": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "friendsForgetRoomQuestion": "Forget {room}?",
+  "@friendsForgetRoomQuestion": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "friendsForgettingARoomOnlyRemoves": "Forgetting a room only removes it from this phone.",
+  "friendsFriendCode": "Friend code",
+  "friendsFriendCodeCopied": "Friend code copied",
+  "friendsFriendCodesAre7Letters": "Friend codes are 7 letters and numbers",
+  "friendsFriendInviteCopied": "Friend invite copied",
+  "friendsFriendListIsFull200": "Friend list is full (200 max)",
+  "friendsFriendRequests": "Friend requests",
+  "friendsHoursHAgo": "{hours}h ago",
+  "@friendsHoursHAgo": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "friendsInviteAFriend": "Invite a friend",
+  "friendsJoiningRoom": "Joining room",
+  "friendsJoinNameInRoom": "Join {name} in {room}",
+  "@friendsJoinNameInRoom": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "friendsJoinRoom": "Join {room}",
+  "@friendsJoinRoom": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "friendsKeep": "Keep",
+  "friendsLastSeenAgo": "Last seen {ago}",
+  "@friendsLastSeenAgo": {
+    "placeholders": {
+      "ago": {
+        "type": "String"
+      }
+    }
+  },
+  "friendsMinutesMAgo": "{minutes}m ago",
+  "@friendsMinutesMAgo": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "friendsNoFriendsYet": "No friends yet",
+  "friendsNoOneHasThatCode": "No one has that code",
+  "friendsNoRecentRoomsOnThis": "No recent rooms on this phone.",
+  "friendsNotWatching": "Not watching",
+  "friendsRemoveFriend": "Remove friend",
+  "friendsRemoveNameFromFriends": "Remove {name} from friends",
+  "@friendsRemoveNameFromFriends": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "friendsRemoveThisShortcutFromHome": "Remove this shortcut from Home and Friends on this phone. The room stays available to people with its code. Joining it again adds it back.",
+  "friendsRequestSentToName": "Request sent to {name}",
+  "@friendsRequestSentToName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "friendsRetry": "Retry",
+  "friendsRoomsYouStartOrJoin": "Rooms you start or join show up here, so you can hop back in with one tap.",
+  "friendsRoomsYouveWatchedIn": "Rooms you’ve watched in",
+  "friendsSendRequest": "Send request",
+  "friendsSentAFriendRequest": "Sent a friend request",
+  "friendsSentRequests": "Sent requests",
+  "friendsShareYourCodeOrAdd": "Share your code, or add a friend with theirs, to see what they’re watching and jump in.",
+  "friendsSomethingWentWrongTryAgain": "Something went wrong. Try again.",
+  "friendsThatsChangedAlready": "That’s changed already",
+  "friendsThatsYourOwnCode": "That’s your own code",
+  "friendsTheyTapAddFriendHere": "They tap Add friend here and enter your code. Room invitations are separate.",
+  "friendsTooManyRequestsWaitingTry": "Too many requests waiting. Try again later.",
+  "friendsWaitingForThemToAccept": "Waiting for them to accept",
+  "friendsWatchingRoom": "Watching {room}",
+  "@friendsWatchingRoom": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "friendsYouAndNameAreNow": "You and {name} are now friends",
+  "@friendsYouAndNameAreNow": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "friendsYouBlockedThemUnblockThem": "You blocked them. Unblock them in your profile first.",
+  "friendsYoullStopSeeingEachOthers": "You’ll stop seeing each other’s rooms. You can add them again with their code.",
+  "friendsYourFriendCode": "Your friend code",
+  "holdDontWait": "Don’t wait",
+  "holdEveryoneIsWaitingForYour": "Everyone is waiting for your ad or video to finish loading",
+  "holdWaitingForCountPeoplesAds": "Waiting for {count} people’s ads or videos to load",
+  "@holdWaitingForCountPeoplesAds": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "holdWaitingForNameSAd": "Waiting for {name}’s ad or video to load",
+  "@holdWaitingForNameSAd": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "homeHaveAnInvitePasteThe": "Have an invite? Paste the link or enter a code.",
+  "homeJoinWithCode": "Join with code",
+  "homeKeepYourGuestAccount": "Keep your guest account",
+  "homeLinkGoogleToKeepYour": "Link Google to keep your account. Recent room shortcuts stay on this phone.",
+  "homeLinking": "Linking…",
+  "homeManage": "Manage",
+  "homeManageSavedApps": "Manage saved apps",
+  "homeMovieNightName": "Movie night, {name}?",
+  "@homeMovieNightName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "homePreviewThisRecentRoom": "Preview this recent room",
+  "homeReadyToWatch": "Ready to watch?",
+  "homeStartParty": "Start party",
+  "homeWatchingInAnotherAppStart": "Watching in another app? Start a shared countdown and press Play together.",
+  "homeYourApps": "Your apps",
+  "homeYourFirstMovieNight": "Your first movie night",
+  "inviteAddFriendsOnTheFriends": "Add friends on the Friends tab to invite them here.",
+  "inviteCouldntConfirmTheInviteCheck": "Couldn’t confirm the invite. Check with your friend or share the room link.",
+  "inviteCouldntLoadFriendsYouCan": "Couldn’t load friends. You can still share the link or code.",
+  "inviteCouldntSendInvitesTryAgain": "Couldn’t send invites. Try again.",
+  "inviteInThisRoom": "In this room",
+  "inviteInviteRequested": "Invite requested",
+  "inviteJoinTheRoomToInvite": "Join the room to invite friends.",
+  "inviteLinksYapcornInvitation": "Yapcorn invitation",
+  "inviteLoadingFriends": "Loading friends",
+  "inviteMessage": "Join my watch party on Yapcorn: {link}",
+  "@inviteMessage": {
+    "description": "Sent to a friend. The link must come last or first, with only this text around it.",
+    "placeholders": {
+      "link": {
+        "type": "String"
+      }
+    }
+  },
+  "inviteNotificationsAreUnavailableShareThe": "Notifications are unavailable. Share the room link or code.",
+  "inviteRequested": "{count, plural, =1{Invite requested. Delivery isn’t confirmed.} other{Invites requested for {count} friends. Delivery isn’t confirmed.}}",
+  "@inviteRequested": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "inviteRequestingInvitations": "Requesting invitations…",
+  "inviteRetryLoadingFriends": "Retry loading friends",
+  "inviteSend": "{count, plural, =0{Send invite} =1{Send invite to 1 friend} other{Send invites to {count} friends}}",
+  "@inviteSend": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "inviteSomeOfThemArentOn": "Some of them aren’t on your friends list anymore.",
+  "inviteThisPartyHasEnded": "This party has ended.",
+  "inviteThisRoomDoesntExistAnymore": "This room doesn’t exist anymore.",
+  "inviteYouveSentALotOf": "You’ve sent a lot of invites. Try again in a few minutes.",
+  "joinAccountChangedOpenJoinWith": "Account changed. Open Join with code again.",
+  "joinChatIsOffInThis": "Chat is off in this room",
+  "joinCodeOrInvite": "Code or invite",
+  "joinCouldntReachYapcornCheckYour": "Couldn’t reach Yapcorn. Check your connection.",
+  "joinEnterAllEightCharactersOr": "Enter all eight characters or paste the full invitation.",
+  "joinEnterARoomCodeFirst": "Enter a room code first",
+  "joinEnterAValidRoomCode": "Enter a valid room code or invite link",
+  "joinEnterTheEightCharacterRoom": "Enter the eight-character room code or paste an invitation. You can check the room before joining.",
+  "joinEveryonePlaysTheirOwnCopy": "Everyone plays their own copy",
+  "joinJoinInWheneverYouLike": "Join in whenever you like",
+  "joinJoinToSeeWhatThe": "Join to see what the host picks.",
+  "joinJoinWatchRoom": "Join watch room",
+  "joinNoRoomWithThatCode": "No room with that code",
+  "joinOpenServiceSeparatelyPressPlay": "Open {service} separately. Press Play yourself when the host’s countdown ends.",
+  "@joinOpenServiceSeparatelyPressPlay": {
+    "placeholders": {
+      "service": {
+        "type": "String"
+      }
+    }
+  },
+  "joinOpenYourOwnCopyOf": "Open your own copy of the video. The host controls playback for everyone.",
+  "joinPreviewRoom": "Preview room",
+  "joinRoomPreview": "Room preview",
+  "joinThatRoomHasEnded": "That room has ended",
+  "joinUnmuteFromTheRoomWhen": "Unmute from the room when you’re ready",
+  "joinUpdateThisAppToOpen": "Update this app to open it from here. You can still join and follow the host’s countdown.",
+  "joinVoiceIsOnInThis": "Voice is on in this room",
+  "joinWaitingForTheHostsSelection": "Waiting for the host’s selection",
+  "joinWatchHereTheHostControls": "Watch here. The host controls playback for everyone.",
+  "joinWatchingOnANewerApp": "Watching on a newer app",
+  "joinWatchingOnService": "Watching on {service}",
+  "@joinWatchingOnService": {
+    "placeholders": {
+      "service": {
+        "type": "String"
+      }
+    }
+  },
+  "joinYoullJoinWithYourMicrophone": "You’ll join with your microphone off",
+  "joinYourAccountChangedReopenThe": "Your account changed. Reopen the invite to join.",
+  "joinYoureInvitedTo": "You’re invited to",
+  "matchAskEveryoneToTap": "Ask everyone to tap",
+  "matchChange": "Change",
+  "matchChatAndReactionsFromPeople": "Chat and reactions from people ahead of you can wait up to {seconds} seconds.",
+  "@matchChatAndReactionsFromPeople": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "matchEarlierOver": "Earlier over",
+  "matchEveryoneTapsWhenTheySee": "Everyone taps when they see the same ball. Pick an over that hasn’t started on anyone’s screen.",
+  "matchFinishWithoutThem": "Finish without them",
+  "matchFirst": "First",
+  "matchFirstAndSecond": "{first} and {second}",
+  "@matchFirstAndSecond": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "matchFirstSecondAndCountOthers": "{first}, {second} and {count} others",
+  "@matchFirstSecondAndCountOthers": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "matchFirstSecondAndThird": "{first}, {second} and {third}",
+  "@matchFirstSecondAndThird": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      },
+      "third": {
+        "type": "String"
+      }
+    }
+  },
+  "matchGotIt": "Got it.",
+  "matchGotItStillToTap": "Got it. Still to tap: {names}",
+  "@matchGotItStillToTap": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "matchItsBowled": "It’s bowled",
+  "matchLaterOver": "Later over",
+  "matchLineUpScreens": "Line up screens",
+  "matchLiveMatchCountWatching": "Live match · {count} watching",
+  "@matchLiveMatchCountWatching": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "matchMinutesSecondsBehind": "{minutes}:{seconds} behind",
+  "@matchMinutesSecondsBehind": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "matchNobodyHereIsAheadOf": "Nobody here is ahead of you, so chat shows at once.",
+  "matchNotSet": "Not set",
+  "matchOverOver": "Over {over}",
+  "@matchOverOver": {
+    "placeholders": {
+      "over": {
+        "type": "int"
+      }
+    }
+  },
+  "matchOverOverFirstBall": "Over {over}, first ball",
+  "@matchOverOverFirstBall": {
+    "placeholders": {
+      "over": {
+        "type": "int"
+      }
+    }
+  },
+  "matchScreensShowAMatchSeconds": "Screens show a match seconds apart. Line up, or set your delay, so chat can’t spoil a wicket.",
+  "matchTapTheMomentItsBowled": "Tap the moment it’s bowled on your own screen. Don’t go by what others say.",
+  "matchThisIsCloseNotExact": "This is close, not exact. Feeds drift, so line up again after a break or if someone reloads.",
+  "matchVoiceIsLiveNamesMay": "Voice is live. {names} may react before you see it.",
+  "@matchVoiceIsLiveNamesMay": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "matchYouCanLineUpOnce": "You can line up once a friend joins.",
+  "matchYourDelay": "your delay",
+  "@matchYourDelay": {
+    "description": "The target in “Add 5 seconds to {target}”."
+  },
+  "matchYourScreen": "Your screen",
+  "netflixAddWhatYoureWatchingOn": "Add what you’re watching on Netflix.",
+  "netflixBackToNetflix": "Back to Netflix",
+  "netflixChangeUnconfirmedCheckTheRoom": "Change unconfirmed. Check the room before trying again.",
+  "netflixCheckTheCurrentTitleAnd": "Check the current title and host.",
+  "netflixChooseANetflixTitle": "Choose a Netflix title",
+  "netflixEnterAValidYoutubeLink": "Enter a valid YouTube link.",
+  "netflixEpisodeOptional": "Episode (optional)",
+  "netflixLinkUnrecognizedSearchByTitle": "Link unrecognized. Search by title on Netflix instead.",
+  "netflixNetflixComTitleIdCheck": "netflix.com/title/{id}\nCheck the episode in Netflix.",
+  "@netflixNetflixComTitleIdCheck": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "netflixNetflixLinkOptional": "Netflix link (optional)",
+  "netflixNoLinkEveryoneCanSearch": "No link? Everyone can search by title on Netflix.",
+  "netflixOptionsChooseYourNetflixProfileAnd": "Choose your Netflix profile and check the episode before pressing play.",
+  "netflixOptionsCopyTitle": "Copy title",
+  "netflixOptionsCouldntCopyTheTitle": "Couldn’t copy the title.",
+  "netflixOptionsCouldntOpenTheLinkTry": "Couldn’t open the link. Try opening Netflix manually.",
+  "netflixOptionsOpenAppStore": "Open App Store",
+  "netflixOptionsOpenGooglePlay": "Open Google Play",
+  "netflixOptionsReturnToTheRoomTo": "Return to the room to check the current title.",
+  "netflixOptionsSearchByTitle": "Search by title",
+  "netflixOptionsTitleCopied": "Title copied",
+  "netflixPutLinksInTheLink": "Put links in the link field only.",
+  "netflixShareEpisode": "Share episode",
+  "netflixSharePromptDismissNetflixLink": "Dismiss Netflix link",
+  "netflixShortenTheTitleAndEpisode": "Shorten the title and episode to {count} characters combined. Some symbols count as two.",
+  "@netflixShortenTheTitleAndEpisode": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "netflixShowOrMovie": "Show or movie",
+  "netflixStartAtOptional": "Start at (optional)",
+  "netflixStartAtTakesMmSs": "Start at takes mm:ss or h:mm:ss.",
+  "netflixSwitchToYoutube": "Switch to YouTube",
+  "netflixWatchOnYoutube": "Watch on YouTube",
+  "netflixYoutubeLink": "YouTube link",
+  "peopleBlocked": "Blocked",
+  "peopleCouldntEndTheRoomCheck": "Couldn’t end the room. Check your connection and try again.",
+  "peopleCreatedThisRoom": "Created this room",
+  "peopleEndRoom": "End room",
+  "peopleEndRoomForEveryone": "End room for everyone",
+  "peopleEndThisRoom": "End this room?",
+  "peopleEveryoneLeavesNowAndThe": "Everyone leaves now, and the code and invite link stop working. You can’t reopen it.",
+  "peopleHasTheRemote": "Has the remote",
+  "peopleTapSomeoneToReportBlock": "Tap someone to report, block or remove them.",
+  "personBlock": "Block",
+  "personBlockName": "Block {name}?",
+  "@personBlockName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "personBlockNameAction": "Block {name}",
+  "@personBlockNameAction": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "personNameIsBlocked": "{name} is blocked.",
+  "@personNameIsBlocked": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "personNameIsUnblocked": "{name} is unblocked.",
+  "@personNameIsUnblocked": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "personNameWasRemoved": "{name} was removed.",
+  "@personNameWasRemoved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "personOnlyTheHostCanRemove": "Only the host can remove people.",
+  "personRemoveFromRoom": "Remove from room",
+  "personReportSentThankYou": "Report sent. Thank you.",
+  "personReportThisMessage": "Report this message",
+  "personThatDidntWorkCheckYour": "That didn’t work. Check your connection and try again.",
+  "personTheyLeaveNowAndCant": "They leave now and can’t rejoin this room with this account.",
+  "personThisRoomHasEnded": "This room has ended.",
+  "personYourBlockedListIsFull": "Your blocked list is full. Unblock someone first.",
+  "personYouWontSeeTheirMessages": "You won’t see their messages or reactions, or hear them. You’ll stop being friends, and they can’t join rooms you create. They aren’t told. In someone else’s room they can still see and hear you.",
+  "placeLaptop": "Laptop",
+  "placePhone": "This phone",
+  "placeTv": "TV",
+  "privacyBothOptionsAreOffBy": "Both options are off by default and apply to everyone on this device. Usage analytics go to Google Firebase and diagnostics to Sentry, each with a random installation number.",
+  "privacyCouldntSaveThisChoiceTry": "Couldn’t save this choice. Try again.",
+  "privacyDiagnostics": "Diagnostics",
+  "privacyOptionalSharing": "Optional sharing",
+  "privacySavingChoice": "Saving choice…",
+  "privacyShareAppInteractionsToHelp": "Share app interactions to help us understand which features people use.",
+  "privacyShareWhatKindOfCrash": "Share what kind of crash happened, where in the code, your phone model and how long room requests take. Never chat, names or room codes.",
+  "privacyThisIsOffByDefault": "This is off by default and applies to everyone on this device. Usage analytics go to Google Firebase with a random installation number.",
+  "privacyUsageAnalytics": "Usage analytics",
+  "privacyYouCanChangeTheseChoices": "You can change these choices anytime. Turning them off won’t erase reports already sent.",
+  "profileAllowedOnThisPhone": "Allowed on this phone",
+  "profileAllowedQuietlyOnThisPhone": "Allowed quietly on this phone",
+  "profileAppsSaved": "{count, plural, =1{1 app saved} other{{count} apps saved}}",
+  "@profileAppsSaved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "profileAutomaticSync": "Automatic sync",
+  "profileCheckingNotificationPermission": "Checking notification permission…",
+  "profileCouldntConfirmSharingIsOff": "Couldn’t confirm sharing is off. Previous settings may return after restart.",
+  "profileDeleteAccount": "Delete account",
+  "profileDeleteYourAccount": "Delete your account?",
+  "profileEnterAName": "Enter a name",
+  "profileGoogleAccount": "Google account",
+  "profileInviteNotificationsAreOffIn": "Invite notifications are off in this beta",
+  "profileJoinRoomsMuted": "Join rooms muted",
+  "profileKeepYourMicOffUntil": "Keep your mic off until you tap unmute",
+  "profileLinkGoogleToKeepYour": "Link Google to keep your account when you switch devices. Recent rooms stay on this phone. Save your room links before switching.",
+  "profileNameYourCrewSees": "Name your crew sees",
+  "profileNoNameYet": "No name yet",
+  "profileNotAllowedOnThisPhone": "Not allowed on this phone",
+  "profileNotifications": "Notifications",
+  "profileNotificationSettings": "Notification settings",
+  "profileNotificationStatusUnavailable": "Notification status unavailable",
+  "profileOpenSettingsNotificationsYapcornTo": "Open Settings → Notifications → Yapcorn to change permission. Return here to refresh the permission status.",
+  "profileOpenYourPhonesSettingsApps": "Open your phone’s Settings → Apps → Yapcorn → Notifications. Your phone may call this App notifications. Return here to refresh the permission status.",
+  "profilePermissionDoesNotConfirmDelivery": "Permission does not confirm delivery of an invite. Invite codes and links still work.",
+  "profilePermissionNotDecided": "Permission not decided",
+  "profilePlaybackCatchesUpAutomaticallyWhen": "Playback catches up automatically when it drifts by more than {seconds}s.",
+  "@profilePlaybackCatchesUpAutomaticallyWhen": {
+    "placeholders": {
+      "seconds": {
+        "type": "double"
+      }
+    }
+  },
+  "profilePrivacyAndSafety": "Privacy and safety",
+  "profileProfile": "Profile",
+  "profileRefreshStatus": "Refresh status",
+  "profileRetryTurningOffSharing": "Retry turning off sharing",
+  "profileRoomInvites": "Room invites",
+  "profileSave": "Save",
+  "profileSignOut": "Sign out",
+  "profileThisBetaUsesGuestAccounts": "This beta uses guest accounts. Save your room links before signing out or switching devices.",
+  "profileUseARoomLinkOr": "Use a room link or code to join.",
+  "profileWatchPartyDefaults": "Watch party defaults",
+  "profileYourAccountIsDeleted": "Your account is deleted.",
+  "profileYourName": "Your name",
+  "profileYourYapcornDataIsDeleted": "Your Yapcorn data is deleted, but the sign-in record couldn’t be removed.",
+  "pushAWatchPartyHasStarted": "A watch party has started",
+  "pushTitleOpenYapcornToJoin": "{title}\nOpen Yapcorn to join.",
+  "@pushTitleOpenYapcornToJoin": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pushYoureInvitedToAWatch": "You’re invited to a watch party",
+  "reactionCelebrate": "Celebrate reaction",
+  "@reactionCelebrate": {
+    "description": "Tooltip on an emoji button."
+  },
+  "reactionFire": "Fire reaction",
+  "@reactionFire": {
+    "description": "Tooltip on an emoji button."
+  },
+  "reactionHeart": "Heart reaction",
+  "@reactionHeart": {
+    "description": "Tooltip on an emoji button."
+  },
+  "reactionLaugh": "Laugh reaction",
+  "@reactionLaugh": {
+    "description": "Tooltip on an emoji button."
+  },
+  "reactionThumbsUp": "Thumbs up reaction",
+  "@reactionThumbsUp": {
+    "description": "Tooltip on an emoji button."
+  },
+  "readiness15sToSwitch": "15s to switch",
+  "readinessAdjustYourTimeTo48": "Adjust your time to 48:00:00 or earlier to start.",
+  "readinessAGuest": "A guest",
+  "readinessAskToPause": "Ask to pause",
+  "readinessBoth": "Both ready",
+  "readinessChecking": "Checking readiness…",
+  "readinessClearCheckIn": "Clear check-in",
+  "readinessCount": "{ready} of {total} ready",
+  "@readinessCount": {
+    "placeholders": {
+      "ready": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "readinessCountWaiting": "{ready} of {total} ready · {waiting, plural, =1{1 needs time} other{{waiting} need time}}",
+  "@readinessCountWaiting": {
+    "placeholders": {
+      "ready": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "waiting": {
+        "type": "int"
+      }
+    }
+  },
+  "readinessHost": "Host",
+  "readinessImReadyAtPosition": "I’m ready at {position}",
+  "@readinessImReadyAtPosition": {
+    "placeholders": {
+      "position": {
+        "type": "String"
+      }
+    }
+  },
+  "readinessINeedAMinute": "I need a minute",
+  "readinessKeepGoing": "Keep going",
+  "readinessNameAskedToPause": "{name} asked to pause",
+  "@readinessNameAskedToPause": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "readinessNeedsTime": "Needs time",
+  "readinessNotCheckedIn": "Not checked in",
+  "readinessPauseRequestedKeepWatchingFor": "Pause requested · Keep watching for now",
+  "readinessReady": "Ready",
+  "readinessStartAnyway": "Start anyway",
+  "readinessStartCountdown": "Start countdown",
+  "readinessStartFromPosition": "Start from {position}",
+  "@readinessStartFromPosition": {
+    "placeholders": {
+      "position": {
+        "type": "String"
+      }
+    }
+  },
+  "readinessTapTheRoomClockAnd": "Tap the room clock and set a time of 48:00:00 or earlier to start.",
+  "readinessWait": "Wait",
+  "readinessWaitingForAHost": "Waiting for a host",
+  "readinessWatchingTogether": "Watching together",
+  "readinessWithdrawRequest": "Withdraw request",
+  "readinessYouAskedForMoreTime": "You asked for more time",
+  "readinessYoureReadyAtPosition": "You’re ready at {position}",
+  "@readinessYoureReadyAtPosition": {
+    "placeholders": {
+      "position": {
+        "type": "String"
+      }
+    }
+  },
+  "regionAustralia": "Australia",
+  "regionCanada": "Canada",
+  "regionElsewhere": "Somewhere else",
+  "regionGulf": "Gulf countries",
+  "regionIndia": "India",
+  "regionUnitedKingdom": "UK and Ireland",
+  "regionUnitedStates": "United States",
+  "reportAnythingThatHelpsUsUnderstand": "Anything that helps us understand",
+  "reportChildSafety": "A child may be at risk",
+  "@reportChildSafety": {
+    "description": "A reason for reporting someone."
+  },
+  "reportChooseAReasonFirst": "Choose a reason first",
+  "reportCouldntSendTheReportCheck": "Couldn’t send the report. Check your connection and try again.",
+  "reportHarassment": "Harassment or bullying",
+  "@reportHarassment": {
+    "description": "A reason for reporting someone."
+  },
+  "reportHate": "Hate speech",
+  "@reportHate": {
+    "description": "A reason for reporting someone."
+  },
+  "reportIfSomeoneIsInDanger": "If someone is in danger now, contact your local police too.",
+  "reportOther": "Something else",
+  "@reportOther": {
+    "description": "A reason for reporting someone."
+  },
+  "reportReportMessageFromName": "Report message from {name}",
+  "@reportReportMessageFromName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "reportSendReport": "Send report",
+  "reportSexual": "Sexual content",
+  "@reportSexual": {
+    "description": "A reason for reporting someone."
+  },
+  "reportSpam": "Spam or scam",
+  "@reportSpam": {
+    "description": "A reason for reporting someone."
+  },
+  "reportTheYapcornTeamSeesThis": "The Yapcorn team sees this report. {name} isn’t told.",
+  "@reportTheYapcornTeamSeesThis": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "reportTheYapcornTeamSeesThisReport": "The Yapcorn team sees this report and the message. {name} isn’t told.",
+  "@reportTheYapcornTeamSeesThisReport": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "reportViolence": "Violence or threats",
+  "@reportViolence": {
+    "description": "A reason for reporting someone."
+  },
+  "reportWhatHappenedOptional": "What happened? (optional)",
+  "reportYouveSentALotOf": "You’ve sent a lot of reports today. Try again tomorrow.",
+  "room95thPercentile": "95th percentile",
+  "roomAlreadySyncingTryAgainIn": "Already syncing. Try again in a moment.",
+  "roomAReplyMayNotHave": "A reply may not have been sent. Check chat before sending again.",
+  "roomBackInSync": "Back in sync",
+  "roomBestPing": "Best ping",
+  "roomCancelling": "Cancelling…",
+  "roomCancellingVoiceConnection": "Cancelling voice connection",
+  "roomChatIsDisabledInThis": "Chat is disabled in this party.",
+  "roomCheckChatBeforeSendingAgain": "Check chat before sending again. These messages may already be there.",
+  "roomCheckingPlayback": "Checking playback…",
+  "roomChooseAVideoToStart": "Choose a video to start",
+  "roomChooseNetflixTitle": "Choose Netflix title",
+  "roomChooseTheVideoToWatch": "Choose the video to watch together",
+  "roomChooseWhoControlsPlayPause": "Choose who controls play, pause and scrub.",
+  "roomClockOffset": "Clock offset",
+  "roomClosedTheHostRemovedYouFrom": "The host removed you from “{title}”, so you can’t rejoin it.",
+  "@roomClosedTheHostRemovedYouFrom": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "roomClosedThisRoomHasEnded": "This room has ended",
+  "roomClosedThisRoomIsntAvailable": "This room isn’t available",
+  "roomClosedTitleIsOverStartA": "“{title}” is over. Start a new room to keep watching together.",
+  "@roomClosedTitleIsOverStartA": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "roomClosedYouCantJoinTitle": "You can’t join “{title}”.",
+  "@roomClosedYouCantJoinTitle": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "roomClosedYouWereRemovedFromThis": "You were removed from this room",
+  "roomConnecting": "Connecting…",
+  "roomConnectingToVoice": "Connecting to voice",
+  "roomCopyReport": "Copy report",
+  "roomCorrections": "Corrections",
+  "roomCouldntCopyTryAgain": "Couldn’t copy. Try again.",
+  "roomDiscardSavedText": "Discard saved text",
+  "roomDriftReadingsStartWhenThis": "Drift readings start when this phone plays the room’s YouTube video.",
+  "roomEnterAAppTitle": "Enter a {app} title",
+  "@roomEnterAAppTitle": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "roomFullThereAreNoSeatsLeft": "There are no seats left in “{title}”. Rooms hold {count} people. Reopen the invite when someone leaves.",
+  "@roomFullThereAreNoSeatsLeft": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomFullThisPartyIsFull": "This party is full",
+  "roomGuestTarget95thPercentileBelow": "Guest target • 95th percentile below 0.25 s during playback.",
+  "roomHasTheRemoteNow": "Has the remote now",
+  "roomHostReadingsDescribeThisPhone": "Host readings describe this phone. Check each guest’s sync stats on their device.",
+  "roomHostReadingsStartWhenThis": "Host readings start when this phone plays the room’s YouTube video. Check guests on their devices.",
+  "roomInVoice": "in voice",
+  "roomJoinVoice": "Join voice",
+  "roomKeepMessagesToCountCharacters": "Keep messages to {count} characters.",
+  "@roomKeepMessagesToCountCharacters": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomLastJoinPath": "Last join · {path}",
+  "@roomLastJoinPath": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "roomLeaveRoom": "Leave room",
+  "roomLeaveVoice": "Leave voice",
+  "roomLongestGap": "Longest gap",
+  "roomMedian": "Median",
+  "roomMessageOutcomeIsNotConfirmed": "Message outcome is not confirmed. Check chat before sending again.",
+  "roomMessagesShowHereForEveryone": "Messages show here for everyone watching.",
+  "roomMessagesToReview": "Messages to review",
+  "roomMessageTheCrew": "Message the crew…",
+  "roomMute": "Mute",
+  "roomNameJoinedTheRoom": "{name} joined the room",
+  "@roomNameJoinedTheRoom": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomNameLeft": "{name} left",
+  "@roomNameLeft": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomNothingPlayingYet": "Nothing playing yet",
+  "roomNow": "Now",
+  "roomOnHold": "On hold",
+  "roomOnlyTheHostCanControl": "Only the host can control playback or pass the remote.",
+  "roomOutOfSync": "Out of sync",
+  "roomPass": "Pass",
+  "roomPassPlaybackRemote": "Pass playback remote",
+  "roomPassRemote": "Pass remote",
+  "roomPasteALinkToStart": "Paste a link to start",
+  "roomPauseAndCheckIn": "Pause Netflix here, then check in.",
+  "roomPeopleInTheRoomCount": "People in the room, {count}",
+  "@roomPeopleInTheRoomCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomReloadTheVideoOnThis": "Reload the video on this device",
+  "roomReportCopied": "Report copied",
+  "roomReset": "Reset",
+  "roomRestoreDraft": "Restore draft",
+  "roomResyncNow": "Resync now",
+  "roomRetryPlayer": "Retry player",
+  "roomReviewMessages": "Review messages",
+  "roomReviewYourSavedMessagesBefore": "Review your saved messages before sending another. Your draft is kept.",
+  "roomSamples": "Samples",
+  "roomSampleSpan": "Sample span",
+  "roomSayHiToTheRoom": "Say hi to the room",
+  "roomSecondsSAhead": "{seconds}s ahead",
+  "@roomSecondsSAhead": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "roomSend": "Send",
+  "roomShareATitleToStart": "Share a title to start",
+  "roomShowPeopleInTheRoom": "Show people in the room, {count}",
+  "@roomShowPeopleInTheRoom": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomSlowDownThatRoomRequest": "Slow down. That room request was rejected.",
+  "roomSomeone": "Someone",
+  "roomSynced": "Synced",
+  "roomSyncing": "Syncing",
+  "roomSyncStats": "Sync stats",
+  "roomTechnicalDetails": "Technical details",
+  "roomThatDoesntLookLikeA": "That doesn’t look like a YouTube link",
+  "roomThatRoomRequestWasRejected": "That room request was rejected. Try again.",
+  "roomTheVideoIsSlowTo": "The video is slow to load",
+  "roomTimeSetBy": "{name} set the room time",
+  "@roomTimeSetBy": {
+    "description": "Someone moved the shared clock.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomTransferNotConfirmedCheckWho": "Transfer not confirmed. Check who holds the remote before trying again.",
+  "roomUnder025S": "Under 0.25 s",
+  "roomUnknownApp": "the room’s app",
+  "@roomUnknownApp": {
+    "description": "Used inside sentences, such as Open the room’s app."
+  },
+  "roomUnmute": "Unmute",
+  "roomVoice": "Voice",
+  "roomVoiceCount": "Voice · {count}",
+  "@roomVoiceCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomVoiceDidntConnect": "Voice didn’t connect",
+  "roomVoiceDidntConnectCheckYour": "Voice didn’t connect. Check your microphone and connection.",
+  "roomVoiceDidntConnectTapJoin": "Voice didn’t connect. Tap Join voice to retry.",
+  "roomVoiceHourlyLimitReached": "Voice · hourly limit reached",
+  "roomVoiceIsDisabledInThis": "Voice is disabled in this party.",
+  "roomVoiceIsUnavailableInThis": "Voice is unavailable in this room.",
+  "roomWaitingForATitleOn": "Waiting for a title on {app}",
+  "@roomWaitingForATitleOn": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "roomWaitingForConfirmation": "Waiting for confirmation…",
+  "roomWaitingForTheHostShort": "Waiting for the host to pick",
+  "roomWaitingForTheHostTo": "Waiting for the host to choose a video",
+  "roomWaitingForTheHostToPick": "Waiting for the host to pick a title",
+  "roomWhatAreYouWatchingOn": "What are you watching on {app}?",
+  "@roomWhatAreYouWatchingOn": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "roomWorst": "Worst",
+  "roomYourCurrentDraftIsKept": "Your current draft is kept. Select this text to copy it, or clear the draft before restoring.",
+  "roomYouveReachedTheHourlyVoice": "You’ve reached the hourly voice limit. Estimated retry after {time}.",
+  "@roomYouveReachedTheHourlyVoice": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "roomYouWereDisconnectedAndMay": "You were disconnected and may have missed messages",
+  "secondsShort": "{seconds}s",
+  "@secondsShort": {
+    "description": "A short length of time beside other text, such as 4s.",
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "shellAppsTitle": "Your streaming apps",
+  "shellCrewTitle": "Your crew",
+  "shellProfileSettings": "Profile & settings",
+  "spanMinutes": "{count, plural, =1{1 minute} other{{count} minutes}}",
+  "@spanMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "spanSeconds": "{count, plural, =1{1 second} other{{count} seconds}}",
+  "@spanSeconds": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "startAnywayMany": "{count, plural, other{{count} people need time}}. Start anyway?",
+  "@startAnywayMany": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "startAnywayPerson": "{name} needs time. Start anyway?",
+  "@startAnywayPerson": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "startAnywayYou": "You asked for more time. Start anyway?",
+  "stepAdd": "Add {seconds, plural, =1{1 second} other{{seconds} seconds}} to {target}",
+  "@stepAdd": {
+    "description": "target is what changes, such as your time.",
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      },
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "stepSubtract": "Subtract {seconds, plural, =1{1 second} other{{seconds} seconds}} from {target}",
+  "@stepSubtract": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      },
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "syncYouAhead": "You’re {count, plural, =1{1 second} other{{count} seconds}} ahead",
+  "@syncYouAhead": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "syncYouBehind": "You’re {count, plural, =1{1 second} other{{count} seconds}} behind",
+  "@syncYouBehind": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "tabApps": "Apps",
-  "watchingCount": "{count, plural, =1{1 watching} other{{count} watching}}",
-  "@watchingCount": {
-    "description": "How many people are in a room.",
-    "placeholders": {"count": {"type": "int"}}
-  }
+  "tabFriends": "Friends",
+  "tabHome": "Home",
+  "termsNoticeByContinuingYouConfirmYoure": "By continuing, you confirm you’re 18 or over and agree to the Terms and Privacy Policy.",
+  "termsNoticeCouldntOpenThePage": "Couldn’t open the page.",
+  "termsNoticeReadThePrivacyPolicy": "Read the Privacy Policy",
+  "termsNoticeReadTheTerms": "Read the Terms",
+  "tvHoldToTalk": "Hold to talk",
+  "tvImAtPosition": "I’m at {position}",
+  "@tvImAtPosition": {
+    "placeholders": {
+      "position": {
+        "type": "String"
+      }
+    }
+  },
+  "tvTalking": "Talking…",
+  "tvTapToMute": "Tap to mute",
+  "tvTurnMicrophoneOff": "Turn microphone off",
+  "tvTurnMicrophoneOn": "Turn microphone on",
+  "tvTypeYourTime": "Type your time",
+  "tvWhereAreYouWatching": "Where are you watching?",
+  "tvYourTime": "your time",
+  "@tvYourTime": {
+    "description": "The target in “Add 5 seconds to {target}”."
+  },
+  "voiceHourlyLimit": "You’ve reached the hourly voice limit. Try joining again later.",
+  "welcomeAMovieNightWhereverYou": "A movie night,\nwherever you are.",
+  "welcomeContinueAsAGuestIn": "Continue as a guest in this beta. Google sign-in is unavailable.",
+  "welcomeContinueAsGuest": "Continue as guest",
+  "welcomeContinueWithGoogle": "Continue with Google",
+  "welcomeEnterANameFirst": "Enter a name first",
+  "welcomeGuestName": "Guest name",
+  "welcomeGuestsCanHostAndJoin": "Guests can host and join. Recent rooms stay on this phone and may be lost if you sign out or reinstall.",
+  "welcomeGuestsCanJoinWithA": "Guests can join with a code or invite.",
+  "welcomeOrJoinAsAGuest": "or join as a guest",
+  "welcomeStartingGuestSession": "Starting guest session",
+  "welcomeUseANameWith40": "Use a name with 40 characters or fewer",
+  "welcomeWatchYoutubeHereOrCount": "Watch YouTube here or count down to Play in your streaming apps. Guests can join with a code or invite."
 }

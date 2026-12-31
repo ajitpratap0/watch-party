@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../prefs/app_prefs.dart';
 import '../sync/protocol.dart';
 import '../theme/syncroom.dart';
@@ -10,16 +11,15 @@ import '../ui/glass.dart';
 import 'party_session.dart';
 
 String watchStatus(PartySession session) {
-  if (!session.clockReady) return 'Checking readiness…';
+  if (!session.clockReady) return appText.readinessChecking;
   final signals = session.watchReadiness;
   final people = session.members;
   final count = people.where((m) => signals[m.id] == 'ready').length;
   final waiting = people.where((m) => signals[m.id] == 'wait').length;
-  if (count == 2 && people.length == 2) return 'Both ready';
-  final summary = '$count of ${people.length} ready';
+  if (count == 2 && people.length == 2) return appText.readinessBoth;
   return waiting == 0
-      ? summary
-      : '$summary · $waiting need${waiting == 1 ? 's' : ''} time';
+      ? appText.readinessCount(count, people.length)
+      : appText.readinessCountWaiting(count, people.length, waiting);
 }
 
 /// Translate the server deadline to this device's local wall clock.
@@ -170,15 +170,18 @@ class _WatchControlsState extends State<WatchControls> {
     final active = request();
     if (state.playing && !isHost) {
       if (!session.members.any((m) => m.id == host)) {
-        return message('Waiting for a host');
+        return message(context.text.readinessWaitingForAHost);
       }
       return active == null
-          ? secondary('Ask to pause', () => signal(session.askToPause))
+          ? secondary(
+              context.text.readinessAskToPause,
+              () => signal(session.askToPause),
+            )
           : Column(
               children: [
-                message('Pause requested · Keep watching for now'),
+                message(context.text.readinessPauseRequestedKeepWatchingFor),
                 secondary(
-                  'Withdraw request',
+                  context.text.readinessWithdrawRequest,
                   () => signal(session.withdrawPause),
                 ),
               ],
@@ -200,10 +203,14 @@ class _WatchControlsState extends State<WatchControls> {
 
       return Column(
         children: [
-          message('${name ?? 'A guest'} asked to pause'),
+          message(
+            context.text.readinessNameAskedToPause(
+              name ?? context.text.readinessAGuest,
+            ),
+          ),
           actions([
-            primary('Pause for everyone', () => resolve(true)),
-            secondary('Keep going', () => resolve(false)),
+            primary(context.text.commonPauseForEveryone, () => resolve(true)),
+            secondary(context.text.readinessKeepGoing, () => resolve(false)),
           ]),
         ],
       );
@@ -216,7 +223,7 @@ class _WatchControlsState extends State<WatchControls> {
     }
 
     if (state.playing && !widget.manual) {
-      return tonal('Pause for everyone', pause);
+      return tonal(context.text.commonPauseForEveryone, pause);
     }
 
     final waiters = waiting();
@@ -255,15 +262,18 @@ class _WatchControlsState extends State<WatchControls> {
       );
       final warning = confirmation.length == 1
           ? who.id == me
-                ? 'You asked for more time'
-                : '${who.name} needs time'
-          : '${confirmation.length} people need time';
+                ? context.text.startAnywayYou
+                : context.text.startAnywayPerson(who.name)
+          : context.text.startAnywayMany(confirmation.length);
       return Column(
         children: [
-          message('$warning. Start anyway?'),
+          message(warning),
           actions([
-            secondary('Wait', () => setState(() => _confirm = null)),
-            primary('Start anyway', start),
+            secondary(
+              context.text.readinessWait,
+              () => setState(() => _confirm = null),
+            ),
+            primary(context.text.readinessStartAnyway, start),
           ]),
         ],
       );
@@ -279,7 +289,9 @@ class _WatchControlsState extends State<WatchControls> {
             },
     );
 
-    final readyLabel = 'I’m ready at ${formatClock(state.position)}';
+    final readyLabel = context.text.readinessImReadyAtPosition(
+      formatClock(state.position),
+    );
     final signals = session.watchReadiness;
     void ready() => signal(() => session.setReadiness('ready'));
     void wait() => signal(() => session.setReadiness('wait'));
@@ -289,39 +301,45 @@ class _WatchControlsState extends State<WatchControls> {
       children: [
         if (isHost) ...[
           if (state.playing) ...[
-            tonal('Pause for everyone', pause),
+            tonal(context.text.commonPauseForEveryone, pause),
             const SizedBox(height: 8),
           ],
           actions([
             option(countdownMs, '3.5s'),
-            option(longCountdownMs, '15s to switch'),
+            option(longCountdownMs, context.text.readiness15sToSwitch),
           ]),
           const SizedBox(height: 8),
           primary(
             widget.manual
-                ? 'Start from ${formatClock(position)}'
-                : 'Start countdown',
+                ? context.text.readinessStartFromPosition(formatClock(position))
+                : context.text.readinessStartCountdown,
             canStart ? start : null,
             icon: Icons.timer_outlined,
           ),
           if (!canStart)
             message(
               widget.manual
-                  ? 'Adjust your time to 48:00:00 or earlier to start.'
-                  : 'Tap the room clock and set a time of 48:00:00 or earlier to start.',
+                  ? context.text.readinessAdjustYourTimeTo48
+                  : context.text.readinessTapTheRoomClockAnd,
             ),
         ],
         if (!state.playing) ...[
           if (mine == 'ready' &&
               session.members.any((m) => signals[m.id] != 'ready'))
-            message('You’re ready at ${formatClock(state.position)}')
+            message(
+              context.text.readinessYoureReadyAtPosition(
+                formatClock(state.position),
+              ),
+            )
           else if (mine == 'wait')
-            message('You asked for more time'),
+            message(context.text.readinessYouAskedForMoreTime),
           if (!isHost && mine != 'ready') primary(readyLabel, ready),
           actions([
             if (isHost && mine != 'ready') secondary(readyLabel, ready),
-            if (mine != 'wait') secondary('I need a minute', wait),
-            if (mine != null) secondary('Clear check-in', clear),
+            if (mine != 'wait')
+              secondary(context.text.readinessINeedAMinute, wait),
+            if (mine != null)
+              secondary(context.text.readinessClearCheckIn, clear),
           ]),
         ],
       ],

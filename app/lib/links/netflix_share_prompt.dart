@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../apps/streaming_apps.dart';
 import '../prefs/app_prefs.dart';
 import '../theme/syncroom.dart';
@@ -53,12 +54,12 @@ class NetflixSharePrompt extends StatelessWidget {
                   onPressed: () {
                     if (take()) onReview(draft.ref);
                   },
-                  child: const Text('Review Netflix link'),
+                  child: Text(context.text.commonReviewNetflixLink),
                 ),
               ),
             ),
             IconButton(
-              tooltip: 'Dismiss Netflix link',
+              tooltip: context.text.netflixSharePromptDismissNetflixLink,
               onPressed: take,
               icon: const Icon(Icons.close_rounded, size: 20),
             ),

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../theme/syncroom.dart';
 import 'party_session.dart';
 
@@ -18,9 +19,9 @@ class HoldBanner extends StatelessWidget {
         if (m.id != session.me?.id && waiting.contains(m.id)) m.name,
     ];
     final text = switch (others) {
-      [] => 'Everyone is waiting for your ad or video to finish loading',
-      [final name] => 'Waiting for $name’s ad or video to load',
-      _ => 'Waiting for ${others.length} people’s ads or videos to load',
+      [] => context.text.holdEveryoneIsWaitingForYour,
+      [final name] => context.text.holdWaitingForNameSAd(name),
+      _ => context.text.holdWaitingForCountPeoplesAds(others.length),
     };
     return NoticeStrip(
       icon: Icons.hourglass_top_rounded,
@@ -28,7 +29,7 @@ class HoldBanner extends StatelessWidget {
       action: session.isHost && others.isNotEmpty
           ? TextButton(
               onPressed: () => session.play(session.state.position),
-              child: const Text('Don’t wait'),
+              child: Text(context.text.holdDontWait),
             )
           : null,
     );

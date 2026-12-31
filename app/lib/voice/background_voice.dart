@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../l10n.dart';
 import 'voice_service.dart';
 
 /// Keeps voice alive on Android while the viewer watches in another app.
@@ -120,11 +121,13 @@ class BackgroundVoice with WidgetsBindingObserver {
     final live = voice.status.value == VoiceStatus.live;
     _invoke('show', {
       'title': live
-          ? 'You’re in voice'
+          ? appText.backgroundVoiceYoureInVoice
           : _wasLive
-          ? 'Reconnecting voice…'
-          : 'Connecting voice…',
-      'text': muted ? 'You’re muted' : 'Your microphone is on',
+          ? appText.backgroundVoiceReconnectingVoice
+          : appText.backgroundVoiceConnectingVoice,
+      'text': muted
+          ? appText.backgroundVoiceYoureMuted
+          : appText.backgroundVoiceYourMicrophoneIsOn,
       'muted': muted,
     });
   }

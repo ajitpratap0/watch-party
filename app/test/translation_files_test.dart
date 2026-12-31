@@ -41,4 +41,24 @@ void main() {
       }
     }
   });
+
+  test('screens take their text from the translation files', () {
+    // Names of services and technical rows stay in English.
+    const allowed = {'Yapcorn', 'Netflix'};
+    final literal = RegExp(
+      r"(?:\bText\(|(?:label|tooltip|hintText|labelText|title|subtitle|"
+      r"semanticsLabel|semanticLabel|message):)\s*'([A-Z][a-z]+[^'$]*)'",
+    );
+    final found = [
+      for (final file in Directory('lib').listSync(recursive: true))
+        if (file is File &&
+            file.path.endsWith('.dart') &&
+            !file.path.contains('l10n') &&
+            // Shown before the app can start.
+            !file.path.endsWith('lib/main.dart'))
+          for (final match in literal.allMatches(file.readAsStringSync()))
+            if (!allowed.contains(match[1])) '${file.path}: ${match[1]}',
+    ];
+    expect(found, isEmpty);
+  });
 }

@@ -1,0 +1,14 @@
+<resources>
+    <string name="share_rejected">Share one Netflix title link.</string>
+    <string name="share_signed_out">Sign in to Yapcorn and share the title again.</string>
+    <string name="invites_channel">Party invites</string>
+    <string name="invites_channel_about">When friends invite you to a watch party</string>
+    <string name="voice_channel">Voice chat</string>
+    <string name="voice_channel_about">While you’re in voice, including in other apps</string>
+    <string name="voice_unmute">Unmute</string>
+    <string name="voice_mute">Mute</string>
+    <string name="voice_leave">Leave voice</string>
+    <string name="sync_channel">Out of sync</string>
+    <string name="sync_channel_about">When your streaming app drifts away from the room</string>
+    <string name="sync_jump">Jump to the room</string>
+</resources>

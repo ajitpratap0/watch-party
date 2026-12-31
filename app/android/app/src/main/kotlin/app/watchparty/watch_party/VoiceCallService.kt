@@ -61,8 +61,8 @@ class VoiceCallService : Service() {
     private fun notification(notice: VoiceNotice): Notification {
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Voice chat", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "While you’re in voice, including in other apps"
+                NotificationChannel(CHANNEL_ID, getString(R.string.voice_channel), NotificationManager.IMPORTANCE_LOW).apply {
+                    description = getString(R.string.voice_channel_about)
                     setShowBadge(false)
                 },
             )
@@ -80,7 +80,7 @@ class VoiceCallService : Service() {
         return builder
             .setSmallIcon(R.drawable.ic_stat_voice)
             .setColor(getColor(R.color.yapcorn_mine))
-            .setContentTitle(notice.title)
+            .setContentTitle(notice.title.ifEmpty { getString(R.string.voice_channel) })
             .setContentText(notice.text)
             .setContentIntent(open)
             .setCategory(Notification.CATEGORY_CALL)
@@ -91,8 +91,8 @@ class VoiceCallService : Service() {
             .setShowWhen(false)
             // Holds no names, room code or chat.
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addAction(action(if (notice.muted) "Unmute" else "Mute", ACTION_MUTE))
-            .addAction(action("Leave voice", ACTION_LEAVE))
+            .addAction(action(if (notice.muted) getString(R.string.voice_unmute) else getString(R.string.voice_mute), ACTION_MUTE))
+            .addAction(action(getString(R.string.voice_leave), ACTION_LEAVE))
             .build()
     }
 
@@ -160,7 +160,7 @@ data class VoiceNotice(val title: String, val text: String, val muted: Boolean) 
 
     companion object {
         fun from(intent: Intent?) = VoiceNotice(
-            intent?.getStringExtra("title") ?: "Voice chat",
+            intent?.getStringExtra("title").orEmpty(),
             intent?.getStringExtra("text").orEmpty(),
             intent?.getBooleanExtra("muted", false) ?: false,
         )

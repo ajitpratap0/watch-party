@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
@@ -42,7 +43,7 @@ class _BlockedPeopleScreenState extends State<BlockedPeopleScreen> {
     } catch (_) {
       if (!mounted) return;
       messenger.showSnackBar(
-        const SnackBar(content: Text('Couldn’t unblock. Try again.')),
+        SnackBar(content: Text(appText.blockedCouldntUnblockTryAgain)),
       );
     }
   }
@@ -59,7 +60,10 @@ class _BlockedPeopleScreenState extends State<BlockedPeopleScreen> {
     body: AmbientBackdrop(
       child: Column(
         children: [
-          const SafeArea(bottom: false, child: BackTitle('Blocked people')),
+          SafeArea(
+            bottom: false,
+            child: BackTitle(context.text.commonBlockedPeople),
+          ),
           Expanded(
             child: ListenableBuilder(
               listenable: _blocks,
@@ -72,7 +76,9 @@ class _BlockedPeopleScreenState extends State<BlockedPeopleScreen> {
                               setState(() => _failed = false);
                               unawaited(_load());
                             },
-                            child: const Text('Couldn’t load. Try again'),
+                            child: Text(
+                              context.text.blockedCouldntLoadTryAgain,
+                            ),
                           )
                         : const CircularProgressIndicator(),
                   );
@@ -87,21 +93,20 @@ class _BlockedPeopleScreenState extends State<BlockedPeopleScreen> {
                   ),
                   children: [
                     Text(
-                      'Blocked people can’t add you or join rooms you create. '
-                      'You don’t see their messages or hear them.',
+                      context.text.blockedBlockedPeopleCantAddYou,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
                     const SizedBox(height: SyncRoom.gutterXl),
                     if (_blocks.people.isEmpty)
-                      const GroupCard(
+                      GroupCard(
                         children: [
                           ListRow(
                             leading: IconTile(
                               Icons.sentiment_satisfied_rounded,
                             ),
-                            title: 'You haven’t blocked anyone.',
+                            title: context.text.blockedYouHaventBlockedAnyone,
                           ),
                         ],
                       )
@@ -118,8 +123,9 @@ class _BlockedPeopleScreenState extends State<BlockedPeopleScreen> {
                               trailing: TextButton(
                                 onPressed: () => _unblock(person.id),
                                 child: Text(
-                                  'Unblock',
-                                  semanticsLabel: 'Unblock ${person.name}',
+                                  context.text.blockedUnblock,
+                                  semanticsLabel: context.text
+                                      .commonUnblockName(person.name),
                                 ),
                               ),
                             ),

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
@@ -129,21 +130,21 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
     final details = GroupCard(
       indent: 70,
       children: [
-        const ListRow(
+        ListRow(
           leading: IconTile(Icons.mic_off_rounded),
-          title: 'You’ll join with your microphone off',
-          subtitle: 'Unmute from the room when you’re ready',
+          title: context.text.joinYoullJoinWithYourMicrophone,
+          subtitle: context.text.joinUnmuteFromTheRoomWhen,
         ),
         if (_voice)
-          const ListRow(
+          ListRow(
             leading: IconTile(Icons.graphic_eq_rounded),
-            title: 'Voice is on in this room',
-            subtitle: 'Join in whenever you like',
+            title: context.text.joinVoiceIsOnInThis,
+            subtitle: context.text.joinJoinInWheneverYouLike,
           ),
         if (!widget.party.chatOn)
-          const ListRow(
+          ListRow(
             leading: IconTile(Icons.speaker_notes_off_outlined),
-            title: 'Chat is off in this room',
+            title: context.text.joinChatIsOffInThis,
           ),
       ],
     );
@@ -170,7 +171,7 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 BackTitle(
-                  'Room preview',
+                  context.text.joinRoomPreview,
                   showBack: canExit,
                   onBack: _dismissPreview,
                 ),
@@ -180,8 +181,8 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
                       padding: const EdgeInsets.all(20),
                       child: Semantics(
                         liveRegion: true,
-                        child: const Text(
-                          'Your account changed. Reopen the invite to join.',
+                        child: Text(
+                          context.text.joinYourAccountChangedReopenThe,
                         ),
                       ),
                     ),
@@ -197,7 +198,7 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
                     child: PrimaryPill(
-                      label: 'Join watch room',
+                      label: context.text.joinJoinWatchRoom,
                       icon: Icons.play_arrow_rounded,
                       onPressed: _join,
                     ),
@@ -227,12 +228,12 @@ class _RoomCard extends StatelessWidget {
     // Keep the room identity above the fixed actions on short displays.
     final compact = MediaQuery.sizeOf(context).height < 600;
     final description = switch (service?.playsInApp) {
-      _ when service == StreamingApp.unknown => 'Update this app to open it from here. You can still join and follow the host’s countdown.',
-      _ when service == StreamingApp.file => 'Open your own copy of the video. The host controls playback for everyone.',
-      true => 'Watch here. The host controls playback for everyone.',
-      false =>
-        'Open ${service!.name} separately. Press Play yourself when the host’s countdown ends.',
-      null => 'Join to see what the host picks.',
+      _ when service == StreamingApp.unknown =>
+        context.text.joinUpdateThisAppToOpen,
+      _ when service == StreamingApp.file => context.text.joinOpenYourOwnCopyOf,
+      true => context.text.joinWatchHereTheHostControls,
+      false => context.text.joinOpenServiceSeparatelyPressPlay(service!.name),
+      null => context.text.joinJoinToSeeWhatThe,
     };
     // Private previews omit identity. A legacy creator ID is neither a
     // display name nor proof of who currently has the remote.
@@ -270,7 +271,7 @@ class _RoomCard extends StatelessWidget {
                 if (!compact ||
                     MediaQuery.textScalerOf(context).scale(14) <= 18) ...[
                   Text(
-                    'You’re invited to',
+                    context.text.joinYoureInvitedTo,
                     style: theme.textTheme.titleSmall?.copyWith(
                       color: colors.primary,
                     ),
@@ -288,7 +289,7 @@ class _RoomCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Room ${party.id}',
+                  context.text.commonRoomCode(party.id),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.onSurfaceVariant,
                   ),
@@ -311,12 +312,12 @@ class _RoomCard extends StatelessWidget {
                 ? ExcludeSemantics(child: AppBadge(service))
                 : null,
             title: service == null
-                ? 'Waiting for the host’s selection'
+                ? context.text.joinWaitingForTheHostsSelection
                 : service == StreamingApp.unknown
-                ? 'Watching on a newer app'
+                ? context.text.joinWatchingOnANewerApp
                 : service == StreamingApp.file
-                ? 'Everyone plays their own copy'
-                : 'Watching on ${service.name}',
+                ? context.text.joinEveryonePlaysTheirOwnCopy
+                : context.text.joinWatchingOnService(service.name),
             subtitle: description,
           ),
         ],

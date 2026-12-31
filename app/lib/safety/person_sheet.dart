@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import '../sync/protocol.dart';
 import '../theme/syncroom.dart';
@@ -23,7 +24,7 @@ Future<bool> confirmSafety(
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: Text(context.text.commonCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
@@ -76,12 +77,11 @@ class _PersonSheetState extends State<PersonSheet> {
       await action();
     } catch (e) {
       notice = switch (e) {
-        ApiException(status: 403) => 'Only the host can remove people.',
-        ApiException(status: 404) => 'That account no longer exists.',
-        ApiException(status: 409) =>
-          'Your blocked list is full. Unblock someone first.',
-        ApiException(status: 410) => 'This room has ended.',
-        _ => 'That didn’t work. Check your connection and try again.',
+        ApiException(status: 403) => appText.personOnlyTheHostCanRemove,
+        ApiException(status: 404) => appText.commonThatAccountNoLongerExists,
+        ApiException(status: 409) => appText.personYourBlockedListIsFull,
+        ApiException(status: 410) => appText.personThisRoomHasEnded,
+        _ => appText.personThatDidntWorkCheckYour,
       };
     }
     if (!mounted) return;
@@ -104,39 +104,36 @@ class _PersonSheetState extends State<PersonSheet> {
       ),
     );
     if (mounted && sent == true) {
-      setState(() => _notice = 'Report sent. Thank you.');
+      setState(() => _notice = appText.personReportSentThankYou);
     }
   }
 
   Future<void> _block() async {
     final ok = await confirmSafety(
       context,
-      title: 'Block ${_person.name}?',
-      body:
-          'You won’t see their messages or reactions, or hear them. You’ll stop '
-          'being friends, and they can’t join rooms you create. They aren’t '
-          'told. In someone else’s room they can still see and hear you.',
-      action: 'Block',
+      title: appText.personBlockName(_person.name),
+      body: appText.personYouWontSeeTheirMessages,
+      action: appText.personBlock,
     );
     if (!ok || !mounted) return;
     await _run(
       () => widget.blocks.block(_person, roomCode: widget.roomCode),
-      '${_person.name} is blocked.',
+      appText.personNameIsBlocked(_person.name),
     );
   }
 
   Future<void> _remove() async {
     final ok = await confirmSafety(
       context,
-      title: 'Remove ${_person.name}?',
-      body: 'They leave now and can’t rejoin this room with this account.',
-      action: 'Remove',
+      title: appText.commonRemoveName(_person.name),
+      body: appText.personTheyLeaveNowAndCant,
+      action: appText.commonRemove,
     );
     if (!ok || !mounted) return;
     await _run(() async {
       await widget.api.removeFromRoom(widget.roomCode!, _person.id);
       _removed = true;
-    }, '${_person.name} was removed.');
+    }, appText.personNameWasRemoved(_person.name));
   }
 
   @override
@@ -177,29 +174,33 @@ class _PersonSheetState extends State<PersonSheet> {
                 if (widget.message case final message?)
                   action(
                     Icons.flag_outlined,
-                    'Report this message',
+                    context.text.personReportThisMessage,
                     () => _report(message),
                   ),
                 action(
                   Icons.person_search_outlined,
-                  'Report ${_person.name}',
+                  context.text.commonReportName(_person.name),
                   () => _report(null),
                 ),
                 if (blocked)
                   action(
                     Icons.lock_open_rounded,
-                    'Unblock ${_person.name}',
+                    context.text.commonUnblockName(_person.name),
                     () => _run(
                       () => widget.blocks.unblock(_person.id),
-                      '${_person.name} is unblocked.',
+                      context.text.personNameIsUnblocked(_person.name),
                     ),
                   )
                 else
-                  action(Icons.block_rounded, 'Block ${_person.name}', _block),
+                  action(
+                    Icons.block_rounded,
+                    context.text.personBlockNameAction(_person.name),
+                    _block,
+                  ),
                 if (!_removed && (widget.canRemove?.call() ?? false))
                   action(
                     Icons.person_remove_outlined,
-                    'Remove from room',
+                    context.text.personRemoveFromRoom,
                     _remove,
                   ),
               ],

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../apps/streaming_apps.dart';
 import '../party/account_room_guard.dart';
 import '../party/hold_banner.dart' show NoticeStrip;
@@ -68,7 +69,7 @@ class _NameDialogState extends State<_NameDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Name this video'),
+    title: Text(context.text.fileNameThisVideo),
     content: SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -80,19 +81,16 @@ class _NameDialogState extends State<_NameDialog> {
             textCapitalization: TextCapitalization.sentences,
             onSubmitted: (_) => _done(),
           ),
-          const HelperText(
-            'Everyone in the room sees this name and the video’s length. '
-            'The file stays on your phone.',
-          ),
+          HelperText(context.text.fileEveryoneInTheRoomSees),
         ],
       ),
     ),
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: Text(context.text.commonCancel),
       ),
-      TextButton(onPressed: _done, child: const Text('Use this video')),
+      TextButton(onPressed: _done, child: Text(context.text.fileUseThisVideo)),
     ],
   );
 }
@@ -137,13 +135,13 @@ class _ChooseRoomVideoState extends State<ChooseRoomVideo> {
           children: [
             if (supported)
               PrimaryPill(
-                label: 'Choose a video',
+                label: context.text.fileChooseAVideo,
                 icon: Icons.video_file_rounded,
                 busy: _busy,
                 onPressed: widget.session.ready ? _choose : null,
               )
             else
-              const HelperText(_androidOnly),
+              HelperText(_androidOnly),
             if (_error case final error?)
               HelperText(error, color: Theme.of(context).colorScheme.error),
           ],
@@ -153,7 +151,7 @@ class _ChooseRoomVideoState extends State<ChooseRoomVideo> {
   }
 }
 
-const _androidOnly = 'Watching your own file works on Android phones for now.';
+String get _androidOnly => appText.fileWatchingYourOwnFileWorks;
 
 /// This phone's copy of the room's video, with the controls below it.
 ///
@@ -409,7 +407,7 @@ class _FileStageState extends State<FileStage> {
       if (player.failed)
         NoticeStrip(
           icon: Icons.error_outline_rounded,
-          text: 'The video stopped on this phone',
+          text: appText.fileTheVideoStoppedOnThis,
           action: TextButton(
             onPressed: _busy
                 ? null
@@ -417,48 +415,44 @@ class _FileStageState extends State<FileStage> {
                     final video = OpenedVideos.of(widget.mediaId);
                     unawaited(video == null ? _chooseCopy() : _open(video));
                   },
-            child: const Text('Open again'),
+            child: Text(appText.fileOpenAgain),
           ),
         )
       else if (player.silent)
-        const NoticeStrip(
+        NoticeStrip(
           icon: Icons.volume_off_rounded,
-          text:
-              'This phone can’t play this file’s sound. '
-              'A copy with AAC sound will work.',
+          text: appText.fileThisPhoneCantPlayThis,
         ),
       if (gap.abs() > 2)
         NoticeStrip(
           icon: Icons.content_cut_rounded,
-          text:
-              'Your copy is ${_span(gap.abs())} '
-              '${gap > 0 ? 'longer' : 'shorter'} than the host’s, '
-              'so scenes may not line up',
+          text: gap > 0
+              ? appText.fileCopyLonger(_span(gap.abs()))
+              : appText.fileCopyShorter(_span(gap.abs())),
         ),
       if (!session.state.playing && session.members.length > 1)
         if (waiting.isEmpty)
           NoticeStrip(
             icon: Icons.check_circle_outline_rounded,
             text: session.isHost
-                ? 'Everyone’s copy is open. Press play when you’re ready.'
-                : 'Everyone’s copy is open',
+                ? appText.fileEveryonesCopyIsOpenPress
+                : appText.fileEveryonesCopyIsOpen,
             color: scheme.secondary,
           )
         else
           NoticeStrip(
             icon: Icons.hourglass_top_rounded,
             text: waiting.length == 1
-                ? 'Waiting for ${waiting.single} to open their copy'
-                : 'Waiting for ${waiting.length} people to open their copies',
+                ? appText.fileWaitingForNameToOpen(waiting.single)
+                : appText.fileWaitingForCountPeopleTo(waiting.length),
           ),
     ];
   }
 
   static String _span(double seconds) {
     final total = seconds.round();
-    if (total < 60) return '$total seconds';
-    final minutes = (total / 60).round();
-    return minutes == 1 ? '1 minute' : '$minutes minutes';
+    if (total < 60) return appText.spanSeconds(total);
+    return appText.spanMinutes((total / 60).round());
   }
 
   Widget _controls() => FileControls(
@@ -470,8 +464,8 @@ class _FileStageState extends State<FileStage> {
     trailing: [
       IconButton(
         tooltip: session.isHost
-            ? 'Choose another video for everyone'
-            : 'Open a different copy',
+            ? appText.fileChooseAnotherVideoForEveryone
+            : appText.fileOpenADifferentCopy,
         onPressed: _busy || !FileAccessScope.of(context).picker.supported
             ? null
             : session.isHost
@@ -481,7 +475,7 @@ class _FileStageState extends State<FileStage> {
       ),
       if (_sync != null)
         IconButton(
-          tooltip: 'Full screen',
+          tooltip: appText.fileFullScreen,
           onPressed: _enterFullscreen,
           icon: const Icon(Icons.fullscreen_rounded),
         ),
@@ -497,7 +491,7 @@ class _FileStageState extends State<FileStage> {
         children: [
           if (!widget.typing)
             _OpenCard(
-              title: session.state.mediaTitle ?? 'A video',
+              title: session.state.mediaTitle ?? context.text.fileAVideo,
               length: fileLength(widget.mediaId)!,
               busy: _busy,
               error: _error,
@@ -557,7 +551,7 @@ class _Picture extends StatelessWidget {
     color: Colors.black,
     child: Semantics(
       image: true,
-      label: 'Your copy of the video',
+      label: context.text.fileYourCopyOfTheVideo,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         excludeFromSemantics: true,
@@ -633,9 +627,7 @@ class _OpenCard extends StatelessWidget {
               Text(
                 onChoose == null
                     ? _androidOnly
-                    : 'Open your own copy of this video. It stays on your '
-                          'phone, and Yapcorn keeps everyone at the same '
-                          'moment.',
+                    : context.text.fileOpenYourOwnCopyOf,
                 style: theme.textTheme.bodyMedium?.copyWith(color: muted),
               ),
               if (error case final error?)
@@ -646,7 +638,7 @@ class _OpenCard extends StatelessWidget {
               if (onChoose != null) ...[
                 const SizedBox(height: 16),
                 PrimaryPill(
-                  label: 'Open your copy',
+                  label: context.text.fileOpenYourCopy,
                   icon: Icons.folder_open_rounded,
                   busy: busy,
                   onPressed: onChoose,
@@ -717,8 +709,8 @@ class _FileControlsState extends State<FileControls> {
       final (String?, Color) status = !session.state.playing || drift == null
           ? (null, scheme.onSurfaceVariant)
           : drift.abs() < .25
-          ? ('In sync', scheme.secondary)
-          : ('Catching up', scheme.tertiary);
+          ? (context.text.fileInSync, scheme.secondary)
+          : (context.text.fileCatchingUp, scheme.tertiary);
       return Padding(
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
         child: Column(
@@ -759,8 +751,8 @@ class _FileControlsState extends State<FileControls> {
                 if (session.isHost)
                   IconButton.filled(
                     tooltip: session.state.playing
-                        ? 'Pause for everyone'
-                        : 'Play for everyone',
+                        ? context.text.commonPauseForEveryone
+                        : context.text.filePlayForEveryone,
                     onPressed: host ? widget.onToggle : null,
                     icon: Icon(
                       session.state.playing
@@ -897,7 +889,7 @@ class _FullscreenFileState extends State<_FullscreenFile> {
                       onSeek: widget.onSeek,
                       trailing: [
                         IconButton(
-                          tooltip: 'Leave full screen',
+                          tooltip: context.text.fileLeaveFullScreen,
                           onPressed: () => Navigator.of(context).pop(),
                           icon: const Icon(Icons.fullscreen_exit_rounded),
                         ),

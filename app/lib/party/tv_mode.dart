@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../apps/companion.dart';
 import '../files/local_video.dart';
 import '../prefs/app_prefs.dart';
@@ -51,7 +52,7 @@ class WatchPlacePrompt extends StatelessWidget {
       Semantics(
         header: true,
         child: Text(
-          'Where are you watching?',
+          context.text.tvWhereAreYouWatching,
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.titleSmall,
         ),
@@ -104,10 +105,9 @@ class TimeSteps extends StatelessWidget {
             onPressed: () => onStep(d),
             child: Text(
               d > 0 ? '+$d' : '−${-d}',
-              semanticsLabel:
-                  "${d > 0 ? 'Add' : 'Subtract'} ${d.abs()} "
-                  "${d.abs() == 1 ? 'second' : 'seconds'} "
-                  "${d > 0 ? 'to' : 'from'} $semantics",
+              semanticsLabel: d > 0
+                  ? context.text.stepAdd(d, semantics)
+                  : context.text.stepSubtract(-d, semantics),
             ),
           ),
         ),
@@ -142,7 +142,7 @@ class TvPosition extends StatelessWidget {
                 key: const ValueKey('tv-report'),
                 onPressed: onSend,
                 child: Text(
-                  'I’m at ${formatClock(value)}',
+                  context.text.tvImAtPosition(formatClock(value)),
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
@@ -151,14 +151,14 @@ class TvPosition extends StatelessWidget {
             const SizedBox(width: 10),
             GlassIconButton(
               icon: Icons.edit_outlined,
-              tooltip: 'Type your time',
+              tooltip: context.text.tvTypeYourTime,
               size: 52,
               onPressed: onEdit,
             ),
           ],
         ),
         const SizedBox(height: 10),
-        TimeSteps(onStep: onStep, semantics: 'your time'),
+        TimeSteps(onStep: onStep, semantics: context.text.tvYourTime),
       ],
     );
   }
@@ -228,16 +228,18 @@ class _HoldToTalkState extends State<HoldToTalk> with WidgetsBindingObserver {
       final s = Theme.of(context).colorScheme;
       final held = _pointer != null;
       final label = held
-          ? 'Talking…'
+          ? context.text.tvTalking
           : muted
-          ? 'Hold to talk'
-          : 'Tap to mute';
+          ? context.text.tvHoldToTalk
+          : context.text.tvTapToMute;
       final color = muted ? s.onSurface : s.onSecondary;
       // Screen readers cannot hold, so activating it switches the mic instead.
       return Semantics(
         container: true,
         button: true,
-        label: muted ? 'Turn microphone on' : 'Turn microphone off',
+        label: muted
+            ? context.text.tvTurnMicrophoneOn
+            : context.text.tvTurnMicrophoneOff,
         onTap: () => unawaited(widget.voice.setMuted(!muted)),
         excludeSemantics: true,
         child: Listener(

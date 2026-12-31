@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 
 /// Safe feedback for account operations. A dismissed picker needs no error.
@@ -12,20 +13,20 @@ String? accountFeedback(Object error) {
   if (error is FirebaseAuthException) {
     switch (error.code) {
       case 'network-request-failed':
-        return 'Check your connection and try again.';
+        return appText.accountErrorCheckYourConnectionAndTry;
       case 'too-many-requests':
-        return 'Too many attempts. Please wait and try again.';
+        return appText.accountErrorTooManyAttemptsPleaseWait;
       case 'credential-already-in-use':
       case 'account-exists-with-different-credential':
-        return 'That Google account is already linked to another account.';
+        return appText.accountErrorThatGoogleAccountIsAlready;
       case 'user-mismatch':
-        return 'Choose the Google account you’re signed in with.';
+        return appText.accountErrorChooseTheGoogleAccountYoure;
       case 'requires-recent-login':
-        return 'Please sign in again to continue.';
+        return appText.accountErrorPleaseSignInAgainTo;
     }
   }
   if (error is ApiTimeoutException) {
-    return 'Check your connection and try again.';
+    return appText.accountErrorCheckYourConnectionAndTry;
   }
-  return 'Something went wrong. Please try again.';
+  return appText.accountErrorSomethingWentWrongPleaseTry;
 }

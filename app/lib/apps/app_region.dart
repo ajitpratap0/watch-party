@@ -1,9 +1,10 @@
+import '../l10n.dart';
 import 'streaming_apps.dart';
 
 /// Where someone watches, which decides the streaming apps they see first.
 /// Every other app stays one tap away.
 enum AppRegion {
-  india('India', [
+  india([
     StreamingApp.jioHotstar,
     StreamingApp.netflix,
     StreamingApp.primeVideo,
@@ -12,7 +13,7 @@ enum AppRegion {
     StreamingApp.zee5,
     StreamingApp.sonyLiv,
   ]),
-  unitedStates('United States', [
+  unitedStates([
     StreamingApp.netflix,
     StreamingApp.primeVideo,
     StreamingApp.youtube,
@@ -21,7 +22,7 @@ enum AppRegion {
     StreamingApp.appleTv,
     StreamingApp.willow,
   ]),
-  canada('Canada', [
+  canada([
     StreamingApp.netflix,
     StreamingApp.primeVideo,
     StreamingApp.youtube,
@@ -30,7 +31,7 @@ enum AppRegion {
     StreamingApp.appleTv,
     StreamingApp.willow,
   ]),
-  unitedKingdom('UK and Ireland', [
+  unitedKingdom([
     StreamingApp.netflix,
     StreamingApp.primeVideo,
     StreamingApp.youtube,
@@ -41,7 +42,7 @@ enum AppRegion {
     StreamingApp.skyGo,
     StreamingApp.now,
   ]),
-  gulf('Gulf countries', [
+  gulf([
     StreamingApp.netflix,
     StreamingApp.primeVideo,
     StreamingApp.youtube,
@@ -50,7 +51,7 @@ enum AppRegion {
     StreamingApp.osnPlus,
     StreamingApp.cricbuzz,
   ]),
-  australia('Australia', [
+  australia([
     StreamingApp.netflix,
     StreamingApp.primeVideo,
     StreamingApp.youtube,
@@ -59,7 +60,7 @@ enum AppRegion {
     StreamingApp.appleTv,
     StreamingApp.kayo,
   ]),
-  elsewhere('Somewhere else', [
+  elsewhere([
     StreamingApp.netflix,
     StreamingApp.primeVideo,
     StreamingApp.youtube,
@@ -69,8 +70,17 @@ enum AppRegion {
     StreamingApp.jioHotstar,
   ]);
 
-  const AppRegion(this.label, this.apps);
-  final String label;
+  const AppRegion(this.apps);
+
+  String get label => switch (this) {
+    india => appText.regionIndia,
+    unitedStates => appText.regionUnitedStates,
+    canada => appText.regionCanada,
+    unitedKingdom => appText.regionUnitedKingdom,
+    gulf => appText.regionGulf,
+    australia => appText.regionAustralia,
+    elsewhere => appText.regionElsewhere,
+  };
 
   /// The apps to show first, in order.
   final List<StreamingApp> apps;

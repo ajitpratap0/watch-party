@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../sync/protocol.dart';
 import '../ui/glass.dart';
 
@@ -16,18 +17,18 @@ class RoomClosedView extends StatelessWidget {
     final (icon, heading, body) = switch (reason) {
       RoomClosure.removed => (
         Icons.person_off_outlined,
-        'You were removed from this room',
-        'The host removed you from “$title”, so you can’t rejoin it.',
+        context.text.roomClosedYouWereRemovedFromThis,
+        context.text.roomClosedTheHostRemovedYouFrom(title),
       ),
       RoomClosure.ended => (
         Icons.movie_filter_outlined,
-        'This room has ended',
-        '“$title” is over. Start a new room to keep watching together.',
+        context.text.roomClosedThisRoomHasEnded,
+        context.text.roomClosedTitleIsOverStartA(title),
       ),
       RoomClosure.unavailable => (
         Icons.no_meeting_room_outlined,
-        'This room isn’t available',
-        'You can’t join “$title”.',
+        context.text.roomClosedThisRoomIsntAvailable,
+        context.text.roomClosedYouCantJoinTitle(title),
       ),
     };
     return Scaffold(
@@ -84,7 +85,7 @@ class RoomClosedView extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   PrimaryPill(
-                    label: 'Back',
+                    label: context.text.commonBack,
                     onPressed: () => Navigator.of(context).maybePop(),
                   ),
                 ],

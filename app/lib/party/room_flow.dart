@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import '../links/invite_links.dart' show inviteCodeFrom, isPartyCode;
 import '../prefs/app_prefs.dart';
@@ -20,7 +21,7 @@ String? _roomCode(String input) {
   final code = value.toUpperCase();
   if (isPartyCode(code)) return code;
   final prefix = _sharePrefix.firstMatch(value);
-  if (prefix == null) return _inviteCode(value);
+  if (prefix == null) return _inviteCode(_sharedLink(value) ?? value);
   final titleEnd = '” on ${prefix[1]}: ';
   var start = prefix.end;
   if (value.startsWith('Join “')) {
@@ -39,6 +40,21 @@ String? _roomCode(String input) {
   return _inviteCode(value.substring(start));
 }
 
+/// The link inside an invitation sent from a phone in any supported language.
+String? _sharedLink(String value) {
+  for (final locale in AppText.supportedLocales) {
+    final [before, after] = lookupAppText(locale)
+        .inviteMessage('\u0000')
+        .split('\u0000');
+    if (value.length > before.length + after.length &&
+        value.startsWith(before) &&
+        value.endsWith(after)) {
+      return value.substring(before.length, value.length - after.length);
+    }
+  }
+  return null;
+}
+
 String? _inviteCode(String link) {
   if (link.contains(RegExp(r'\s'))) return null;
   try {
@@ -50,8 +66,8 @@ String? _inviteCode(String link) {
 }
 
 String _lookupError(Object error) => switch (error) {
-  ApiException(status: 410) => 'That room has ended',
-  _ => 'Couldn’t reach Yapcorn. Check your connection.',
+  ApiException(status: 410) => appText.joinThatRoomHasEnded,
+  _ => appText.joinCouldntReachYapcornCheckYour,
 };
 
 /// Ways into a room, shared by the home, friends and room screens.
@@ -75,9 +91,9 @@ abstract final class RoomFlow {
     bool Function()? isCurrent,
     VoidCallback? onOpened,
   }) async {
-    if (code.trim().isEmpty) return 'Enter a room code first';
+    if (code.trim().isEmpty) return context.text.joinEnterARoomCodeFirst;
     final c = _roomCode(code);
-    if (c == null) return 'Enter a valid room code or invite link';
+    if (c == null) return context.text.joinEnterAValidRoomCode;
     final prefs = PrefsScope.of(context);
     final generation = prefs.accountGeneration;
     bool current() =>
@@ -90,7 +106,7 @@ abstract final class RoomFlow {
       return _lookupError(e);
     }
     if (!context.mounted || !current()) return null;
-    if (party == null) return 'No room with that code';
+    if (party == null) return context.text.joinNoRoomWithThatCode;
     onOpened?.call();
     await JoinPartyRoute(
       api: api,
@@ -115,10 +131,10 @@ abstract final class RoomFlow {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('Account changed. Open Join with code again.'),
+                Text(context.text.joinAccountChangedOpenJoinWith),
                 TextButton(
                   onPressed: () => Navigator.of(sheet).pop(),
-                  child: const Text('Close'),
+                  child: Text(context.text.commonClose),
                 ),
               ],
             ),
@@ -171,7 +187,7 @@ class _CodeSheetState extends State<_CodeSheet> {
     final prefs = PrefsScope.of(context);
     if (prefs.accountGeneration != widget.generation) return;
     if (_code.text.trim().isEmpty) {
-      setState(() => _error = 'Enter a room code first');
+      setState(() => _error = appText.joinEnterARoomCodeFirst);
       return;
     }
     final c = _roomCode(_code.text);
@@ -180,8 +196,8 @@ class _CodeSheetState extends State<_CodeSheet> {
           .hasMatch(_code.text.trim());
       setState(() {
         _error = incomplete
-            ? 'Enter all eight characters or paste the full invitation.'
-            : 'Enter a valid room code or invite link';
+            ? appText.joinEnterAllEightCharactersOr
+            : appText.joinEnterAValidRoomCode;
       });
       return;
     }
@@ -197,7 +213,7 @@ class _CodeSheetState extends State<_CodeSheet> {
     String? error;
     try {
       party = await widget.api.getParty(c);
-      if (party == null) error = 'No room with that code';
+      if (party == null) error = appText.joinNoRoomWithThatCode;
     } catch (e) {
       error = _lookupError(e);
     }
@@ -233,8 +249,8 @@ class _CodeSheetState extends State<_CodeSheet> {
     return SheetBody(
       children: [
         SheetHeader(
-          'Join with code',
-          note: 'Enter the eight-character room code or paste an invitation. You can check the room before joining.',
+          context.text.homeJoinWithCode,
+          note: context.text.joinEnterTheEightCharacterRoom,
           onClose: () {
             if (mounted && ModalRoute.of(context)?.isCurrent == true) {
               Navigator.maybePop(context);
@@ -246,7 +262,7 @@ class _CodeSheetState extends State<_CodeSheet> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const FieldLabel('Code or invite'),
+              FieldLabel(context.text.joinCodeOrInvite),
               TextField(
                 controller: _code,
                 autocorrect: false,
@@ -277,7 +293,11 @@ class _CodeSheetState extends State<_CodeSheet> {
             child: HelperText(_error!, color: s.error),
           ),
         const SizedBox(height: 18),
-        PrimaryPill(label: 'Preview room', busy: _busy, onPressed: _go),
+        PrimaryPill(
+          label: context.text.joinPreviewRoom,
+          busy: _busy,
+          onPressed: _go,
+        ),
       ],
     );
   }

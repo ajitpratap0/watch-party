@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../apps/companion.dart';
 import '../prefs/app_prefs.dart';
 import '../ui/glass.dart';
@@ -67,10 +68,10 @@ Future<void> showNetflixOptions(
       }
       update(() {
         message = destination != null
-            ? 'Couldn’t open the link. Try opening Netflix manually.'
+            ? context.text.netflixOptionsCouldntOpenTheLinkTry
             : success
-            ? 'Title copied'
-            : 'Couldn’t copy the title.';
+            ? context.text.netflixOptionsTitleCopied
+            : context.text.netflixOptionsCouldntCopyTheTitle;
       });
     }
 
@@ -90,31 +91,34 @@ Future<void> showNetflixOptions(
         if (current()) ...[
           SheetHeader(
             label.isEmpty ? 'Netflix' : label,
-            note: 'Choose your Netflix profile and check the episode before pressing play.',
+            note: context.text.netflixOptionsChooseYourNetflixProfileAnd,
           ),
           const SizedBox(height: 10),
           if (title.isNotEmpty) ...[
             action(
-              'Search by title',
+              context.text.netflixOptionsSearchByTitle,
               Icons.search_rounded,
               destination: search,
             ),
-            action('Copy title', Icons.content_copy_rounded),
+            action(
+              context.text.netflixOptionsCopyTitle,
+              Icons.content_copy_rounded,
+            ),
           ],
           if (store != null)
             action(
               store.host == 'apps.apple.com'
-                  ? 'Open App Store'
-                  : 'Open Google Play',
+                  ? context.text.netflixOptionsOpenAppStore
+                  : context.text.netflixOptionsOpenGooglePlay,
               Icons.shop_outlined,
               destination: store,
             ),
           if (message != null)
             Semantics(liveRegion: true, child: HelperText(message!)),
         ] else
-          const SheetHeader(
+          SheetHeader(
             'Netflix',
-            note: 'Return to the room to check the current title.',
+            note: context.text.netflixOptionsReturnToTheRoomTo,
           ),
       ],
     );

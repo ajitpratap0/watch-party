@@ -4,6 +4,7 @@ import 'package:app_links/app_links.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import '../build_config.dart';
 import '../party/room_flow.dart';
@@ -47,11 +48,14 @@ String? inviteCodeFrom(Uri uri, {Uri? base}) {
 
 /// Share sheet text omits room titles, which may contain personal information.
 String inviteMessage(String code) =>
-    'Join my watch party on Yapcorn: ${inviteUri(code)}';
+    appText.inviteMessage('${inviteUri(code)}');
 
 /// Opens the system share sheet with the party's invite link.
 Future<void> shareInvite(String code) => SharePlus.instance.share(
-  ShareParams(text: inviteMessage(code), subject: 'Yapcorn invitation'),
+  ShareParams(
+    text: inviteMessage(code),
+    subject: appText.inviteLinksYapcornInvitation,
+  ),
 );
 
 /// Party codes from opened invite links, kept until someone signed in can

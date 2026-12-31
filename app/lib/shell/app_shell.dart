@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import '../apps/apps_screen.dart';
 import '../auth/auth_service.dart';
@@ -175,8 +176,8 @@ class _SignedInShellState extends State<SignedInShell> {
       onTap: widget.onProfile,
     );
     final title = switch (_tab) {
-      1 => 'Your crew',
-      2 => 'Your streaming apps',
+      1 => context.text.shellCrewTitle,
+      2 => context.text.shellAppsTitle,
       _ => null,
     };
     final content = Column(
@@ -229,7 +230,7 @@ class _SignedInShellState extends State<SignedInShell> {
           : GlassDock(
               child: Row(
                 children: [
-                  for (final (i, icon, label) in _destinations)
+                  for (final (i, icon, label) in _destinations(context.text))
                     Expanded(
                       child: _NavItem(
                         icon: icon,
@@ -245,10 +246,10 @@ class _SignedInShellState extends State<SignedInShell> {
   }
 }
 
-const _destinations = [
-  (0, Icons.home_rounded, 'Home'),
-  (1, Icons.group_rounded, 'Friends'),
-  (2, Icons.grid_view_rounded, 'Apps'),
+List<(int, IconData, String)> _destinations(AppText text) => [
+  (0, Icons.home_rounded, text.tabHome),
+  (1, Icons.group_rounded, text.tabFriends),
+  (2, Icons.grid_view_rounded, text.tabApps),
 ];
 
 class _TabTitle extends StatelessWidget {
@@ -310,7 +311,9 @@ class _Rail extends StatelessWidget {
                     primary: false,
                     child: Column(
                       children: [
-                        for (final (i, icon, label) in _destinations) ...[
+                        for (final (i, icon, label) in _destinations(
+                          context.text,
+                        )) ...[
                           if (i > 0) gap,
                           _NavItem(
                             icon: icon,
@@ -341,7 +344,7 @@ class _ProfileButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: 'Profile & settings',
+      message: context.text.shellProfileSettings,
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: onTap,

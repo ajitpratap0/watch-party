@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import 'friend_models.dart';
 
@@ -66,7 +67,7 @@ class FriendsRepository extends ChangeNotifier {
         } catch (_) {
           if (_disposed) return;
           if (version != _refreshVersion) continue;
-          _error = 'Couldn’t load friends. Pull to try again.';
+          _error = appText.friendsCouldntLoadFriendsPullTo;
         }
         return;
       }
@@ -81,20 +82,22 @@ class FriendsRepository extends ChangeNotifier {
   /// Adds a friend by code. Returns a message to show either way.
   Future<({bool ok, String message})> add(String code) async {
     final c = code.trim().toUpperCase().replaceAll(RegExp(r'[\s-]'), '');
-    if (c.isEmpty) return (ok: false, message: 'Enter a friend code first');
+    if (c.isEmpty) {
+      return (ok: false, message: appText.friendsEnterAFriendCodeFirst);
+    }
     try {
       final r = await api.addFriend(c);
       await refresh(force: true);
       return (
         ok: true,
         message: r.accepted
-            ? 'You and ${r.name} are now friends'
-            : 'Request sent to ${r.name}',
+            ? appText.friendsYouAndNameAreNow(r.name)
+            : appText.friendsRequestSentToName(r.name),
       );
     } on ApiException catch (e) {
       return (ok: false, message: errorMessage(e));
     } catch (_) {
-      return (ok: false, message: 'Couldn’t reach Yapcorn. Try again.');
+      return (ok: false, message: appText.commonCouldntReachYapcornTryAgain);
     }
   }
 
@@ -113,9 +116,11 @@ class FriendsRepository extends ChangeNotifier {
     } on ApiException catch (e) {
       await refresh(force: true);
       // Someone else got there first (they cancelled, or it was accepted).
-      return e.status == 404 ? 'That’s changed already' : errorMessage(e);
+      return e.status == 404
+          ? appText.friendsThatsChangedAlready
+          : errorMessage(e);
     } catch (_) {
-      return 'Couldn’t reach Yapcorn. Try again.';
+      return appText.commonCouldntReachYapcornTryAgain;
     }
   }
 
@@ -126,13 +131,13 @@ class FriendsRepository extends ChangeNotifier {
       code = (jsonDecode(e.body) as Map<String, dynamic>)['error'] as String?;
     } catch (_) {}
     return switch (code) {
-      'bad_code' => 'Friend codes are 7 letters and numbers',
-      'not_found' when e.status == 404 => 'No one has that code',
-      'blocked' => 'You blocked them. Unblock them in your profile first.',
-      'self' => 'That’s your own code',
-      'friend_limit' => 'Friend list is full (200 max)',
-      'too_many_requests' => 'Too many requests waiting. Try again later.',
-      _ => 'Something went wrong. Try again.',
+      'bad_code' => appText.friendsFriendCodesAre7Letters,
+      'not_found' when e.status == 404 => appText.friendsNoOneHasThatCode,
+      'blocked' => appText.friendsYouBlockedThemUnblockThem,
+      'self' => appText.friendsThatsYourOwnCode,
+      'friend_limit' => appText.friendsFriendListIsFull200,
+      'too_many_requests' => appText.friendsTooManyRequestsWaitingTry,
+      _ => appText.friendsSomethingWentWrongTryAgain,
     };
   }
 

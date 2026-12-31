@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
@@ -105,7 +106,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     }
     final first = widget.userName?.trim().split(' ').first ?? '';
     _name = TextEditingController(
-      text: first.isEmpty ? 'Watch party' : '$first’s watch party',
+      text: first.isEmpty
+          ? appText.commonWatchParty
+          : appText.createNameSWatchParty(first),
     );
     _name.addListener(_titleEdited);
   }
@@ -161,7 +164,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   }
 
   String get _title =>
-      _name.text.trim().isEmpty ? 'Watch party' : _name.text.trim();
+      _name.text.trim().isEmpty ? appText.commonWatchParty : _name.text.trim();
 
   /// The room is created on first need (Invite or Launch), once.
   Future<PartyInfo?> _ensureParty() async {
@@ -170,15 +173,14 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
         _link.text.trim().isNotEmpty &&
         youtubeIdFrom(_link.text) == null) {
       setState(() {
-        _videoError =
-            'Enter a valid YouTube link or video ID, or leave it blank.';
+        _videoError = appText.createEnterAValidYoutubeLink;
       });
       return null;
     }
     final prefs = PrefsScope.of(context);
     final pending = prefs.pendingCreation;
     if (!prefs.roomsAllowed || _accountGeneration != pending.generation) {
-      setState(() => _error = 'Your account changed. Go back and start again.');
+      setState(() => _error = appText.createYourAccountChangedGoBack);
       return null;
     }
     if (_party != null) return _modesSaved ? _party : null;
@@ -221,10 +223,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       setState(() {
         _party = p;
         if (!_modesSaved) {
-          _error =
-              'This server did not save your chat or voice settings. '
-              'Start a new room with both modes on, or update the server '
-              'before inviting anyone.';
+          _error = appText.createThisServerDidNotSave;
         }
       });
       if (!_modesSaved) return null;
@@ -237,12 +236,10 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
         setState(() {
           _error =
               _app == StreamingApp.file && e is ApiException && e.status == 400
-              ? 'Watching your own video isn’t switched on yet. '
-                    'Pick another way to watch for now.'
+              ? appText.createWatchingYourOwnVideoIsnt
               : e is ApiTimeoutException
-              ? 'Couldn’t confirm the room. Retry here with the same settings. '
-                    'Older servers may create another room.'
-              : 'Couldn’t open a room. Try again.';
+              ? appText.createCouldntConfirmTheRoomRetry
+              : appText.createCouldntOpenARoomTry;
         });
       }
       return null;
@@ -295,8 +292,8 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       if (file == null || name.isEmpty) {
         setState(
           () => _videoError = file == null
-              ? 'Choose the video you want to watch.'
-              : 'Add a name for the video.',
+              ? appText.createChooseTheVideoYouWant
+              : appText.createAddANameForThe,
         );
         return;
       }
@@ -318,8 +315,8 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
           SnackBar(
             content: Text(
               _live
-                  ? 'Add the match you’re watching.'
-                  : 'Add what you’re watching on ${_app.name}.',
+                  ? appText.createAddTheMatchYoureWatching
+                  : appText.createAddWhatYoureWatchingOn(_app.name),
             ),
           ),
         );
@@ -373,7 +370,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
         app != StreamingApp.file &&
         CompanionApp.forAppId(app.id) == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Rooms on ${app.name} aren’t available yet.')),
+        SnackBar(
+          content: Text(appText.createRoomsOnAppArentAvailable(app.name)),
+        ),
       );
       return;
     }
@@ -400,17 +399,17 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     final invite = narrow && !stacked
         ? GlassIconButton(
             icon: Icons.person_add_alt_rounded,
-            tooltip: 'Invite',
+            tooltip: context.text.createInvite,
             size: 52,
             onPressed: onInvite,
           )
         : GlassPillButton(
-            label: 'Invite',
+            label: context.text.createInvite,
             icon: Icons.person_add_alt_rounded,
             onPressed: onInvite,
           );
     final launch = PrimaryPill(
-      label: 'Launch watch room',
+      label: context.text.createLaunchWatchRoom,
       icon: Icons.play_arrow_rounded,
       busy: _busy,
       onPressed: _busy || !_modesSaved ? null : _launch,
@@ -426,16 +425,14 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
           ),
         ),
       if (_restored && _party == null) ...[
-        const HelperText(
-          'Unconfirmed room settings restored. Retry to confirm.',
-        ),
+        HelperText(context.text.createUnconfirmedRoomSettingsRestoredRetry),
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: TextButton.icon(
             style: TextButton.styleFrom(padding: EdgeInsets.zero),
             onPressed: _busy ? null : () => setState(_edited),
             icon: const Icon(Icons.add_rounded),
-            label: const Text('Start fresh'),
+            label: Text(context.text.createStartFresh),
           ),
         ),
       ],
@@ -443,7 +440,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
         Semantics(
           liveRegion: true,
           child: Text(
-            _busy ? 'Creating your room. App, name and modes are locked.' : 'Room settings are saved. You can still choose what to watch.',
+            _busy
+                ? context.text.createCreatingYourRoomAppName
+                : context.text.createRoomSettingsAreSavedYou,
             style: theme.textTheme.bodySmall?.copyWith(
               color: colors.onSurfaceVariant,
             ),
@@ -527,7 +526,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Add a title to launch. Everyone presses Play in Netflix when the countdown ends.',
+            appText.createAddATitleToLaunch,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colors.onSurfaceVariant,
             ),
@@ -542,7 +541,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                   setState(() => _showPicker = true);
                 },
                 icon: const Icon(Icons.swap_horiz_rounded),
-                label: const Text('Change app'),
+                label: Text(appText.createChangeApp),
               ),
             ),
         ],
@@ -551,7 +550,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _heading('Where will you watch?'),
+        _heading(appText.createWhereWillYouWatch),
         const SizedBox(height: 12),
         choice(StreamingApp.youtube, wide: true),
         if (FileAccessScope.of(context).picker.supported) ...[
@@ -559,10 +558,13 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
           choice(StreamingApp.file, wide: true),
         ],
         const SizedBox(height: 18),
-        Text('Watch in your own app', style: theme.textTheme.titleMedium),
+        Text(
+          appText.createWatchInYourOwnApp,
+          style: theme.textTheme.titleMedium,
+        ),
         const SizedBox(height: 2),
         Text(
-          'Everyone presses Play when the countdown ends.',
+          appText.createEveryonePressesPlayWhenThe,
           style: theme.textTheme.bodySmall?.copyWith(
             color: colors.onSurfaceVariant,
           ),
@@ -587,7 +589,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
             child: TextButton.icon(
               onPressed: () => setState(() => _allApps = true),
               icon: const Icon(Icons.expand_more_rounded),
-              label: const Text('More apps'),
+              label: Text(appText.createMoreApps),
             ),
           ),
         ],
@@ -612,7 +614,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_showPicker) ...[_heading('Room details'), gap],
+        if (_showPicker) ...[_heading(appText.createRoomDetails), gap],
         if (file)
           FileField(
             video: _file,
@@ -635,8 +637,8 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
             children: [
               ToggleRow(
                 icon: Icons.sports_cricket_rounded,
-                title: 'Live match',
-                subtitle: 'Chat waits for slower screens',
+                title: appText.commonLiveMatch,
+                subtitle: appText.createChatWaitsForSlowerScreens,
                 value: _liveMatch,
                 onChanged: _busy
                     ? null
@@ -649,8 +651,12 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
             key: ValueKey('title-${_app.id}'),
             controller: _showTitle,
             enabled: !_busy,
-            label: _live ? 'Which match?' : 'What are you watching?',
-            hint: _live ? 'e.g. Mumbai v Chennai' : 'e.g. Panchayat S3 E1',
+            label: _live
+                ? appText.createWhichMatch
+                : appText.commonWhatAreYouWatching,
+            hint: _live
+                ? appText.createEGMumbaiVChennai
+                : appText.createEGPanchayatS3E1,
             icon: _live ? Icons.stadium_outlined : Icons.movie_outlined,
             textInputAction: TextInputAction.next,
             textCapitalization: TextCapitalization.sentences,
@@ -663,8 +669,8 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
             controller: _link,
             enabled: !_busy,
             label: companion == null
-                ? 'YouTube link (optional)'
-                : '${_app.name} link (optional)',
+                ? appText.createYoutubeLinkOptional
+                : appText.createAppLinkOptional(_app.name),
             hint: companion?.homeUrl ?? 'youtube.com/watch?v=…',
             icon: Icons.link_rounded,
             textInputAction: _settingsLocked
@@ -679,20 +685,20 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                 : null,
           ),
         if (youtube && videoId == null)
-          const HelperText('You can also pick a video in the room.'),
+          HelperText(appText.createYouCanAlsoPickA),
         if (videoId != null) ...[
           const SizedBox(height: 12),
           // The thumbnail would contact YouTube while editing a private share.
           if (_sharedDraft && _party == null)
-            const HelperText('YouTube video selected.')
+            HelperText(appText.createYoutubeVideoSelected)
           else
             _VideoPreview(videoId: videoId),
         ],
         gap,
         GlassField(
           controller: _name,
-          label: 'Room name',
-          hint: 'Room name',
+          label: appText.createRoomName,
+          hint: appText.createRoomName,
           icon: _settingsLocked
               ? Icons.lock_outline_rounded
               : Icons.chair_outlined,
@@ -707,15 +713,15 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
           children: [
             ToggleRow(
               icon: Icons.mic_none_rounded,
-              title: 'Voice call',
-              subtitle: 'Talk while you watch',
+              title: appText.createVoiceCall,
+              subtitle: appText.createTalkWhileYouWatch,
               value: _voice,
               onChanged: change((v) => _voice = v),
             ),
             ToggleRow(
               icon: Icons.chat_bubble_outline_rounded,
-              title: 'Live chat',
-              subtitle: 'Messages and reactions',
+              title: appText.createLiveChat,
+              subtitle: appText.createMessagesAndReactions,
               value: _chat,
               onChanged: change((v) => _chat = v),
             ),
@@ -733,8 +739,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                'Anyone with the room code can join. Share it only with people you trust.'
-                '${_party == null ? ' Invite locks the app, room name, voice and chat.' : ''}',
+                _party == null
+                    ? context.text.createCodeNoteLocks
+                    : context.text.createCodeNote,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -752,7 +759,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     // Scaffold consumes the bottom inset when resizing its body.
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     final header = BackTitle(
-      _showPicker ? 'Start a party' : 'Netflix link',
+      _showPicker
+          ? context.text.createStartAParty
+          : context.text.createNetflixLink,
       trailing: _showPicker
           ? null
           : const ExcludeSemantics(
@@ -908,10 +917,10 @@ class _ServiceChoice extends StatelessWidget {
       enabled: onPick != null,
       label: app.name,
       hint: app.playsInApp
-          ? 'Plays here'
+          ? context.text.createPlaysHere
           : app == StreamingApp.file
           ? app.blurb
-          : 'Countdown in your own app',
+          : context.text.createCountdownInYourOwnApp,
       onTap: onPick,
       child: ExcludeSemantics(
         child: AnimatedContainer(
@@ -962,7 +971,7 @@ class _ServiceChoice extends StatelessWidget {
                                   const SizedBox(height: 2),
                                   Text(
                                     app.playsInApp
-                                        ? 'Plays here in Yapcorn'
+                                        ? context.text.commonPlaysHereInYapcorn
                                         : app.blurb,
                                     style: theme.textTheme.bodySmall?.copyWith(
                                       color: colors.onSurfaceVariant,
@@ -1044,9 +1053,12 @@ class _VideoPreview extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('YouTube video', style: theme.textTheme.titleMedium),
                 Text(
-                  'Selected for this room',
+                  context.text.createYoutubeVideo,
+                  style: theme.textTheme.titleMedium,
+                ),
+                Text(
+                  context.text.createSelectedForThisRoom,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: s.secondary,
                   ),
@@ -1093,16 +1105,16 @@ class InviteSheet extends StatelessWidget {
       final messenger = ScaffoldMessenger.of(context);
       Clipboard.setData(ClipboardData(text: code));
       Navigator.of(context).pop();
-      messenger.showSnackBar(const SnackBar(content: Text('Room code copied')));
+      messenger.showSnackBar(
+        SnackBar(content: Text(context.text.createRoomCodeCopied)),
+      );
     }
 
     return SheetBody(
       children: [
         SheetHeader(
-          'Invite to watch party',
-          note:
-              'Anyone with this link or code can join. Friends can choose '
-              'Join with code on Home.',
+          context.text.createInviteToWatchParty,
+          note: context.text.createAnyoneWithThisLinkOr,
           onClose: () {
             if (current()) Navigator.maybePop(context);
           },
@@ -1114,7 +1126,7 @@ class InviteSheet extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: Semantics(
             button: true,
-            label: 'Copy room code',
+            label: context.text.createCopyRoomCode,
             value: code,
             onTap: copy,
             excludeSemantics: true,
@@ -1168,7 +1180,7 @@ class InviteSheet extends StatelessWidget {
         const SizedBox(height: 12),
         PrimaryPill(
           icon: Icons.share_rounded,
-          label: 'Share invite',
+          label: context.text.createShareInvite,
           onPressed: () {
             if (!current()) return;
             Navigator.of(context).pop();

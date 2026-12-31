@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../apps/companion.dart';
 import '../prefs/app_prefs.dart';
 import '../sync/protocol.dart';
@@ -135,7 +136,7 @@ class _EpisodeSheetState extends State<_EpisodeSheet> {
     _timeout?.cancel();
     _pendingId = null;
     _pendingTitle = null;
-    _error = 'Change unconfirmed. Check the room before trying again.';
+    _error = appText.netflixChangeUnconfirmedCheckTheRoom;
   }
 
   void _share() {
@@ -146,14 +147,14 @@ class _EpisodeSheetState extends State<_EpisodeSheet> {
       return;
     }
     if (!session.ready) {
-      setState(() => _error = 'Reconnecting. Try again when connected.');
+      setState(() => _error = appText.commonReconnectingTryAgainWhenConnected);
       return;
     }
     double? position;
     if (_switching) {
       final id = youtubeIdFrom(_youtube.text);
       if (id == null) {
-        setState(() => _error = 'Enter a valid YouTube link.');
+        setState(() => _error = appText.netflixEnterAValidYoutubeLink);
         return;
       }
       _pendingId = id;
@@ -181,25 +182,25 @@ class _EpisodeSheetState extends State<_EpisodeSheet> {
     return SheetBody(
       children: [
         if (_stale || !_current) ...[
-          const SheetHeader('The room changed'),
-          const Text('Check the current title and host.'),
+          SheetHeader(context.text.commonTheRoomChanged),
+          Text(context.text.netflixCheckTheCurrentTitleAnd),
         ] else ...[
           SheetHeader(
             _switching
-                ? 'Watch on YouTube'
+                ? context.text.netflixWatchOnYoutube
                 : widget.sharedNetflixRef != null
-                ? 'Review Netflix link'
+                ? context.text.commonReviewNetflixLink
                 : waiting
-                ? 'Choose a Netflix title'
-                : 'Change title',
+                ? context.text.netflixChooseANetflixTitle
+                : context.text.commonChangeTitle,
           ),
           const SizedBox(height: 16),
           if (_switching)
             GlassField(
               controller: _youtube,
               enabled: !busy,
-              label: 'YouTube link',
-              hint: 'Paste a YouTube link',
+              label: context.text.netflixYoutubeLink,
+              hint: context.text.commonPasteAYoutubeLink,
               icon: Icons.link_rounded,
               onSubmitted: (_) => _share(),
             )
@@ -216,10 +217,10 @@ class _EpisodeSheetState extends State<_EpisodeSheet> {
           const SizedBox(height: 20),
           PrimaryPill(
             label: _switching
-                ? 'Load for everyone'
+                ? context.text.commonLoadForEveryone
                 : waiting || widget.sharedNetflixRef != null
-                ? 'Share title'
-                : 'Share episode',
+                ? context.text.commonShareTitle
+                : context.text.netflixShareEpisode,
             busy: busy,
             onPressed: busy || !session.ready ? null : _share,
           ),
@@ -232,7 +233,11 @@ class _EpisodeSheetState extends State<_EpisodeSheet> {
                       _switching = !_switching;
                       _error = null;
                     }),
-              child: Text(_switching ? 'Back to Netflix' : 'Switch to YouTube'),
+              child: Text(
+                _switching
+                    ? context.text.netflixBackToNetflix
+                    : context.text.netflixSwitchToYoutube,
+              ),
             ),
           ],
         ],

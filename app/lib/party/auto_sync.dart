@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../l10n.dart';
 import '../apps/companion.dart';
 import '../sync/media_sync.dart';
 import '../sync/protocol.dart';
@@ -474,7 +475,7 @@ class AutoSync extends ChangeNotifier {
     _warnedOff = amount;
     unawaited(
       media.warn(
-        drifted ? describeDrift(off) : 'The room is paused',
+        drifted ? describeDrift(off) : appText.autoSyncTheRoomIsPaused,
         canJump: canJump,
       ),
     );
@@ -571,7 +572,7 @@ class AutoSync extends ChangeNotifier {
 String describeDrift(double off) {
   final n = off.abs().round();
   final span = n < 60
-      ? '${n}s'
+      ? appText.secondsShort(n)
       : '${n ~/ 60}:${(n % 60).toString().padLeft(2, '0')}';
-  return 'You’re $span ${off > 0 ? 'ahead of' : 'behind'} the room';
+  return off > 0 ? appText.driftAhead(span) : appText.driftBehind(span);
 }

@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
@@ -99,7 +100,9 @@ Future<void> manualResyncPlayback(
 bool _roomInputReady(BuildContext context, PartySession session) {
   if (session.ready) return true;
   ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(content: Text('Reconnecting. Try again when connected.')),
+    SnackBar(
+      content: Text(context.text.commonReconnectingTryAgainWhenConnected),
+    ),
   );
   return false;
 }
@@ -110,8 +113,10 @@ bool _chatInputReady(BuildContext context, PartySession session, String text) {
   if (!_roomInputReady(context, session)) return false;
   if (message.length <= maxChatLength) return true;
   ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(
-      content: Text('Keep messages to $maxChatLength characters.'),
+    SnackBar(
+      content: Text(
+        context.text.roomKeepMessagesToCountCharacters(maxChatLength),
+      ),
     ),
   );
   return false;
@@ -434,11 +439,16 @@ class _PartyScreenState extends State<_ActiveRoom> {
       final now = DateTime.now().millisecondsSinceEpoch;
       for (final m in session.members) {
         if (!before.contains(m.id) && m.id != session.me!.id) {
-          _events.add(RoomEvent(now, '${m.name} joined the room'));
+          _events.add(RoomEvent(now, appText.roomNameJoinedTheRoom(m.name)));
         }
       }
       for (final id in before.difference(ids)) {
-        _events.add(RoomEvent(now, '${_names[id] ?? 'Someone'} left'));
+        _events.add(
+          RoomEvent(
+            now,
+            appText.roomNameLeft(_names[id] ?? appText.roomSomeone),
+          ),
+        );
       }
       if (_events.length > 50) _events.removeRange(0, _events.length - 50);
     }
@@ -460,10 +470,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
       _events.remove(last);
     }
     _events.add(
-      _chatGap = RoomEvent(
-        at,
-        'You were disconnected and may have missed messages',
-      ),
+      _chatGap = RoomEvent(at, appText.roomYouWereDisconnectedAndMay),
     );
   }
 
@@ -506,9 +513,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
     });
     if (!accepted && mounted && _accountCurrent && identical(current, player)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Already syncing. Try again in a moment.'),
-        ),
+        SnackBar(content: Text(appText.roomAlreadySyncingTryAgainIn)),
       );
     }
   }
@@ -517,9 +522,9 @@ class _PartyScreenState extends State<_ActiveRoom> {
     if (!_accountCurrent) return;
     final id = youtubeIdFrom(_videoInput.text);
     if (id == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('That doesn’t look like a YouTube link')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(appText.roomThatDoesntLookLikeA)));
       return;
     }
     session.load(id);
@@ -533,11 +538,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
     if (_recoverableChats.length + (_pendingChat == null ? 0 : 1) >=
         _maxRecoverableChats) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Review your saved messages before sending another. Your draft is kept.',
-          ),
-        ),
+        SnackBar(content: Text(appText.roomReviewYourSavedMessagesBefore)),
       );
       return;
     }
@@ -558,13 +559,8 @@ class _PartyScreenState extends State<_ActiveRoom> {
     final added = texts.where((t) => !_recoverableChats.contains(t)).toList();
     if (added.isEmpty) return;
     setState(() => _recoverableChats.addAll(added));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'A reply may not have been sent. Check chat before sending again.',
-        ),
-      ),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(appText.roomAReplyMayNotHave)));
   }
 
   void _chatUnknown({bool announce = true}) {
@@ -575,11 +571,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
     setState(() => _recoverableChats.add(text));
     if (announce) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Message outcome is not confirmed. Check chat before sending again.',
-          ),
-        ),
+        SnackBar(content: Text(appText.roomMessageOutcomeIsNotConfirmed)),
       );
     }
   }
@@ -608,14 +600,14 @@ class _PartyScreenState extends State<_ActiveRoom> {
         }
         _chatUnknown(announce: false);
         final text = switch (message.code) {
-          ErrorCodes.rateLimited =>
-            'Slow down. That room request was rejected.',
-          ErrorCodes.chatDisabled => 'Chat is disabled in this party.',
-          ErrorCodes.tooLong => 'Keep messages to $maxChatLength characters.',
-          ErrorCodes.notHost =>
-            'Only the host can control playback or pass the remote.',
-          ErrorCodes.voiceDisabled => 'Voice is disabled in this party.',
-          _ => 'That room request was rejected. Try again.',
+          ErrorCodes.rateLimited => appText.roomSlowDownThatRoomRequest,
+          ErrorCodes.chatDisabled => appText.roomChatIsDisabledInThis,
+          ErrorCodes.tooLong => appText.roomKeepMessagesToCountCharacters(
+            maxChatLength,
+          ),
+          ErrorCodes.notHost => appText.roomOnlyTheHostCanControl,
+          ErrorCodes.voiceDisabled => appText.roomVoiceIsDisabledInThis,
+          _ => appText.roomThatRoomRequestWasRejected,
         };
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(text)));
@@ -641,20 +633,16 @@ class _PartyScreenState extends State<_ActiveRoom> {
     if (texts.isEmpty) return;
     final review = _accountOverlay(
       (dialogContext, current) => AlertDialog(
-        title: const Text('Messages to review'),
+        title: Text(appText.roomMessagesToReview),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Check chat before sending again. These messages may already be there.',
-              ),
+              Text(appText.roomCheckChatBeforeSendingAgain),
               if (_chatInput.text.isNotEmpty) ...[
                 const SizedBox(height: 16),
-                const Text(
-                  'Your current draft is kept. Select this text to copy it, or clear the draft before restoring.',
-                ),
+                Text(appText.roomYourCurrentDraftIsKept),
               ],
               for (final text in texts) ...[
                 const Divider(),
@@ -674,7 +662,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
                           Navigator.of(dialogContext).pop();
                         }
                       : null,
-                  child: const Text('Restore draft'),
+                  child: Text(appText.roomRestoreDraft),
                 ),
                 TextButton(
                   onPressed: () {
@@ -686,7 +674,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
                     setState(() => _recoverableChats.remove(text));
                     Navigator.of(dialogContext).pop();
                   },
-                  child: const Text('Discard saved text'),
+                  child: Text(appText.roomDiscardSavedText),
                 ),
               ],
             ],
@@ -700,7 +688,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
                 Navigator.of(dialogContext).pop();
               }
             },
-            child: const Text('Close'),
+            child: Text(appText.commonClose),
           ),
         ],
       ),
@@ -1011,7 +999,7 @@ class RoomView extends StatelessWidget {
                           child: SizedBox(
                             width: double.infinity,
                             child: PrimaryPill(
-                              label: 'Choose Netflix title',
+                              label: context.text.roomChooseNetflixTitle,
                               icon: Icons.movie_outlined,
                               onPressed: session.ready
                                   ? () => showNetflixEpisodeSheet(
@@ -1032,8 +1020,8 @@ class RoomView extends StatelessWidget {
                         child: GlassField(
                           controller: videoInput,
                           hint: waiting
-                              ? 'Enter a ${roomApp.name} title'
-                              : 'Paste a YouTube link',
+                              ? context.text.roomEnterAAppTitle(roomApp.name)
+                              : context.text.commonPasteAYoutubeLink,
                           icon: waiting
                               ? Icons.movie_outlined
                               : Icons.link_rounded,
@@ -1041,8 +1029,8 @@ class RoomView extends StatelessWidget {
                           suffix: IconButton(
                             // A new video waits, paused, until the host plays.
                             tooltip: waiting
-                                ? 'Share title'
-                                : 'Load for everyone',
+                                ? context.text.commonShareTitle
+                                : context.text.commonLoadForEveryone,
                             onPressed: submit,
                             icon: Icon(
                               Icons.arrow_circle_right_rounded,
@@ -1155,13 +1143,17 @@ class RoomView extends StatelessWidget {
                           app: roomApp,
                           waitingText: chooseFile
                               ? session.isHost
-                                    ? 'Choose the video to watch together'
-                                    : 'Waiting for the host to choose a video'
+                                    ? context.text.roomChooseTheVideoToWatch
+                                    : context.text.roomWaitingForTheHostTo
                               : session.isHost
-                              ? 'What are you watching on ${roomApp.name}?'
+                              ? context.text.roomWhatAreYouWatchingOn(
+                                  roomApp.name,
+                                )
                               : unknownApp
-                              ? 'Waiting for the host to pick a title'
-                              : 'Waiting for a title on ${roomApp.name}',
+                              ? context.text.roomWaitingForTheHostToPick
+                              : context.text.roomWaitingForATitleOn(
+                                  roomApp.name,
+                                ),
                           playerHeight: playerHeight,
                           tightFile: tightFile,
                         ),
@@ -1423,7 +1415,7 @@ class _RoomHeader extends StatelessWidget {
         children: [
           IconButton(
             icon: const Icon(Icons.arrow_back_rounded),
-            tooltip: 'Leave room',
+            tooltip: context.text.roomLeaveRoom,
             onPressed: () => Navigator.of(context).maybePop(),
           ),
           const SizedBox(width: 2),
@@ -1433,7 +1425,9 @@ class _RoomHeader extends StatelessWidget {
                 ? heading
                 : Semantics(
                     button: true,
-                    hint: 'Show people in the room, ${session.members.length}',
+                    hint: context.text.roomShowPeopleInTheRoom(
+                      session.members.length,
+                    ),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
                       onTap: () => showWatchingTogether(context, session),
@@ -1446,18 +1440,18 @@ class _RoomHeader extends StatelessWidget {
           else if (onPeople != null)
             IconButton(
               icon: const Icon(Icons.shield_outlined),
-              tooltip: 'People and safety',
+              tooltip: context.text.commonPeopleAndSafety,
               onPressed: onPeople,
             ),
           IconButton(
             icon: const Icon(Icons.query_stats_rounded),
             color: s.onSurfaceVariant,
-            tooltip: 'Sync stats',
+            tooltip: context.text.roomSyncStats,
             onPressed: onStats,
           ),
           IconButton(
             icon: const Icon(Icons.person_add_alt_rounded),
-            tooltip: 'Invite friends',
+            tooltip: context.text.commonInviteFriends,
             onPressed: onInvite,
           ),
         ],
@@ -1486,7 +1480,7 @@ class _Crew extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
       button: true,
-      label: 'People in the room, ${members.length}',
+      label: context.text.roomPeopleInTheRoomCount(members.length),
       child: InkWell(
         onTap: onPeople ?? () => showWatchingTogether(context, session),
         borderRadius: Glass.pill,
@@ -1503,9 +1497,9 @@ class _Crew extends StatelessWidget {
                   child: Tooltip(
                     message: [
                       member.name,
-                      if (member.id == session.me?.id) 'you',
-                      if (member.id == session.hostId) 'host',
-                      if (inVoice.contains(member.id)) 'in voice',
+                      if (member.id == session.me?.id) context.text.crewYou,
+                      if (member.id == session.hostId) context.text.crewHost,
+                      if (inVoice.contains(member.id)) context.text.roomInVoice,
                     ].join(', '),
                     child: InitialsAvatar(
                       name: member.name,
@@ -1563,46 +1557,50 @@ class _SyncStatus extends StatelessWidget {
     String? detail;
     final Color color;
     String offBy() => health.ahead
-        ? '${health.secondsBehind}s ahead'
-        : '${health.secondsBehind}s behind';
+        ? context.text.roomSecondsSAhead(health.secondsBehind)
+        : context.text.commonSecondsSBehind(health.secondsBehind);
     if (!connected) {
-      label = 'Connecting…';
+      label = context.text.roomConnecting;
       color = s.onSurfaceVariant;
     } else if (session.state.mediaId == null) {
       label = !session.isHost
-          ? 'Waiting for the host to pick'
+          ? context.text.roomWaitingForTheHostShort
           : app.playsInApp
-          ? 'Paste a link to start'
+          ? context.text.roomPasteALinkToStart
           : app == StreamingApp.file
-          ? 'Choose a video to start'
-          : 'Share a title to start';
+          ? context.text.roomChooseAVideoToStart
+          : context.text.roomShareATitleToStart;
       color = s.onSurfaceVariant;
     } else if (!app.playsInApp) {
-      label = session.isMatch ? 'Live match' : 'Watch together';
+      label = session.isMatch
+          ? context.text.commonLiveMatch
+          : context.text.commonWatchTogether;
       color = s.onSurfaceVariant;
     } else if (!session.clockReady) {
-      label = 'Matching clocks…';
+      label = context.text.commonMatchingClocks;
       color = s.onSurfaceVariant;
     } else if (session.held) {
-      label = 'On hold';
+      label = context.text.roomOnHold;
       color = s.tertiary;
     } else if (session.state.playing && health.drift == null) {
-      label = 'Checking playback…';
+      label = context.text.roomCheckingPlayback;
       color = s.onSurfaceVariant;
     } else if (session.state.playing && health.phase == SyncPhase.recovered) {
-      label = 'Back in sync';
+      label = context.text.roomBackInSync;
       color = s.secondary;
     } else if (session.state.playing && health.phase == SyncPhase.syncing) {
-      label = 'Syncing';
+      label = context.text.roomSyncing;
       detail = offBy();
       color = s.tertiary;
     } else if (session.state.playing && health.phase == SyncPhase.stuck) {
-      label = 'Out of sync';
+      label = context.text.roomOutOfSync;
       detail = offBy();
       color = s.tertiary;
     } else {
       detail = formatClock(session.state.expectedPosition(session.serverNow()));
-      label = session.state.playing ? 'Synced' : 'Paused';
+      label = session.state.playing
+          ? context.text.roomSynced
+          : context.text.commonPaused;
       color = session.state.playing ? s.secondary : s.onSurfaceVariant;
     }
     // Only the phase is live. Keep the changing clock or offset available
@@ -1802,9 +1800,9 @@ class _PlayerRecoveryState extends State<PlayerRecovery>
     final generation = _generation;
     return NoticeStrip(
       icon: Icons.hourglass_bottom_rounded,
-      text: 'The video is slow to load',
+      text: context.text.roomTheVideoIsSlowTo,
       action: Tooltip(
-        message: 'Reload the video on this device',
+        message: context.text.roomReloadTheVideoOnThis,
         child: OutlinedButton(
           style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
           onPressed: () {
@@ -1818,7 +1816,7 @@ class _PlayerRecoveryState extends State<PlayerRecovery>
             _watch();
             widget.onRetry();
           },
-          child: const Text('Retry player'),
+          child: Text(context.text.roomRetryPlayer),
         ),
       ),
     );
@@ -1993,7 +1991,7 @@ class _Stage extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Nothing playing yet',
+                    context.text.roomNothingPlayingYet,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -2025,16 +2023,16 @@ class _SyncCard extends StatelessWidget {
         final n = h.secondsBehind;
         return NoticeStrip(
           icon: Icons.sync_problem_rounded,
-          text:
-              'You’re $n ${n == 1 ? 'second' : 'seconds'} '
-              '${h.ahead ? 'ahead' : 'behind'}',
+          text: h.ahead
+              ? context.text.syncYouAhead(n)
+              : context.text.syncYouBehind(n),
           action: FilledButton(
             style: FilledButton.styleFrom(
               minimumSize: const Size(48, 48),
               padding: const EdgeInsets.symmetric(horizontal: 18),
             ),
             onPressed: onResync,
-            child: const Text('Resync now'),
+            child: Text(context.text.roomResyncNow),
           ),
         );
       },
@@ -2118,14 +2116,14 @@ class _RoomControlsState extends State<_RoomControls> {
     final inCall = status == VoiceStatus.live;
     final String label;
     if (v == null) {
-      label = '${session.members.length} watching';
+      label = context.text.commonCountWatching(session.members.length);
     } else if (status == VoiceStatus.failed) {
       label = v.hourlyLimitReached
-          ? 'Voice · hourly limit reached'
-          : 'Voice didn’t connect';
+          ? context.text.roomVoiceHourlyLimitReached
+          : context.text.roomVoiceDidntConnect;
     } else {
       // The server's list includes this phone once its mic is live.
-      label = 'Voice · ${session.voicePeers.length}';
+      label = context.text.roomVoiceCount(session.voicePeers.length);
     }
     return Container(
       constraints: const BoxConstraints(minHeight: 56),
@@ -2144,14 +2142,14 @@ class _RoomControlsState extends State<_RoomControls> {
                 message: status == VoiceStatus.failed
                     ? v?.hourlyLimitReached == true
                           ? _voiceLimitMessage(context, v!)
-                          : 'Voice didn’t connect. Tap Join voice to retry.'
+                          : context.text.roomVoiceDidntConnectTapJoin
                     : '',
                 child: pending
                     ? Semantics(
                         liveRegion: true,
                         label: _cancelling
-                            ? 'Cancelling voice connection'
-                            : 'Connecting to voice',
+                            ? context.text.roomCancellingVoiceConnection
+                            : context.text.roomConnectingToVoice,
                         child: ExcludeSemantics(
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -2165,7 +2163,9 @@ class _RoomControlsState extends State<_RoomControls> {
                               const SizedBox(width: 8),
                               Flexible(
                                 child: Text(
-                                  _cancelling ? 'Cancelling…' : 'Connecting…',
+                                  _cancelling
+                                      ? context.text.roomCancelling
+                                      : context.text.roomConnecting,
                                 ),
                               ),
                             ],
@@ -2206,13 +2206,13 @@ class _RoomControlsState extends State<_RoomControls> {
                         (constraints.maxWidth < 360 &&
                             MediaQuery.textScalerOf(context).scale(14) > 14))
                       Semantics(
-                        label: 'Pass remote',
+                        label: context.text.roomPassRemote,
                         button: true,
                         onTap: onPassRemote,
                         child: ExcludeSemantics(
                           child: GlassIconButton(
                             icon: Icons.swap_horiz_rounded,
-                            tooltip: 'Pass remote',
+                            tooltip: context.text.roomPassRemote,
                             size: 48,
                             onPressed: onPassRemote,
                           ),
@@ -2221,7 +2221,7 @@ class _RoomControlsState extends State<_RoomControls> {
                     else
                       Flexible(
                         child: GlassPillButton(
-                          label: 'Pass remote',
+                          label: context.text.roomPassRemote,
                           onPressed: onPassRemote,
                         ),
                       ),
@@ -2234,13 +2234,13 @@ class _RoomControlsState extends State<_RoomControls> {
                           minimumSize: const Size(48, 48),
                         ),
                         onPressed: _cancelling ? null : () => _cancelJoin(v),
-                        child: const Text('Cancel'),
+                        child: Text(context.text.commonCancel),
                       )
                     else if (inCall) ...[
                       GlassIconButton(
                         size: 48,
                         icon: Icons.call_end_rounded,
-                        tooltip: 'Leave voice',
+                        tooltip: context.text.roomLeaveVoice,
                         color: Color.alphaBlend(
                           s.error.withValues(alpha: .18),
                           SyncRoom.bar(s),
@@ -2255,7 +2255,7 @@ class _RoomControlsState extends State<_RoomControls> {
                           child: GlassPillButton(
                             dense: true,
                             icon: Icons.mic,
-                            label: 'Join voice',
+                            label: context.text.roomJoinVoice,
                             onPressed: () => _joinVoice(v),
                           ),
                         ),
@@ -2272,8 +2272,7 @@ class _RoomControlsState extends State<_RoomControls> {
 }
 
 String _voiceLimitMessage(BuildContext context, CloudflareVoice voice) {
-  const generic =
-      'You’ve reached the hourly voice limit. Try joining again later.';
+  final generic = context.text.voiceHourlyLimit;
   final retry = voice.hourlyRetryAt;
   if (retry == null) return generic;
   const minute = 60000;
@@ -2284,7 +2283,7 @@ String _voiceLimitMessage(BuildContext context, CloudflareVoice voice) {
     TimeOfDay.fromDateTime(rounded),
     alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
   );
-  return 'You’ve reached the hourly voice limit. Estimated retry after $time.';
+  return context.text.roomYouveReachedTheHourlyVoice(time);
 }
 
 Future<void> _join(
@@ -2305,8 +2304,8 @@ Future<void> _join(
     if (!context.mounted || !isCurrent()) return;
     final message = switch (e) {
       ApiException(status: 429) => _voiceLimitMessage(context, v),
-      ApiException(status: 403) => 'Voice is unavailable in this room.',
-      _ => 'Voice didn’t connect. Check your microphone and connection.',
+      ApiException(status: 403) => context.text.roomVoiceIsUnavailableInThis,
+      _ => context.text.roomVoiceDidntConnectCheckYour,
     };
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
@@ -2317,12 +2316,12 @@ class _Reactions extends StatelessWidget {
   const _Reactions({required this.onReact});
   final ValueChanged<String> onReact;
 
-  static const _items = [
-    ('❤️', 'Heart'),
-    ('😂', 'Laugh'),
-    ('🔥', 'Fire'),
-    ('🎉', 'Celebrate'),
-    ('👍', 'Thumbs up'),
+  static List<(String, String)> _items(AppText text) => [
+    ('❤️', text.reactionHeart),
+    ('😂', text.reactionLaugh),
+    ('🔥', text.reactionFire),
+    ('🎉', text.reactionCelebrate),
+    ('👍', text.reactionThumbsUp),
   ];
 
   @override
@@ -2335,7 +2334,7 @@ class _Reactions extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            for (final (emoji, name) in _items)
+            for (final (emoji, name) in _items(context.text))
               IconButton(
                 icon: Text(
                   emoji,
@@ -2351,7 +2350,7 @@ class _Reactions extends StatelessWidget {
                   padding: EdgeInsets.zero,
                   visualDensity: VisualDensity.standard,
                 ),
-                tooltip: '$name reaction',
+                tooltip: name,
                 onPressed: () => onReact(emoji),
               ),
           ],
@@ -2439,14 +2438,14 @@ class _QuietChat extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Say hi to the room',
+                      context.text.roomSayHiToTheRoom,
                       textAlign: TextAlign.center,
                       style: theme.textTheme.titleMedium,
                     ),
                     if (box.maxHeight >
                         MediaQuery.textScalerOf(context).scale(96))
                       Text(
-                        'Messages show here for everyone watching.',
+                        context.text.roomMessagesShowHereForEveryone,
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
@@ -2528,7 +2527,7 @@ class _Bubble extends StatelessWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              mine ? 'You' : m.from.name,
+                              mine ? context.text.commonYou : m.from.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.titleSmall?.copyWith(
@@ -2613,7 +2612,7 @@ class _LiveMic extends StatelessWidget {
             size: 50,
             icon: muted ? Icons.mic_off_rounded : Icons.mic_rounded,
             iconColor: muted ? s.error : s.secondary,
-            tooltip: muted ? 'Unmute' : 'Mute',
+            tooltip: muted ? context.text.roomUnmute : context.text.roomMute,
             onPressed: () => voice.setMuted(!muted),
           ),
         );
@@ -2658,8 +2657,8 @@ class _ChatDock extends StatelessWidget {
                         controller: controller,
                         textInputAction: TextInputAction.send,
                         onSubmitted: (_) => onSend(),
-                        decoration: const InputDecoration(
-                          hintText: 'Message the crew…',
+                        decoration: InputDecoration(
+                          hintText: context.text.roomMessageTheCrew,
                           filled: false,
                           isDense: true,
                           border: InputBorder.none,
@@ -2674,12 +2673,12 @@ class _ChatDock extends StatelessWidget {
                     ),
                     if (onReview != null)
                       IconButton(
-                        tooltip: 'Review messages',
+                        tooltip: context.text.roomReviewMessages,
                         onPressed: onReview,
                         icon: const Icon(Icons.history),
                       ),
                     IconButton(
-                      tooltip: 'Send',
+                      tooltip: context.text.roomSend,
                       style: IconButton.styleFrom(
                         minimumSize: const Size.square(48),
                         padding: EdgeInsets.zero,
@@ -2744,7 +2743,7 @@ class _RemoteSheetState extends State<_RemoteSheet> {
     setState(() {
       _unconfirmedTarget = _target;
       _target = null;
-      _notice = 'Transfer not confirmed. Check who holds the remote before trying again.';
+      _notice = appText.roomTransferNotConfirmedCheckWho;
     });
   }
 
@@ -2803,7 +2802,7 @@ class _RemoteSheetState extends State<_RemoteSheet> {
       _attempt++;
       _unconfirmedTarget = null;
       _target = id;
-      _notice = 'Waiting for confirmation…';
+      _notice = appText.roomWaitingForConfirmation;
     });
     _deadline = Timer(const Duration(seconds: 10), _unconfirmed);
     session.handOver(id);
@@ -2818,9 +2817,9 @@ class _RemoteSheetState extends State<_RemoteSheet> {
       listenable: session,
       builder: (context, _) => SheetBody(
         children: [
-          const SheetHeader(
-            'Pass playback remote',
-            note: 'Choose who controls play, pause and scrub.',
+          SheetHeader(
+            context.text.roomPassPlaybackRemote,
+            note: context.text.roomChooseWhoControlsPlayPause,
           ),
           if (_notice != null) ...[
             const SizedBox(height: 8),
@@ -2839,12 +2838,14 @@ class _RemoteSheetState extends State<_RemoteSheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          m.id == session.me?.id ? '${m.name} (you)' : m.name,
+                          m.id == session.me?.id
+                              ? context.text.commonNameYou(m.name)
+                              : m.name,
                           style: theme.textTheme.titleMedium,
                         ),
                         if (m.id == session.hostId)
                           Text(
-                            'Has the remote now',
+                            context.text.roomHasTheRemoteNow,
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: scheme.onSurfaceVariant,
                             ),
@@ -2870,7 +2871,7 @@ class _RemoteSheetState extends State<_RemoteSheet> {
                           session.isHost && session.ready && _target == null
                           ? () => _pass(m.id)
                           : null,
-                      child: const Text('Pass'),
+                      child: Text(context.text.roomPass),
                     ),
                 ],
               ),
@@ -3038,9 +3039,9 @@ class _StatsSheetState extends State<SyncStatsSheet> {
     String notice;
     try {
       await Clipboard.setData(ClipboardData(text: report));
-      notice = 'Report copied';
+      notice = appText.roomReportCopied;
     } catch (_) {
-      notice = 'Couldn’t copy. Try again.';
+      notice = appText.roomCouldntCopyTryAgain;
     }
     if (!_current) return;
     setState(() {
@@ -3064,7 +3065,10 @@ class _StatsSheetState extends State<SyncStatsSheet> {
           alignment: WrapAlignment.spaceBetween,
           spacing: SyncRoom.gutterSm,
           children: [
-            Text('Last join · $path', style: theme.textTheme.titleSmall),
+            Text(
+              appText.roomLastJoinPath(path),
+              style: theme.textTheme.titleSmall,
+            ),
             Text(
               'Total · ${stages.totalMs} ms',
               style: theme.textTheme.titleSmall,
@@ -3099,7 +3103,7 @@ class _StatsSheetState extends State<SyncStatsSheet> {
         if (voice.details.isNotEmpty)
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
-            title: const Text('Technical details'),
+            title: Text(appText.roomTechnicalDetails),
             expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (final detail in voice.details)
@@ -3120,46 +3124,44 @@ class _StatsSheetState extends State<SyncStatsSheet> {
     final report = _snapshot();
     final share = report.underGate;
     final guidance = switch ((report.role, report.sampleCount > 0)) {
-      ('host', false) => 'Host readings start when this phone plays the room’s YouTube video. Check guests on their devices.',
-      ('host', true) => 'Host readings describe this phone. Check each guest’s sync stats on their device.',
-      (_, false) =>
-        'Drift readings start when this phone plays the room’s YouTube video.',
-      (_, true) =>
-        'Guest target • 95th percentile below 0.25 s during playback.',
+      ('host', false) => context.text.roomHostReadingsStartWhenThis,
+      ('host', true) => context.text.roomHostReadingsDescribeThisPhone,
+      (_, false) => context.text.roomDriftReadingsStartWhenThis,
+      (_, true) => context.text.roomGuestTarget95thPercentileBelow,
     };
     final rows = <(String, String)>[
-      ('Now', _seconds(report.currentDrift)),
-      ('Median', _seconds(report.median)),
+      (context.text.roomNow, _seconds(report.currentDrift)),
+      (context.text.roomMedian, _seconds(report.median)),
       (
-        '95th percentile',
+        context.text.room95thPercentile,
         report.p95UnderTarget == true &&
                 _seconds(report.p95) == _seconds(SyncReport.targetSeconds)
             ? '<${_seconds(SyncReport.targetSeconds)}'
             : _seconds(report.p95),
       ),
-      ('Worst', _seconds(report.worst)),
+      (context.text.roomWorst, _seconds(report.worst)),
       (
-        'Under 0.25 s',
+        context.text.roomUnder025S,
         share == null
             ? '–'
             : '${(share * 100).toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '')}%',
       ),
-      ('Corrections', '${report.corrections}'),
-      ('Samples', '${report.sampleCount}'),
+      (context.text.roomCorrections, '${report.corrections}'),
+      (context.text.roomSamples, '${report.sampleCount}'),
       (
-        'Sample span',
+        context.text.roomSampleSpan,
         _seconds(
           report.sampleSpanMs == null ? null : report.sampleSpanMs! / 1000,
         ),
       ),
       (
-        'Longest gap',
+        context.text.roomLongestGap,
         _seconds(
           report.longestGapMs == null ? null : report.longestGapMs! / 1000,
         ),
       ),
-      ('Clock offset', _ms(report.clockOffsetMs)),
-      ('Best ping', _ms(report.bestRttMs)),
+      (context.text.roomClockOffset, _ms(report.clockOffsetMs)),
+      (context.text.roomBestPing, _ms(report.bestRttMs)),
     ];
     return SafeArea(
       top: false,
@@ -3170,7 +3172,7 @@ class _StatsSheetState extends State<SyncStatsSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SheetHeader(
-              'Sync stats',
+              context.text.roomSyncStats,
               note:
                   '${report.role[0].toUpperCase()}${report.role.substring(1)}'
                   ' · ${report.connection}',
@@ -3215,7 +3217,10 @@ class _StatsSheetState extends State<SyncStatsSheet> {
                       ),
                     ),
                   const Divider(),
-                  Text('Voice', style: theme.textTheme.titleSmall),
+                  Text(
+                    context.text.roomVoice,
+                    style: theme.textTheme.titleSmall,
+                  ),
                   const SizedBox(height: 4),
                   _voiceBreakdown(theme),
                 ],
@@ -3248,11 +3253,11 @@ class _StatsSheetState extends State<SyncStatsSheet> {
                             _notice = null;
                           });
                         },
-                  child: const Text('Reset'),
+                  child: Text(context.text.roomReset),
                 ),
                 FilledButton.icon(
                   icon: const Icon(Icons.content_copy),
-                  label: const Text('Copy report'),
+                  label: Text(context.text.roomCopyReport),
                   onPressed: _copying ? null : _copy,
                 ),
               ],

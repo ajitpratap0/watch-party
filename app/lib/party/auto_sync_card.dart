@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../apps/companion.dart';
 import '../prefs/app_prefs.dart';
 import '../sync/media_sync.dart';
@@ -115,26 +116,16 @@ class _AutoSyncCardState extends State<AutoSyncCard>
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: Text('Follow $name on this phone?'),
-        content: Text(
-          'The room can then pause and play $name here. If you’re the host, '
-          'pausing or skipping in $name does the same for everyone. Guests '
-          'share their position in the title with the room.\n\n'
-          'Android allows this only with notification access. Yapcorn '
-          'doesn’t read your notifications. It checks play, pause and time '
-          'in the streaming apps it supports.\n\n'
-          'Your phone will warn that this access can include your messages. '
-          'On Xiaomi, Redmi and POCO phones it’s a full-screen warning with a '
-          'box to tick. If you’d rather not, the countdown works without it.',
-        ),
+        title: Text(context.text.autoSyncFollowNameOnThisPhone(name)),
+        content: Text(context.text.autoSyncTheRoomCanThenPause(name)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Not now'),
+            child: Text(context.text.autoSyncNotNow),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Continue'),
+            child: Text(context.text.autoSyncContinue),
           ),
         ],
       ),
@@ -151,9 +142,7 @@ class _AutoSyncCardState extends State<AutoSyncCard>
   Future<void> _openSettings() async {
     if (await widget.media.openSettings() || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Open Settings and search for “notification access”'),
-      ),
+      SnackBar(content: Text(appText.autoSyncOpenSettingsAndSearchFor)),
     );
   }
 
@@ -166,29 +155,33 @@ class _AutoSyncCardState extends State<AutoSyncCard>
     final name = widget.app.name;
     final host = widget.session.isHost;
     if (sync.unresponsive && sync.status == AutoSyncStatus.mismatch) {
-      return '$name didn’t respond. Use its own controls.';
+      return appText.autoSyncNameDidntRespondUseIts(name);
     }
     return switch (sync.status) {
-      AutoSyncStatus.waiting => 'Open the title in $name to begin.',
-      AutoSyncStatus.holding => 'Waiting for $name. It may be showing an ad.',
-      AutoSyncStatus.noPosition => '$name isn’t sharing its position.',
+      AutoSyncStatus.waiting => appText.autoSyncOpenTheTitleInName(name),
+      AutoSyncStatus.holding => appText.autoSyncWaitingForNameItMay(name),
+      AutoSyncStatus.noPosition => appText.autoSyncNameIsntSharingItsPosition(
+        name,
+      ),
       AutoSyncStatus.ready =>
         host
-            ? '$name is ready. Start the countdown.'
-            : '$name is ready. It starts with the countdown.',
+            ? appText.autoSyncNameIsReadyStartThe(name)
+            : appText.autoSyncNameIsReadyItStarts(name),
       AutoSyncStatus.inSync =>
-        host ? 'The room is following your $name.' : 'In sync with the room.',
+        host
+            ? appText.autoSyncTheRoomIsFollowingYour(name)
+            : appText.autoSyncInSyncWithTheRoom,
       AutoSyncStatus.drifted =>
-        host ? 'Moving the room to you…' : '${describeDrift(sync.drift!)}.',
-      AutoSyncStatus.farApart =>
-        'You and the room are far apart. Check that it’s the same episode.',
-      AutoSyncStatus.live =>
-        'This looks like live TV. Pause and play are shared, times aren’t.',
-      AutoSyncStatus.jumping => 'Catching up with the room…',
+        host
+            ? appText.autoSyncMovingTheRoomToYou
+            : '${describeDrift(sync.drift!)}.',
+      AutoSyncStatus.farApart => appText.autoSyncYouAndTheRoomAre,
+      AutoSyncStatus.live => appText.autoSyncThisLooksLikeLiveTv,
+      AutoSyncStatus.jumping => appText.autoSyncCatchingUpWithTheRoom,
       AutoSyncStatus.mismatch =>
         widget.session.state.playing
-            ? 'The room is playing. Your $name is paused.'
-            : 'The room is paused. Your $name is playing.',
+            ? appText.autoSyncTheRoomIsPlayingYour(name)
+            : appText.autoSyncTheRoomIsPausedYour(name),
     };
   }
 
@@ -219,7 +212,7 @@ class _AutoSyncCardState extends State<AutoSyncCard>
             onPressed: _turnOn,
             icon: const Icon(Icons.sync_rounded, size: 18),
             label: Text(
-              'Follow my ${widget.app.name}',
+              context.text.autoSyncFollowMyApp(widget.app.name),
               textAlign: TextAlign.center,
             ),
           ),
@@ -229,13 +222,12 @@ class _AutoSyncCardState extends State<AutoSyncCard>
     if (sync == null) {
       if (_access == null) return const SizedBox.shrink();
       return _status(
-        'Notification access is off, so the room can’t follow '
-        '${widget.app.name}.',
+        context.text.autoSyncNotificationAccessIsOffSo(widget.app.name),
         s.tertiary,
         icon: Icons.sync_disabled_rounded,
         action: FilledButton.tonal(
           onPressed: _openSettings,
-          child: const Text('Settings'),
+          child: Text(context.text.autoSyncSettings),
         ),
       );
     }
@@ -252,7 +244,7 @@ class _AutoSyncCardState extends State<AutoSyncCard>
                     sync.status == AutoSyncStatus.mismatch)
             ? FilledButton.tonal(
                 onPressed: sync.jump,
-                child: const Text('Jump to the room'),
+                child: Text(context.text.autoSyncJumpToTheRoom),
               )
             : null,
       ),
@@ -311,7 +303,9 @@ class _AutoSyncCardState extends State<AutoSyncCard>
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
                     onPressed: _turnOff,
-                    child: Text('Stop following ${widget.app.name}'),
+                    child: Text(
+                      appText.autoSyncStopFollowingApp(widget.app.name),
+                    ),
                   ),
                   ?action,
                 ],

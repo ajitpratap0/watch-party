@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 
@@ -81,9 +82,9 @@ class _TelemetrySettingsState extends State<TelemetrySettings> {
           Semantics(
             liveRegion: true,
             child: _saving == choice
-                ? const Text('Saving choice…')
+                ? Text(context.text.privacySavingChoice)
                 : Text(
-                    'Couldn’t save this choice. Try again.',
+                    context.text.privacyCouldntSaveThisChoiceTry,
                     style: TextStyle(color: theme.colorScheme.error),
                   ),
           ),
@@ -93,7 +94,7 @@ class _TelemetrySettingsState extends State<TelemetrySettings> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader('Optional sharing'),
+        SectionHeader(context.text.privacyOptionalSharing),
         GlassCard(
           padding: const EdgeInsets.symmetric(
             horizontal: SyncRoom.gutterLg,
@@ -104,31 +105,26 @@ class _TelemetrySettingsState extends State<TelemetrySettings> {
             children: [
               Text(
                 widget.diagnostics == null
-                    ? 'This is off by default and applies to everyone on this device. '
-                          'Usage analytics go to Google Firebase with a random installation number.'
-                    : 'Both options are off by default and apply to everyone on this device. '
-                          'Usage analytics go to Google Firebase and diagnostics to Sentry, each with a random installation number.',
+                    ? context.text.privacyThisIsOffByDefault
+                    : context.text.privacyBothOptionsAreOffBy,
                 style: detail,
               ),
               const SizedBox(height: SyncRoom.gutterSm),
               toggle(
                 _Choice.analytics,
-                'Usage analytics',
-                'Share app interactions to help us understand which features people use.',
+                context.text.privacyUsageAnalytics,
+                context.text.privacyShareAppInteractionsToHelp,
                 widget.analytics,
               ),
               if (widget.diagnostics case final diagnostics?)
                 toggle(
                   _Choice.diagnostics,
-                  'Diagnostics',
-                  'Share what kind of crash happened, where in the code, your phone model and how long room requests take. Never chat, names or room codes.',
+                  context.text.privacyDiagnostics,
+                  context.text.privacyShareWhatKindOfCrash,
                   diagnostics,
                 ),
               const SizedBox(height: SyncRoom.gutterSm),
-              Text(
-                'You can change these choices anytime. Turning them off won’t erase reports already sent.',
-                style: detail,
-              ),
+              Text(context.text.privacyYouCanChangeTheseChoices, style: detail),
             ],
           ),
         ),

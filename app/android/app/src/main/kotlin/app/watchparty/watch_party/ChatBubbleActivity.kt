@@ -87,7 +87,7 @@ class ChatBubbleActivity : Activity() {
                 .append("\n")
                 .append(line.text)
         }
-        view.contentDescription = "${if (line.mine) "You" else line.name}: ${line.text}"
+        view.contentDescription = "${if (line.mine) getString(R.string.chat_you) else line.name}: ${line.text}"
         view.setBackgroundResource(if (line.mine) R.drawable.chat_line_mine else R.drawable.chat_line)
         view.layoutParams = (view.layoutParams as FrameLayout.LayoutParams).apply {
             gravity = if (line.mine) Gravity.END else Gravity.START

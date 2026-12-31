@@ -7,4 +7,8 @@
     <string name="chat_line_not_sent">Not sent: %1$s</string>
     <string name="chat_line_unconfirmed">Not confirmed yet: %1$s</string>
     <string name="chat_closed">You’ve left this room. Open the app to rejoin.</string>
+    <string name="chat_channel">Room chat</string>
+    <string name="chat_channel_about">Messages while you watch in another app</string>
+    <string name="chat_you">You</string>
+    <string name="chat_reply">Reply</string>
 </resources>

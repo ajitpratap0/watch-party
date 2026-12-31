@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../apps/companion.dart';
 import '../prefs/app_prefs.dart';
 import '../sync/protocol.dart';
@@ -202,7 +203,7 @@ class _TimeSheetState extends State<_TimeSheet> with WidgetsBindingObserver {
     }
     final time = parseCompanionStartTime(_input.text);
     if (time == null) {
-      setState(() => _error = 'Enter mm:ss or h:mm:ss up to 48:00:00.');
+      setState(() => _error = appText.commonEnterMmSsOrH);
       return;
     }
     _pending = time;
@@ -211,7 +212,7 @@ class _TimeSheetState extends State<_TimeSheet> with WidgetsBindingObserver {
     _timer = Timer(const Duration(seconds: 8), () {
       setState(() {
         _pending = null;
-        _error = 'Time unconfirmed. Check the room and try again.';
+        _error = appText.catchUpTimeUnconfirmedCheckTheRoom;
       });
     });
     room.pause(time);
@@ -252,16 +253,15 @@ class _TimeSheetState extends State<_TimeSheet> with WidgetsBindingObserver {
 
   List<Widget> _editor(BuildContext context, PlaybackState snapshot) => [
     SheetHeader(
-      'Set starting time',
-      note:
-          'This pauses the room clock. Set ${widget.service} to the same time.',
+      context.text.commonSetStartingTime,
+      note: context.text.catchUpThisPausesTheRoomClock(widget.service),
       onClose: _close,
     ),
     const SizedBox(height: 18),
     GlassField(
       controller: _input,
-      label: 'Starting time',
-      hint: 'mm:ss or h:mm:ss',
+      label: context.text.catchUpStartingTime,
+      hint: context.text.catchUpMmSsOrHMm,
       textInputAction: TextInputAction.done,
       enabled: _pending == null,
       onChanged: (_) {
@@ -275,10 +275,12 @@ class _TimeSheetState extends State<_TimeSheet> with WidgetsBindingObserver {
         child: HelperText(_error!, color: Theme.of(context).colorScheme.error),
       )
     else if (!room.ready)
-      const HelperText('Reconnecting. Your edit is still here.'),
+      HelperText(context.text.catchUpReconnectingYourEditIsStill),
     const SizedBox(height: SyncRoom.gutterLg),
     PrimaryPill(
-      label: _pending == null ? 'Set time' : 'Waiting for room…',
+      label: _pending == null
+          ? context.text.catchUpSetTime
+          : context.text.catchUpWaitingForRoom,
       onPressed: room.ready && _pending == null ? () => _save(snapshot) : null,
     ),
   ];
@@ -293,25 +295,31 @@ class _TimeSheetState extends State<_TimeSheet> with WidgetsBindingObserver {
     final missed = _expired || (remaining != null && remaining <= -1000);
     return [
       SheetHeader(
-        'Catch up privately',
-        note: 'Only you see this. The room clock stays the same.',
+        context.text.catchUpCatchUpPrivately,
+        note: context.text.catchUpOnlyYouSeeThisThe,
         onClose: _close,
       ),
       const SizedBox(height: 20),
       if (!available)
-        const Text('Waiting for the room clock…', textAlign: TextAlign.center)
+        Text(
+          context.text.catchUpWaitingForTheRoomClock,
+          textAlign: TextAlign.center,
+        )
       else if (missed || target == null) ...[
-        const Text('This target has expired.', textAlign: TextAlign.center),
+        Text(
+          context.text.catchUpThisTargetHasExpired,
+          textAlign: TextAlign.center,
+        ),
         const SizedBox(height: SyncRoom.gutterMd),
         PrimaryPill(
-          label: 'New target',
+          label: context.text.catchUpNewTarget,
           onPressed: () {
             if (_canAct && _timed) setState(_prepare);
           },
         ),
       ] else ...[
         Text(
-          'Seek to this time in ${widget.service}',
+          context.text.catchUpSeekToThisTimeIn(widget.service),
           textAlign: TextAlign.center,
         ),
         Padding(
@@ -328,10 +336,10 @@ class _TimeSheetState extends State<_TimeSheet> with WidgetsBindingObserver {
           liveRegion: remaining == null || seconds <= 0,
           child: Text(
             remaining == null
-                ? 'Stay paused until the host starts the room clock.'
+                ? context.text.catchUpStayPausedUntilTheHost
                 : seconds <= 0
-                ? 'Press play now'
-                : 'Press play in $seconds ${seconds == 1 ? 'second' : 'seconds'}',
+                ? context.text.catchUpPressPlayNow
+                : context.text.catchUpPressIn(seconds),
             style: theme.textTheme.titleMedium,
             textAlign: TextAlign.center,
           ),
@@ -350,8 +358,8 @@ class _TimeSheetState extends State<_TimeSheet> with WidgetsBindingObserver {
     children: [
       if (!_sameRoom)
         SheetHeader(
-          'The room changed',
-          note: 'The host or title changed. Return to the room to continue.',
+          context.text.commonTheRoomChanged,
+          note: context.text.catchUpTheHostOrTitleChanged,
           onClose: _close,
         )
       else if (widget.edit)
