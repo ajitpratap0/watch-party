@@ -61,9 +61,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
-  Future<void> _signOut() async {
+  Future<void> _signOut(User user) async {
     final prefs = PrefsScope.of(context);
     final auth = widget.auth;
+    if (user.isAnonymous) {
+      final ok = await confirmSafety(
+        context,
+        title: appText.profileSignOutGuestTitle,
+        body: appText.profileSignOutGuestBody,
+        action: appText.profileSignOut,
+      );
+      // The account can change while the question is open.
+      if (!ok || !mounted || auth.user?.uid != user.uid) return;
+    }
     await _run(() async {
       try {
         await auth.signOut();
@@ -151,7 +161,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           prefs: prefs,
           onEdit: user == null ? null : () => _editName(user),
           onLinkGoogle: () => _run(widget.auth.signInWithGoogle),
-          onSignOut: user == null ? null : _signOut,
+          onSignOut: user == null ? null : () => _signOut(user),
           onBlocked: user == null ? null : _showBlocked,
           onDelete: user == null ? null : () => _deleteAccount(user),
           errorColor: scheme.error,

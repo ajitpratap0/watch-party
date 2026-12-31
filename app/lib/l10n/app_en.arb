@@ -1111,7 +1111,7 @@
   "joinJoinToSeeWhatThe": "Join to see what the host picks.",
   "joinJoinWatchRoom": "Join watch room",
   "joinNoRoomWithThatCode": "No room with that code",
-  "joinOpenServiceSeparatelyPressPlay": "Open {service} separately. Press Play yourself when the host’s countdown ends.",
+  "joinOpenServiceSeparatelyPressPlay": "Open {service} separately and press Play yourself. The room helps everyone stay together.",
   "@joinOpenServiceSeparatelyPressPlay": {
     "placeholders": {
       "service": {
@@ -1421,6 +1421,8 @@
   "profileRoomInvites": "Room invites",
   "profileSave": "Save",
   "profileSignOut": "Sign out",
+  "profileSignOutGuestBody": "You can’t sign back in to a guest account, so its friends and recent rooms will be lost.",
+  "profileSignOutGuestTitle": "Sign out of this guest account?",
   "profileThisBetaUsesGuestAccounts": "This beta uses guest accounts. Save your room links before signing out or switching devices.",
   "profileUseARoomLinkOr": "Use a room link or code to join.",
   "profileWatchPartyDefaults": "Watch party defaults",
