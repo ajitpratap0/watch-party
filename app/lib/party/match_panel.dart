@@ -260,32 +260,32 @@ class _MatchPanelState extends State<MatchPanel> {
     );
   }
 
-  /// "Change" and "Open", side by side when they fit.
+  /// "Change" and "Open", like the other app rooms.
   List<Widget> _more(CompanionApp app, WatchPlace? place) {
     final buttons = [
       if (session.myDelay != null || _picked != null)
-        GlassPillButton(
+        ActionTile(
           icon: _editing ? Icons.check_rounded : Icons.tune_rounded,
           label: _editing ? 'Done' : 'Change delay',
-          onPressed: () => setState(() => _editing = !_editing),
+          onTap: () => setState(() => _editing = !_editing),
         ),
       if (place?.isBigScreen != true && app != CompanionApp.unknown)
-        GlassPillButton(
+        ActionTile(
           icon: Icons.open_in_new_rounded,
           label: 'Open ${app.name}',
-          onPressed: session.ready ? () => _open(app) : null,
+          onTap: session.ready ? () => _open(app) : null,
         ),
     ];
     return [
-      if (buttons.isNotEmpty) ...[
-        const SizedBox(height: 14),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          runSpacing: 8,
-          children: buttons,
-        ),
-      ],
+      if (buttons.isNotEmpty) const SizedBox(height: 14),
+      if (buttons.length == 1)
+        GlassPillButton(
+          icon: buttons.single.icon,
+          label: buttons.single.label,
+          onPressed: buttons.single.onTap,
+        )
+      else if (buttons.isNotEmpty)
+        ActionTiles(buttons),
     ];
   }
 
@@ -396,6 +396,17 @@ class _MatchPanelState extends State<MatchPanel> {
           style: theme.textTheme.headlineSmall,
         ),
       ),
+      // Above the words, so large text can't push it off the screen.
+      if (!tapped) ...[
+        const SizedBox(height: 14),
+        PrimaryPill(
+          key: const ValueKey('line-up-tap'),
+          label: 'It’s bowled',
+          large: true,
+          onPressed: session.ready ? () => _tap(line) : null,
+        ),
+        const SizedBox(height: 10),
+      ],
       const SizedBox(height: 4),
       Text(
         !tapped
@@ -406,22 +417,6 @@ class _MatchPanelState extends State<MatchPanel> {
         textAlign: TextAlign.center,
         style: quiet,
       ),
-      if (!tapped) ...[
-        const SizedBox(height: 14),
-        SizedBox(
-          height: 88,
-          child: FilledButton(
-            key: const ValueKey('line-up-tap'),
-            onPressed: session.ready ? () => _tap(line) : null,
-            child: Text(
-              'It’s bowled',
-              style: theme.textTheme.titleLarge?.copyWith(
-                color: theme.colorScheme.onPrimary,
-              ),
-            ),
-          ),
-        ),
-      ],
       if (line.by == me || session.isHost) ...[
         const SizedBox(height: 8),
         TextButton(

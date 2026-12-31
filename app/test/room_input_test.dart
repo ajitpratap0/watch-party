@@ -138,14 +138,14 @@ void main() {
         if (keyboard) {
           await tester.testTextInput.receiveAction(TextInputAction.done);
         } else {
-          await tester.tap(find.byTooltip('Play for everyone'));
+          await tester.tap(find.byTooltip('Load for everyone'));
         }
         await tester.pump();
         expect(video.text, 'dQw4w9WgXcQ');
         expect(videos, isEmpty);
         show(ConnectionStatus.connected, host: true);
         await tester.pump();
-        await tester.tap(find.byTooltip('Play for everyone'));
+        await tester.tap(find.byTooltip('Load for everyone'));
         expect(videos, ['dQw4w9WgXcQ']);
         expect(video.text, isEmpty);
       },
