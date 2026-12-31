@@ -33,6 +33,8 @@ export type Env = Cloudflare.Env & {
    * a silent no-op (logged once) and the rest of the API works as before.
    */
   FCM_SERVICE_ACCOUNT?: string;
+  /** Sentry client address for unexpected server errors (src/report.ts). It can only submit reports. Unset: nothing is sent. */
+  SENTRY_DSN?: string;
   /** "true" pushes "<friend> started a watch party" to the host's friends (throttled). */
   NOTIFY_FRIENDS_ON_START?: string;
 };

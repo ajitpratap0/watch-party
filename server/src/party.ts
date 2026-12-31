@@ -33,6 +33,7 @@ import { applyMatch, emptyMatch, isLiveMatch, matchSnapshot, withoutPerson, type
 import { applyWatch, liveSignal, watchSnapshot, type WatchMember } from "./watch";
 import { Sfu, SfuError, parseSessionDescription, parseTracks } from "./sfu";
 import { presenceJoin, presenceLeave, presenceSafely } from "./presence";
+import { report } from "./report";
 import { roomOptions, type RoomOptions } from "./room-options";
 import { reserveVoiceSession, voiceRetryAfterSeconds } from "./voice-session-limit";
 
@@ -112,6 +113,32 @@ export class PartyRoom extends Server<Env> {
 
   /** How far behind each screen runs, for live matches. */
   private match: MatchRoom = emptyMatch();
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    if (env.SENTRY_DSN) this.reportErrors();
+  }
+
+  /** Report what fails in a room event. RPC failures reach the Worker, which reports them. */
+  private reportErrors() {
+    for (const event of ["onStart", "onConnect", "onMessage", "onClose", "onAlarm"] as const) {
+      const handle = this[event].bind(this) as (...args: unknown[]) => unknown;
+      const failed = (e: unknown): never => {
+        report(this.env, this.ctx, `room ${event}`, e);
+        throw e;
+      };
+      Object.assign(this, {
+        [event]: (...args: unknown[]) => {
+          try {
+            const result = handle(...args);
+            return result instanceof Promise ? result.catch(failed) : result;
+          } catch (e) {
+            return failed(e);
+          }
+        },
+      });
+    }
+  }
 
   async onStart() {
     const [state, host, hostAwaySince, meta, hold, removed, ended, match] = await Promise.all([
@@ -514,6 +541,7 @@ export class PartyRoom extends Server<Env> {
         const { id, op, body } = msg;
         const { status, body: reply } = await this.voiceCall(me.user.id, op, body).catch((e): VoiceResult => {
           console.error("voice call failed", e);
+          report(this.env, this.ctx, "voice call", e);
           return { status: 500, body: { error: "voice_failed" } };
         });
         // They may have been removed while the media service was answering.
@@ -623,6 +651,7 @@ export class PartyRoom extends Server<Env> {
       await Promise.allSettled(ids.map((id) => this.sfu()?.stopSession(id)));
     } catch (e) {
       console.error("stopping voice failed", e);
+      report(this.env, this.ctx, "stop voice", e);
     }
   }
 

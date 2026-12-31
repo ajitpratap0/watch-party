@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { createScheduledController, runInDurableObject } from "cloudflare:test";
+import { createExecutionContext, createScheduledController, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { APP_NAME } from "../src/links";
 import { accountPages, eraseAccount } from "../src/account";
@@ -244,7 +244,7 @@ describe("reports", () => {
     await post("/api/reports", host, { userId: bob, reason: "spam" });
     await post("/api/reports", host, { userId: eve, reason: "spam" });
     await env.DB.prepare("UPDATE report SET created_at = ? WHERE reported_id = ?").bind(Date.now() - 181 * 86_400_000, bob).run();
-    await worker.scheduled(createScheduledController(), env as any);
+    await worker.scheduled(createScheduledController(), env as any, createExecutionContext());
     expect(await count("report WHERE reported_id = ?", bob)).toBe(0);
     expect(await count("report WHERE reported_id = ?", eve)).toBe(1);
   });
