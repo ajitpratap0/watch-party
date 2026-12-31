@@ -50,6 +50,16 @@ class MainActivityManifestTest {
         }
     }
 
+    @Test fun connectingAControllerOrScreenKeepsTheRoomAndItsCall() {
+        val manifest = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File("src/main/AndroidManifest.xml")).documentElement
+        val main = manifest.elements("activity").single { it.android("name") == ".MainActivity" }
+        val handled = main.android("configChanges").split("|")
+        for (change in listOf("navigation", "touchscreen", "colorMode", "keyboard")) {
+            assertTrue(change, change in handled)
+        }
+    }
+
     @Test fun chatBubbleIsPrivateAndMeetsAndroidsRequirements() {
         val manifest = DocumentBuilderFactory.newInstance().newDocumentBuilder()
             .parse(File("src/main/AndroidManifest.xml")).documentElement

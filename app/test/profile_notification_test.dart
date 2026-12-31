@@ -40,6 +40,8 @@ class _Messaging implements PushMessaging {
   @override
   Future<void> deleteToken() async {}
   @override
+  Future<void> finishTokenDeletion() async {}
+  @override
   Future<PushPayload?> initialMessage() async => null;
   @override
   Stream<String> get onTokenRefresh => const Stream.empty();

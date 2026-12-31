@@ -34,6 +34,8 @@ class _GuestAuth extends Fake implements AuthService {
   final user = _Guest();
   @override
   Stream<User?> get userChanges => const Stream.empty();
+  @override
+  final namingGuest = ValueNotifier(false);
 }
 
 void main() {

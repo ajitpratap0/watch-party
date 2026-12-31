@@ -2,8 +2,9 @@ import { env } from "cloudflare:workers";
 import { createExecutionContext, createScheduledController, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { APP_NAME } from "../src/links";
-import { accountPages, eraseAccount } from "../src/account";
+import { accountPages, dailyCleanup, eraseAccount } from "../src/account";
 import worker from "../src/index";
+import { KEPT_AFTER_DELETION, policy } from "../src/policy";
 import type { PartyRoom } from "../src/party";
 import { api, emulatorToken, join, openSocket, ticketFor } from "./helpers";
 
@@ -130,6 +131,26 @@ describe("remove from room", () => {
 });
 
 describe("end room", () => {
+  it("stops everyone's voice at the media service, people in the call first", async () => {
+    const code = await newParty(host);
+    const h = await enter(code, host);
+    const b = await enter(code, bob);
+    const calls: string[] = [];
+    await runInDurableObject(stub(code), async (room: PartyRoom, state) => {
+      const old = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`sfu:a${i}`, bob]));
+      await state.storage.put({ ...old, "sfu:bobs": bob });
+      (room as any).sfuFetch = async (url: string, init: RequestInit) => {
+        calls.push(`${init.method} ${url.split("/sessions/")[1]}`);
+        return Response.json(init.method === "GET" ? { tracks: [{ mid: "0" }] } : {});
+      };
+    });
+    b.send({ t: "voice", sessionId: "bobs", track: "mic", muted: false });
+    while (!(await h.next("voice")).peers.length);
+    expect((await post(`/api/parties/${code}/end`, host)).status).toBe(204);
+    await expect.poll(() => calls.filter((c) => c.startsWith("PUT"))).toHaveLength(26);
+    expect(calls[0]).toBe("GET bobs");
+  });
+
   it("closes the room for everyone, for good, and wipes its state", async () => {
     const code = await newParty(host);
     const h = await enter(code, host);
@@ -195,6 +216,24 @@ describe("blocks", () => {
     h.ws.close();
   });
 
+  it("turns them away from every open room of the blocker, without naming one", async () => {
+    const code = await newParty(host);
+    const other = await newParty(eve);
+    const h = await enter(code, host);
+    const first = await enter(code, bob);
+    await expect.poll(() => count("presence WHERE user_id = ? AND party_id = ?", bob, code)).toBe(1);
+    // A second phone in another room takes over the one presence row.
+    const second = await enter(other, bob);
+    await expect.poll(() => count("presence WHERE user_id = ? AND party_id = ?", bob, other)).toBe(1);
+    expect((await block(host, bob)).status).toBe(201);
+    await membersBecome(h, [host]);
+    expect(await first.closed).toBe(4005);
+    second.send({ t: "ping", c: 1 });
+    await second.next("pong");
+    h.ws.close();
+    second.ws.close();
+  });
+
   it("does not disturb a room the blocker did not create", async () => {
     const code = await newParty(eve);
     const e = await enter(code, eve);
@@ -252,6 +291,110 @@ describe("reports", () => {
 
 describe("delete account", () => {
   const erase = (id: string) => api("/api/me", token(id), { method: "DELETE" });
+  const daily = () => worker.scheduled(createScheduledController(), env as any, createExecutionContext());
+  const roomKeys = (code: string) =>
+    runInDurableObject(stub(code), async (_, state) => [...(await state.storage.list()).keys()].filter((k) => !k.startsWith("__")));
+  /** What `/end` leaves behind when it stops between D1 and the room. */
+  const halfEnd = (code: string) => env.DB.prepare("UPDATE party SET ended_at = 1 WHERE id = ?").bind(code).run();
+
+  it("wipes a room whose ending had stopped half-way", async () => {
+    const code = await newParty(host);
+    const b = await enter(code, bob);
+    await halfEnd(code);
+    expect((await erase(host)).status).toBe(204);
+    expect(await b.closed).toBe(4004);
+    expect(await roomKeys(code)).toEqual(["ended"]);
+  });
+
+  it("keeps the rows of rooms it could not wipe, so a retry finds them", async () => {
+    const codes = [await newParty(host), await newParty(host)].sort();
+    await halfEnd(codes[1]);
+    const broken = {
+      ...env,
+      PartyRoom: new Proxy(env.PartyRoom, {
+        get(target, key) {
+          if (key === "idFromName") return (name: string) => {
+            if (name === codes[1]) throw new Error("room unavailable");
+            return target.idFromName(name);
+          };
+          const value = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+    };
+    await expect(eraseAccount(broken as any, host, 2)).rejects.toThrow("room unavailable");
+    expect(await count("party WHERE host_user_id = ?", host)).toBe(2);
+    expect(await eraseAccount(env as any, host, 2)).toBe(false);
+    expect(await eraseAccount(env as any, host, 2)).toBe(true);
+    for (const code of codes) expect(await roomKeys(code)).toEqual(["ended"]);
+  });
+
+  it("finishes a deletion that stopped or was asked for by email, once a day", async () => {
+    const code = await newParty(host);
+    const b = await enter(code, bob);
+    const queue = (id: string, at: number) => env.DB.prepare("INSERT INTO deleted_account VALUES (?, ?)").bind(id, at).run();
+    await queue(host, Date.now());
+    // Eve signed in again after her request, so her new account stays.
+    await queue(eve, Date.now() - 3_600_000);
+    expect((await api("/api/me", token(host))).status).toBe(401);
+    await daily();
+    expect(await b.closed).toBe(4004);
+    expect(await roomKeys(code)).toEqual(["ended"]);
+    expect(await count("user WHERE id = ?", host)).toBe(0);
+    expect(await count("user WHERE id = ?", eve)).toBe(1);
+  });
+
+  it("keeps the new profile of someone who signs in while the daily job runs", async () => {
+    // Each came back at a different moment: before their turn, and during it.
+    const queued = [host, bob];
+    await newParty(host);
+    await newParty(bob);
+    for (const [i, id] of queued.entries()) {
+      await env.DB.prepare("INSERT INTO deleted_account VALUES (?, ?)").bind(id, Date.now() + i).run();
+    }
+    const back = (id: string) => env.DB.prepare("UPDATE user SET updated_at = ? WHERE id = ?").bind(Date.now() + 60_000, id).run();
+    let returned = false;
+    const busy = {
+      ...env,
+      PartyRoom: new Proxy(env.PartyRoom, {
+        get(target, key) {
+          if (key === "get") return (id: DurableObjectId) => {
+            const room = target.get(id);
+            return new Proxy(room, {
+              get(stub, method) {
+                if (method === "end" && !returned) return async () => {
+                  returned = true;
+                  await back(host);
+                  await back(bob);
+                  return stub.end();
+                };
+                if (method === "then") return undefined;
+                return (...args: unknown[]) => (stub as any)[method](...args);
+              },
+            });
+          };
+          const value = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+    };
+    await dailyCleanup(busy as any);
+    expect(returned).toBe(true);
+    expect(await count("user WHERE id = ?", host)).toBe(1);
+    expect(await count("user WHERE id = ?", bob)).toBe(1);
+    expect(await count("party WHERE host_user_id = ?", bob)).toBe(1);
+  });
+
+  it("clears old invite and call logs every day, and keeps current ones", async () => {
+    const now = Date.now();
+    for (const at of [now, now - 2 * 3_600_000]) {
+      await env.DB.prepare("INSERT INTO invite_log VALUES (?, ?, 'CODE', ?)").bind(host, bob, at).run();
+      await env.DB.prepare("INSERT INTO voice_session_log (user_id, created_at) VALUES (?, ?)").bind(host, at).run();
+    }
+    await daily();
+    expect(await count("invite_log WHERE sender_id = ?", host)).toBe(1);
+    expect(await count("voice_session_log WHERE user_id = ?", host)).toBe(1);
+  });
 
   it("removes every row about the person and ends their rooms", async () => {
     await makeFriends(host, bob);
@@ -306,7 +449,7 @@ describe("delete account", () => {
   it("continues over several passes when there are many rooms", async () => {
     for (let i = 0; i < 3; i++) await newParty(host);
     expect(await eraseAccount(env as any, host, 2)).toBe(false);
-    expect(await count("party WHERE host_user_id = ? AND ended_at IS NULL", host)).toBe(1);
+    expect(await count("party WHERE host_user_id = ?", host)).toBe(1);
     expect(await eraseAccount(env as any, host, 2)).toBe(true);
     expect(await count("party WHERE host_user_id = ?", host)).toBe(0);
   });
@@ -319,6 +462,9 @@ describe("delete account", () => {
     const page = await (await api("/delete-account")).text();
     expect(page).toContain(`Delete your ${APP_NAME} account`);
     expect(page).not.toContain("mailto:");
+    const privacy = await policy.request("/privacy", {}, { POLICY_PUBLISHER: "Studio", SUPPORT_EMAIL: "help@example.test" } as any);
+    // Both pages must say the same about what is kept.
+    for (const text of [page, await privacy.text()]) expect(text).toContain(KEPT_AFTER_DELETION);
     const configured = await accountPages.request("/delete-account", {}, { SUPPORT_EMAIL: "help@example.test" } as any);
     expect(await configured.text()).toContain('href="mailto:help@example.test?subject=');
   });

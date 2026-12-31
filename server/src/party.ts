@@ -3,6 +3,7 @@ import {
   PROTOCOL_VERSION,
   MAX_CHAT_LENGTH,
   MAX_MEMBERS,
+  MAX_SOCKETS_PER_USER,
   HOST_GRACE_MS,
   LEAVE_CLOSE_CODE,
   REACT_BURST,
@@ -30,7 +31,7 @@ import {
   HOLD_BURST, HOLD_MAX_MS, HOLD_PER_SEC, activeHold, canStartHold, holdDeadline, holdUsers,
   pauseForHold, resumeFromHold, withoutWaiting, type Hold,
 } from "./hold";
-import { applyMatch, emptyMatch, isLiveMatch, matchSnapshot, withoutPerson, type MatchRoom } from "./match";
+import { applyMatch, emptyMatch, isLiveMatch, matchSnapshot, withoutAbsent, withoutPerson, type MatchRoom } from "./match";
 import { applyWatch, liveSignal, watchSnapshot, type WatchMember } from "./watch";
 import { Sfu, SfuError, parseSessionDescription, parseTracks } from "./sfu";
 import { presenceJoin, presenceLeave, presenceSafely } from "./presence";
@@ -43,6 +44,8 @@ export const USER_HEADER = "x-wp-user";
 
 interface ConnState {
   user: Member;
+  /** The app's id for one stay in a room, the same across its reconnects. Older apps send none. */
+  client?: string;
   joinedAt: number;
   /** Since when this person has been here, across dropped connections. */
   since?: number;
@@ -62,6 +65,8 @@ interface ConnState {
 }
 
 /** Per-connection message budget: bursts of 40, then 10 a second. */
+/** How long guests in a YouTube room wait for its creator to take the remote. */
+const CREATOR_WAIT_MS = 5 * 60_000;
 const MSG_BURST = 40;
 const MSG_PER_SEC = 10;
 /** "I'm at" reports: bursts of 3, then one every 2 seconds. */
@@ -83,14 +88,17 @@ const SFU_KEY = (sessionId: string) => `sfu:${sessionId}`;
 
 /** Removed people remembered per room; past this the oldest may return. */
 const MAX_REMOVED = 200;
-/** Voice sessions stopped per removal; each costs two calls to the SFU. */
+/** Voice sessions stopped at once; each costs two calls to the SFU. */
 const MAX_STOPPED_SESSIONS = 20;
+const CLIENT_ID = /^[A-Za-z0-9_-]{16,64}$/;
 
 interface RoomMeta extends Partial<RoomOptions> {
   hostUserId: string;
   title: string;
-  /** New companion rooms reserve initial control and one seat until their creator arrives. */
+  /** New rooms reserve initial control and one seat until their creator arrives. */
   creatorPending?: boolean;
+  /** When guests waiting in a YouTube room get the remote without its creator. */
+  creatorBy?: number;
 }
 
 /**
@@ -155,7 +163,7 @@ export class PartyRoom extends Server<Env> {
       this.ctx.storage.get<string[]>("removed"),
       this.ctx.storage.get<boolean>("ended"),
       this.ctx.storage.get<MatchRoom>("match"),
-      this.chatLog.load(),
+      this.chatLog.load(this.presentUserIds(), Date.now()),
     ]);
     // States stored before `mediaTitle` existed lack it.
     this.state = state ? { ...state, mediaTitle: state.mediaTitle ?? null } : initialState(Date.now());
@@ -168,11 +176,17 @@ export class PartyRoom extends Server<Env> {
     this.match = match ?? emptyMatch();
   }
 
-  /** The single alarm covers host succession, live signal expiry, ad holds and old chat. */
+  /** The single alarm covers host succession, live signal expiry, ad holds, line-ups and old chat. */
   async onAlarm() {
     const now = Date.now();
     await this.chatLog.sweep(now);
     await this.endHold((_, until) => until <= now);
+    if ((this.match.line?.recheck ?? Infinity) <= now) {
+      const { recheck: _, ...line } = this.match.line!;
+      this.match = { ...this.match, line };
+      await this.ctx.storage.put("match", this.match);
+      await this.finishLineUp();
+    }
     const hostChanged = this.refreshHost();
     if (hostChanged) this.broadcastMembers();
     this.syncWatch({ hostChanged });
@@ -182,7 +196,7 @@ export class PartyRoom extends Server<Env> {
   async init(meta: RoomMeta) {
     // A retried create must never re-reserve the creator's seat or reset control.
     if (this.meta || this.ended) return;
-    this.meta = { ...meta, creatorPending: Boolean(meta.appId && meta.appId !== "youtube") };
+    this.meta = { ...meta, creatorPending: Boolean(meta.appId) };
     await this.ctx.storage.put("meta", this.meta);
   }
 
@@ -216,17 +230,19 @@ export class PartyRoom extends Server<Env> {
     const accounts = this.watchAccounts(conn.id);
     // Someone new sees only what is said from now on.
     const since = this.hereSince(user.id, conn.id) ?? this.chatLog.joinedBefore(user.id, now);
-    conn.setState({ user, joinedAt: now, since: since ?? now, chat: { tokens: 5, at: now }, msgs: { tokens: MSG_BURST, at: now }, watch: accounts.get(user.id) });
+    const client = new URL(ctx.request.url).searchParams.get("client") ?? "";
+    conn.setState({ user, ...(CLIENT_ID.test(client) && { client }), joinedAt: now, since: since ?? now, chat: { tokens: 5, at: now }, msgs: { tokens: MSG_BURST, at: now }, watch: accounts.get(user.id) });
     if (!accounts.has(user.id)) {
       this.ctx.waitUntil(presenceSafely(presenceJoin(this.env.DB, user.id, this.name, now)));
     }
+    const retired = this.retireSockets(conn as Connection<ConnState>);
     if (this.meta?.creatorPending && user.id === this.meta.hostUserId) {
-      this.meta = { ...this.meta, creatorPending: false };
+      this.meta = { ...this.meta, creatorPending: false, creatorBy: undefined };
       await this.ctx.storage.put("meta", this.meta);
     }
 
     const missed = since !== undefined && this.options.chatOn ? await this.chatLog.missed(since, now) : undefined;
-    await this.chatLog.returned(user.id, now);
+    if (this.options.chatOn) await this.chatLog.joined(user.id, since ?? now, now);
 
     const hostChanged = this.refreshHost();
     this.send(conn, {
@@ -253,6 +269,36 @@ export class PartyRoom extends Server<Env> {
     if (missed?.messages.length) this.send(conn, { t: "missed", messages: missed.messages });
     this.broadcastMembers(conn.id);
     this.syncWatch({ joined: conn.id, hostChanged });
+    if (retired.voice) this.broadcastVoice();
+    if (retired.ids.size) this.ctx.waitUntil(this.endHold((id) => retired.ids.has(id)));
+  }
+
+  /**
+   * Close sockets that a new one replaces: those the same app left behind on a
+   * lost network, which can look open for minutes, and the account's oldest
+   * past the limit. The person never left, so this is no departure.
+   */
+  private retireSockets(conn: Connection<ConnState>) {
+    const { user, client } = conn.state!;
+    const others = ([...this.getConnections<ConnState>()] as Connection<ConnState>[])
+      .filter((c) => c.id !== conn.id && c.state?.user.id === user.id)
+      .sort((a, b) => b.state!.joinedAt - a.state!.joinedAt);
+    const same = others.filter((c) => client !== undefined && c.state!.client === client);
+    const excess = others.filter((c) => !same.includes(c)).slice(MAX_SOCKETS_PER_USER - 1);
+    const kept = new Set(others.filter((c) => !same.includes(c) && !excess.includes(c)).map((c) => c.state!.voice?.sessionId));
+    const voice = [...same, ...excess].some((c) => c.state!.voice);
+    // That app shows a full room, which doesn't end its call.
+    const calls = excess.flatMap((c) => c.state!.voice?.sessionId ?? []).filter((id) => !kept.has(id));
+    for (const c of same) this.retire(c, 1000, "replaced");
+    for (const c of excess) this.retire(c, ROOM_FULL_CLOSE_CODE, "too many connections");
+    if (calls.length) this.ctx.waitUntil(this.stopSessions(calls));
+    return { voice, ids: new Set([...same, ...excess].map((c) => c.id)) };
+  }
+
+  /** Without state the socket is ignored from here on. */
+  private retire(conn: Connection, code: number, reason: string) {
+    conn.setState(null);
+    conn.close(code, reason);
   }
 
   onClose(conn: Connection, code: number) {
@@ -268,7 +314,10 @@ export class PartyRoom extends Server<Env> {
       this.ctx.waitUntil(presenceSafely(presenceLeave(this.env.DB, user, this.name)));
       if (code !== LEAVE_CLOSE_CODE && this.options.chatOn) {
         this.ctx.waitUntil(this.chatLog.dropped(user, since ?? joinedAt, Date.now()));
+      } else {
+        this.ctx.waitUntil(this.chatLog.left(user, Date.now()));
       }
+      this.leaveLineUp(conn.id, code === LEAVE_CLOSE_CODE);
     }
     const hostChanged = this.refreshHost(conn.id, code === LEAVE_CLOSE_CODE && user === this.host);
     this.broadcastMembers(undefined, conn.id);
@@ -617,6 +666,8 @@ export class PartyRoom extends Server<Env> {
   async end(): Promise<void> {
     this.ended = true;
     const now = Date.now();
+    const live = this.voicePeers().map((p) => p.sessionId);
+    const sessions = [...(await this.ctx.storage.list({ prefix: SFU_KEY("") })).keys()].map((key) => key.slice(SFU_KEY("").length));
     for (const user of this.presentUserIds()) {
       this.ctx.waitUntil(presenceSafely(presenceLeave(this.env.DB, user, this.name, now)));
     }
@@ -632,14 +683,14 @@ export class PartyRoom extends Server<Env> {
     await this.ctx.storage.deleteAll();
     this.chatLog.clear();
     await this.ctx.storage.put("ended", true);
+    if (sessions.length) this.ctx.waitUntil(this.stopSessions([...new Set([...live, ...sessions])].slice(0, MAX_STOPPED_SESSIONS * MAX_MEMBERS)));
   }
 
-  /** Say why, then close. Without state the socket is ignored from here on. */
+  /** Say why, then close. */
   private refuse(conn: Connection, code: TurnedAway) {
     const msg = { removed: "you were removed from this party", party_ended: "this party has ended", unavailable: "this party is unavailable" };
     this.send(conn, { t: "err", code, msg: msg[code] });
-    conn.setState(null);
-    conn.close(TURNED_AWAY_CLOSE_CODES[code], code);
+    this.retire(conn, TURNED_AWAY_CLOSE_CODES[code], code);
   }
 
   /** The same bookkeeping as a deliberate leave, for every device they have here. */
@@ -669,10 +720,16 @@ export class PartyRoom extends Server<Env> {
       const owned = [...keys].filter(([, owner]) => owner === userId).map(([key]) => key.slice(SFU_KEY("").length));
       for (const id of owned) void this.ctx.storage.delete(SFU_KEY(id));
       const ids = [...new Set([...live, ...owned])].slice(0, MAX_STOPPED_SESSIONS);
-      await Promise.allSettled(ids.map((id) => this.sfu()?.stopSession(id)));
+      await this.stopSessions(ids);
     } catch (e) {
       console.error("stopping voice failed", e);
       report(this.env, this.ctx, "stop voice", e);
+    }
+  }
+
+  private async stopSessions(ids: string[]) {
+    for (let i = 0; i < ids.length; i += MAX_STOPPED_SESSIONS) {
+      await Promise.allSettled(ids.slice(i, i + MAX_STOPPED_SESSIONS).map((id) => this.sfu()?.stopSession(id)));
     }
   }
 
@@ -707,7 +764,21 @@ export class PartyRoom extends Server<Env> {
 
   private async forgetDelay(user: string) {
     if (this.match.delays[user] === undefined && !this.match.line) return;
-    await this.setMatch(withoutPerson(this.match, user));
+    await this.setMatch(withoutAbsent(withoutPerson(this.match, user), this.presentUserIds(), Date.now()));
+  }
+
+  /** Don't keep a line-up waiting for someone who left. A dropped phone gets the host's grace period to return. */
+  private leaveLineUp(conn: string, onPurpose: boolean) {
+    if (!this.match.line) return;
+    if (onPurpose) return this.ctx.waitUntil(this.finishLineUp(conn));
+    this.match = { ...this.match, line: { ...this.match.line, recheck: Date.now() + this.hostGraceMs } };
+    this.ctx.waitUntil(this.ctx.storage.put("match", this.match));
+  }
+
+  private async finishLineUp(exclude?: string) {
+    if (!this.match.line) return;
+    const next = withoutAbsent(this.match, this.presentUserIds(exclude), Date.now());
+    if (next.line === null) await this.setMatch(next);
   }
 
   private async forgetPerson(user: string) {
@@ -770,6 +841,8 @@ export class PartyRoom extends Server<Env> {
     let next = Math.min(
       this.hostAwaySince === null ? Infinity : this.hostAwaySince + this.hostGraceMs,
       this.chatLog.deadline,
+      this.match.line?.recheck ?? Infinity,
+      this.meta?.creatorBy ?? Infinity,
     );
     const held = activeHold(this.hold, this.state);
     if (held) next = Math.min(next, holdDeadline(held));
@@ -850,13 +923,31 @@ export class PartyRoom extends Server<Env> {
   }
 
   /**
+   * Whether the remote is still kept for a creator who hasn't arrived. Guests
+   * in a YouTube room can play something themselves, so they wait only so long.
+   */
+  private awaitingCreator(excludeConn: string | undefined, now: number): boolean {
+    const meta = this.meta;
+    if (!meta?.creatorPending) return false;
+    if (meta.appId !== "youtube") return true;
+    const waiting = this.presentUserIds(excludeConn).length > 0;
+    const expired = waiting && meta.creatorBy !== undefined && now >= meta.creatorBy;
+    const creatorBy = waiting && !expired ? (meta.creatorBy ?? now + CREATOR_WAIT_MS) : undefined;
+    if (expired || creatorBy !== meta.creatorBy) {
+      this.meta = { ...meta, creatorPending: !expired, creatorBy };
+      void this.ctx.storage.put("meta", this.meta);
+    }
+    return !expired;
+  }
+
+  /**
    * Keep the host while present, and for a grace period after they drop off;
    * then the creator if present; else the earliest joiner.
    * Returns true when the host changed.
    */
   private refreshHost(excludeConn?: string, leftOnPurpose = false): boolean {
-    if (this.meta?.creatorPending) return false;
     const now = Date.now();
+    if (this.awaitingCreator(excludeConn, now)) return false;
     const grace = leftOnPurpose ? 0 : this.hostGraceMs;
     const next = nextHost(this.host, this.hostAwaySince, this.presentUserIds(excludeConn), this.meta?.hostUserId, now, grace);
     const changed = next.host !== this.host;

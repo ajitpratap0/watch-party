@@ -12,6 +12,28 @@ class _Settings extends Fake implements NotificationSettings {
 }
 
 class _Firebase extends Fake implements FirebaseMessaging {
+  final tokenCalls = <String>[];
+  Future<void> Function()? deleting;
+  final refreshes = StreamController<String>();
+
+  @override
+  Stream<String> get onTokenRefresh => refreshes.stream;
+
+  @override
+  Future<String?> getToken({
+    String? vapidKey,
+    String? serviceWorkerScriptPath,
+  }) async {
+    tokenCalls.add('get');
+    return 'device-token';
+  }
+
+  @override
+  Future<void> deleteToken() async {
+    tokenCalls.add('delete');
+    await deleting?.call();
+  }
+
   AuthorizationStatus status = AuthorizationStatus.denied;
   AuthorizationStatus response = AuthorizationStatus.authorized;
   Future<NotificationSettings> Function()? read;
@@ -42,6 +64,86 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('an offline token deletion is finished after a restart, once', () async {
+    final offline = _Firebase()
+      ..deleting = () async => throw StateError('offline');
+    await expectLater(
+      FirebasePushMessaging(offline).deleteToken(),
+      throwsStateError,
+    );
+    final restarted = _Firebase();
+    final messaging = FirebasePushMessaging(restarted);
+    await messaging.finishTokenDeletion();
+    await messaging.finishTokenDeletion();
+    expect(restarted.tokenCalls, ['delete']);
+  });
+
+  test(
+    'a new account never gets the token that sign-out must delete',
+    () async {
+      final firebase = _Firebase()
+        ..deleting = () async => throw StateError('offline');
+      final messaging = FirebasePushMessaging(firebase);
+      await expectLater(messaging.deleteToken(), throwsStateError);
+      await expectLater(messaging.getToken(), throwsStateError);
+      expect(firebase.tokenCalls, isNot(contains('get')));
+
+      final slow = Completer<void>();
+      firebase
+        ..tokenCalls.clear()
+        ..deleting = () => slow.future;
+      final deleting = messaging.deleteToken();
+      final token = messaging.getToken();
+      await pumpEventQueue();
+      expect(firebase.tokenCalls, ['delete']);
+      slow.complete();
+      await deleting;
+      expect(await token, 'device-token');
+      expect(firebase.tokenCalls, ['delete', 'get']);
+    },
+  );
+
+  test('a refresh during a deletion waits for the token after it', () async {
+    final slow = Completer<void>();
+    final firebase = _Firebase()..deleting = () => slow.future;
+    final messaging = FirebasePushMessaging(firebase);
+    final tokens = <String>[];
+    final refreshed = messaging.onTokenRefresh.listen(tokens.add);
+    firebase.refreshes.add('first');
+    await pumpEventQueue();
+    expect(tokens, ['first']);
+    final deleting = messaging.deleteToken();
+    firebase.refreshes.add('doomed');
+    await pumpEventQueue();
+    expect(tokens, ['first']);
+    slow.complete();
+    await deleting;
+    await pumpEventQueue();
+    expect(tokens, ['first', 'device-token']);
+
+    // The same goes for one that failed and is still owed.
+    firebase.deleting = () async => throw StateError('offline');
+    await expectLater(messaging.deleteToken(), throwsStateError);
+    firebase.refreshes.add('doomed');
+    await pumpEventQueue();
+    expect(tokens, ['first', 'device-token']);
+    await refreshed.cancel();
+  });
+
+  testWidgets('a stalled deletion is given up and tried again', (tester) async {
+    final firebase = _Firebase()..deleting = () => Completer<void>().future;
+    final messaging = FirebasePushMessaging(firebase);
+    Object? error;
+    unawaited(messaging.deleteToken().catchError((Object e) => error = e));
+    await tester.pump(const Duration(seconds: 31));
+    expect(error, isA<TimeoutException>());
+    firebase
+      ..tokenCalls.clear()
+      ..deleting = null;
+    expect(await messaging.getToken(), 'device-token');
+    expect(firebase.tokenCalls, ['delete', 'get']);
+  });
 
   for (final status in [
     AuthorizationStatus.denied,

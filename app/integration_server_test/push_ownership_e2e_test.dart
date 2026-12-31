@@ -28,6 +28,8 @@ class _Messaging implements PushMessaging {
   @override
   Future<void> deleteToken() async {}
   @override
+  Future<void> finishTokenDeletion() async {}
+  @override
   Future<bool> requestPermission() async => true;
   @override
   Future<AuthorizationStatus> getAuthorizationStatus() async =>

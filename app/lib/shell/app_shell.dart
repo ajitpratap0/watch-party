@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n.dart';
@@ -13,6 +14,7 @@ import '../links/invite_links.dart';
 import '../links/netflix_share_prompt.dart';
 import '../party/account_room_guard.dart';
 import '../party/create_party_screen.dart';
+import '../party/hold_banner.dart' show NoticeStrip;
 import '../prefs/app_prefs.dart';
 import '../profile/profile_screen.dart';
 import '../push/push_service.dart';
@@ -51,6 +53,7 @@ class AppShell extends StatelessWidget {
           account: user.uid,
           userName: user.displayName ?? '',
           isGuest: user.isAnonymous,
+          savingName: auth.namingGuest,
           api: api,
           onProfile: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
@@ -88,6 +91,7 @@ class SignedInShell extends StatefulWidget {
     required this.onProfile,
     this.onLinkGoogle,
     this.account,
+    this.savingName,
     this.initialTab = 0,
   });
   final String userName;
@@ -97,6 +101,9 @@ class SignedInShell extends StatefulWidget {
   final Future<void> Function()? onLinkGoogle;
   final int initialTab;
   final String? account;
+
+  /// True while a new guest's name is on its way. Null: don't ask for one.
+  final ValueListenable<bool>? savingName;
 
   @override
   State<SignedInShell> createState() => _SignedInShellState();
@@ -194,6 +201,21 @@ class _SignedInShellState extends State<SignedInShell> {
           )
         else
           SizedBox(height: MediaQuery.paddingOf(context).top + 16),
+        if (widget.savingName case final saving?
+            when widget.isGuest && widget.userName.trim().isEmpty)
+          ValueListenableBuilder(
+            valueListenable: saving,
+            builder: (context, saving, _) => saving
+                ? const SizedBox.shrink()
+                : NoticeStrip(
+                    icon: Icons.badge_outlined,
+                    text: context.text.shellFriendsSeeYouAsGuest,
+                    action: TextButton(
+                      onPressed: widget.onProfile,
+                      child: Text(context.text.shellAddYourName),
+                    ),
+                  ),
+          ),
         if (MediaQuery.viewInsetsOf(context).bottom == 0)
           NetflixSharePrompt(account: widget.account, onReview: _reviewNetflix),
         Expanded(

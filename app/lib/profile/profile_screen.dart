@@ -16,6 +16,7 @@ import '../prefs/app_prefs.dart';
 import '../push/push_service.dart';
 import '../safety/blocked_people_screen.dart';
 import '../safety/person_sheet.dart' show confirmSafety;
+import '../safety/terms_notice.dart' show openPolicyPage;
 import '../telemetry/telemetry.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
@@ -386,6 +387,35 @@ class ProfileView extends StatelessWidget {
                         ),
                         onTap: busy ? null : onBlocked,
                       ),
+                      for (final (icon, title, open) in [
+                        (
+                          Icons.privacy_tip_outlined,
+                          context.text.profilePrivacyPolicy,
+                          () => openPolicyPage(context, '/privacy'),
+                        ),
+                        (
+                          Icons.gavel_rounded,
+                          context.text.profileTermsOfUse,
+                          () => openPolicyPage(context, '/terms'),
+                        ),
+                        (
+                          Icons.description_outlined,
+                          context.text.profileOpenSourceLicences,
+                          () => showLicensePage(
+                            context: context,
+                            applicationName: context.text.profileAppName,
+                          ),
+                        ),
+                      ])
+                        ListRow(
+                          leading: IconTile(icon),
+                          title: title,
+                          trailing: Icon(
+                            Icons.chevron_right_rounded,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          onTap: open,
+                        ),
                     ],
                   ),
                   const SizedBox(height: SyncRoom.section),

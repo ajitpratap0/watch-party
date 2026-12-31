@@ -25,6 +25,8 @@ export interface LineUp {
   before: Record<string, number>;
   /** Server time (ms) at which each person saw the ball. */
   taps: Record<string, number>;
+  /** Someone dropped out; when to stop waiting for their tap. */
+  recheck?: number;
 }
 
 export type MatchAction = { t: "match" } & (
@@ -126,12 +128,20 @@ export function applyMatch(
       if (!line || line.id !== msg.id || line.taps[user] !== undefined) return null;
       const at = Math.min(now, Math.max(now - MAX_TAP_LAG_MS, msg.at ?? now));
       const next = { ...line, taps: { ...line.taps, [user]: at } };
-      const done = present.length > 1 && present.every((id) => next.taps[id] !== undefined);
+      // Someone who just dropped may still come back to tap.
+      const done = (line.recheck ?? 0) <= now && present.length > 1 && present.every((id) => next.taps[id] !== undefined);
       return { delays: lineUpDelays(next, present) ?? room.delays, line: done ? null : next };
     }
     case "stop":
       return line?.id === msg.id && (line.by === user || host === user) ? { delays: room.delays, line: null } : null;
   }
+}
+
+/** Close the line-up if the people still here have all tapped, unless someone who dropped may return. */
+export function withoutAbsent(room: MatchRoom, present: readonly string[], now: number): MatchRoom {
+  const { line } = room;
+  if (!line || line.until <= now || line.recheck !== undefined || present.some((id) => line.taps[id] === undefined)) return room;
+  return { delays: lineUpDelays(line, present) ?? room.delays, line: null };
 }
 
 /** Forget someone who was removed or deleted their account. */

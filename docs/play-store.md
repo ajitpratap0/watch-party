@@ -49,10 +49,13 @@ them.
 | --- | --- |
 | Chat is deleted from the server within 10 minutes | `CHAT_KEEP_MS` in [`chat-log.ts`](../server/src/chat-log.ts); phones keep the last 200 messages in memory |
 | Calls are not recorded | [`sfu.ts`](../server/src/sfu.ts) only connects tracks |
-| Invite and call logs are short-lived | `invite_log` in [`push.ts`](../server/src/push.ts), [`voice-session-limit.ts`](../server/src/voice-session-limit.ts) |
-| Request logs last up to 7 days | `observability` in `wrangler.jsonc` and [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) |
-| Reports last 180 days, and what survives account deletion | `REPORT_RETENTION_DAYS` in [`safety.ts`](../server/src/safety.ts), deletion in [`account.ts`](../server/src/account.ts) |
-| Following a streaming app reads only play state, position, speed and whether skipping is allowed | [`MediaReading.kt`](../app/android/app/src/main/kotlin/app/watchparty/watch_party/MediaReading.kt); the manifest turns off every notification type for the listener |
+| Invite and call logs last up to two days | `dailyCleanup` in [`account.ts`](../server/src/account.ts) deletes what the limits no longer need |
+| The notification token is collected only if notifications are allowed, and removed at sign-out | [`push_service.dart`](../app/lib/push/push_service.dart), `device_token` in [`push.ts`](../server/src/push.ts) |
+| Request logs last up to 7 days and can include the IP address and room links | `observability` in `wrangler.jsonc` and [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/). Cloudflare hides sign-in headers and parts of an address that look like long IDs, not room codes. |
+| Recovery copies last up to 30 days | [D1](https://developers.cloudflare.com/d1/reference/time-travel/): 7 days on the free plan, 30 on the paid one. [Rooms](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api): 30 days. D1’s is always on. Checked 1 January 2027. |
+| Reports last 180 days, and what survives account deletion | `REPORT_RETENTION_DAYS` in [`safety.ts`](../server/src/safety.ts), deletion in [`account.ts`](../server/src/account.ts). `/privacy` and `/delete-account` share one list, `KEPT_AFTER_DELETION`. |
+| Firebase can refuse to delete a sign-in record | `deleteAccount` in [`auth_service.dart`](../app/lib/auth/auth_service.dart) |
+| Following a streaming app reads only play state, position, speed and whether skipping is allowed | [`MediaReading.kt`](../app/android/app/src/main/kotlin/app/watchparty/watch_party/MediaReading.kt); the listener in [`MediaSync.kt`](../app/android/app/src/main/kotlin/app/watchparty/watch_party/MediaSync.kt) has no code that receives notifications. Its manifest entry also asks Android to send none, which Android 11 and older ignore. |
 | A guest's position is sent about every 10 seconds and not saved | `_share` in [`auto_sync.dart`](../app/lib/party/auto_sync.dart), `at` case in [`party.ts`](../server/src/party.ts) |
 | Analytics and crash reports are off by default | [`telemetry_settings.dart`](../app/lib/profile/telemetry_settings.dart) |
 | Sentry keeps errors and timings for 30 days, in the EU, without IP addresses | Free Developer plan ([retention](https://docs.sentry.io/security-legal-pii/security/data-retention-periods/)) and the organisation setting "Prevent Storing of IP Addresses", checked 31 December 2026. Changing the plan or the setting means changing the page. |

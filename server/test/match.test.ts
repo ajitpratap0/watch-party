@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
-import { runInDurableObject } from "cloudflare:test";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { PartyRoom } from "../src/party";
 import { LINE_UP_MS, applyMatch, emptyMatch, isLiveMatch, matchSnapshot, withoutPerson, type MatchRoom } from "../src/match";
 import { parseClientMessage } from "../src/protocol";
@@ -53,6 +53,14 @@ describe("match rules", () => {
     expect(at(108)).toBe(8);
     expect(at(0)).toBe(5);
     expect(at(999)).toBe(10);
+  });
+
+  it("waits for someone who just dropped before finishing", () => {
+    const room = tap(start(), "bob", 100);
+    const dropped = { ...room, line: { ...room.line!, recheck: T0 + 120_000 } };
+    const here = ["ann", "bob"];
+    expect(tap(dropped, "ann", 101, here).line).not.toBeNull();
+    expect(tap(dropped, "ann", 121, here).line).toBeNull();
   });
 
   it("runs one line-up at a time, until stopped or out of time", () => {
@@ -140,6 +148,67 @@ describe("match rooms", () => {
 
     await stub.removeMember("ann", "bob");
     expect((await ann.next("match")).delays).not.toHaveProperty("bob");
+  });
+
+  it("closes a line-up when the only person without a tap leaves", async () => {
+    const { ann, bob, id, stub } = await setup();
+    const enter = async () => {
+      const c = await join(id, emulatorToken("cat"));
+      await c.next("welcome");
+      return c;
+    };
+    const line = async (open: boolean) => {
+      for (;;) {
+        const m = await ann.next("match");
+        if ((m.line !== null) === open) return m;
+      }
+    };
+    const tapped = async (over: number) => {
+      ann.send({ t: "match", op: "line", over });
+      const { id } = (await line(true)).line!;
+      ann.send({ t: "match", op: "tap", id });
+      bob.send({ t: "match", op: "tap", id });
+      while ((await line(true)).line!.tapped.length < 2);
+    };
+    ann.send({ t: "ctl", op: "load", mediaId: MATCH });
+    let cat = await enter();
+    await tapped(3);
+    cat.ws.close(4000, "leaving");
+    expect(Math.min(...Object.values((await line(false)).delays))).toBe(0);
+
+    // A dropped phone gets a moment to come back first.
+    cat = await enter();
+    await tapped(4);
+    await runInDurableObject(stub, (room: PartyRoom) => { (room as any).env = { ...(room as any).env, HOST_GRACE_MS: "20000" }; });
+    cat.ws.close(3001, "lost");
+    while ((await ann.next("members")).members.length > 2);
+    expect(ann.hasPending("match")).toBe(false);
+    const due = (await runInDurableObject(stub, (_, state) => state.storage.getAlarm()))!;
+    expect(due - Date.now()).toBeLessThan(21_000);
+    vi.spyOn(Date, "now").mockReturnValue(due);
+    onTestFinished(() => { vi.restoreAllMocks(); });
+    await runDurableObjectAlarm(stub);
+    await line(false);
+  });
+
+  it("keeps waiting for a dropped phone that came back", async () => {
+    const { ann, bob, connect, stub } = await setup();
+    ann.send({ t: "ctl", op: "load", mediaId: MATCH });
+    ann.send({ t: "match", op: "line", over: 3 });
+    let line = (await ann.next("match")).line;
+    while (!line) line = (await ann.next("match")).line;
+    ann.send({ t: "match", op: "tap", id: line.id });
+    while (!(await ann.next("match")).line!.tapped.length);
+    await runInDurableObject(stub, (room: PartyRoom) => { (room as any).env = { ...(room as any).env, HOST_GRACE_MS: "20000" }; });
+    bob.ws.close(3001, "lost");
+    while ((await ann.next("members")).members.length > 1);
+    const again = await connect("bob");
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 20_000);
+    onTestFinished(() => { vi.restoreAllMocks(); });
+    await runDurableObjectAlarm(stub);
+    again.send({ t: "match", op: "tap", id: line.id });
+    expect((await ann.next("match")).line).toBeNull();
   });
 
   it("ends a line-up with the match and says nothing in other rooms", async () => {

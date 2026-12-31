@@ -1,0 +1,103 @@
+name: Release app on an emulator
+
+# Runs the shrunk release app against local servers. Not required for merging:
+# emulators can be slow or fail to start.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 20 * * *' # 2:00 AM in India
+  pull_request:
+    paths:
+      - .github/workflows/release-app.yml
+      - .github/scripts/emulator/**
+      - app/android/**
+      - app/pubspec.lock
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.50.2'
+  NODE_VERSION: '22'
+
+jobs:
+  walk:
+    name: Guest, room and chat in the release app
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      # Same shrinking as the Play build, but signed with a throwaway key.
+      - name: Build the release app for local servers
+        run: |
+          python3 -B .github/scripts/emulator/patch_release.py
+          cd app
+          flutter pub get
+          flutter build apk --release --split-per-abi --target-platform android-x64 \
+            --dart-define=API_BASE=http://127.0.0.1:8787 \
+            --dart-define=INVITE_BASE=http://127.0.0.1:8787 \
+            --dart-define=AUTH_EMULATOR=127.0.0.1:9099 \
+            --dart-define=SENTRY_DSN=
+          keytool -genkeypair -keystore "$RUNNER_TEMP/key.jks" -storepass throwaway -alias key \
+            -keyalg RSA -dname CN=Test -validity 1
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1)
+          apk=$(find build/app/outputs/flutter-apk -name '*x86_64*release*.apk' | head -1)
+          "$tools/zipalign" -P 16 -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/key.jks" --ks-pass pass:throwaway \
+            --out "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/aligned.apk"
+      - name: Start local servers
+        run: |
+          npx -y firebase-tools@latest emulators:start --only auth --project demo-watch-party > firebase.log 2>&1 &
+          cd server
+          npm ci
+          cp .dev.vars.example .dev.vars
+          npx wrangler d1 migrations apply watch-party --local
+          npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
+          for _ in $(seq 1 90); do
+            curl -sf http://127.0.0.1:8787/health && curl -sf http://127.0.0.1:9099/ && exit 0
+            sleep 2
+          done
+          exit 1
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Walk through the app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          enable-hw-keyboard: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: python3 -B .github/scripts/emulator/walk.py "$RUNNER_TEMP/app.apk" walk
+      # Pictures and logs of made-up people only; the app itself is never uploaded.
+      - name: Keep pictures and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-app-walk
+          path: |
+            walk
+            firebase.log
+            server/wrangler.log
+          retention-days: 7

@@ -8,7 +8,7 @@ CREATE TABLE block (
 );
 CREATE INDEX block_blocked_idx ON block (blocked_id);
 
--- Reports of people and messages. Chat is never stored, so `message` is the
+-- Reports of people and messages. Chat is kept for minutes only, so `message` is the
 -- text as the reporter's phone sent it. A report outlives the reported
 -- account (no foreign key), so deleting an account cannot hide abuse. The
 -- daily cleanup removes every report after 180 days.

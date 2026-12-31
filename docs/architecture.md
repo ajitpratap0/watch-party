@@ -212,9 +212,18 @@ The [sync tests](../app/test/sync_test.dart) cover the model, and
 [player race tests](../app/test/player_sync_race_test.dart) cover delayed reads.
 
 Rooms hold up to eight distinct user IDs. A second device using the same
-account shares that user's seat and host authority. A new companion room
+account shares that user's seat and host authority. An account can have five
+sockets in a room, and a sixth closes the oldest with 4002. Each PartyClient
+sends a random `client` ID with every connection. A reconnect replaces that
+client's older socket, which a lost network can leave open for minutes. Apps
+that send no ID keep the old socket until it closes. A new room
 reserves one seat and the remote for its creator until their first arrival,
-so seven guests can arrive first. After a host disconnects, the role remains
+so seven guests can arrive first. Until then guests can chat, react and talk,
+but nobody can control playback. In a YouTube room the remote goes to the
+earliest guest once guests have waited five minutes, and the reserved seat is
+freed with it; a companion room keeps
+waiting for its creator. Rooms made before this rule covered YouTube still give the remote to the first arrival.
+After a host disconnects, the role remains
 reserved for 20 seconds. Once grace expires, the creator takes precedence
 if present, followed by the earliest remaining member. Intentional host
 leave uses close code 4000 and hands over immediately. A room-full rejection
@@ -291,7 +300,9 @@ feature with `matches` in the welcome.
 the earliest screen. People set it by hand or line up. In a line-up everyone
 taps on the first ball of the same named over, and the server compares the
 tap times. Someone who hasn't tapped keeps their earlier number, and the
-earliest tapper isn't reset to zero until the whole room has tapped. Delays
+earliest tapper isn't reset to zero until the whole room has tapped. If the
+last person without a tap leaves, the line-up closes, after 20 seconds when
+their connection dropped. Delays
 stay with the room and go when a person is removed. A line-up lasts ten minutes.
 While the keyboard hides the match panel, the line-up's button moves above the
 message box, because a late tap gives a wrong delay.
@@ -398,7 +409,8 @@ Netflix resuming after a paused jump come from a phone trial on 30 December
 ### Room chat
 
 The room keeps chat in its storage for up to ten minutes, in
-[ChatLog](../server/src/chat-log.ts), and its alarm deletes it. Someone
+[ChatLog](../server/src/chat-log.ts), and its alarm deletes it. It also stores
+when each person joined, so a restart of the room doesn't lose their place. Someone
 whose connection dropped gets a `missed` message after the next welcome, with
 chat since they first joined. The phone skips messages it already has, and
 sends the rest through the same block and live match rules as new ones.

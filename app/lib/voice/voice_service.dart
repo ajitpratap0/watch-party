@@ -915,9 +915,11 @@ class CloudflareVoice implements VoiceService {
         AppleAudioIOMode.localAndRemote,
         preferSpeakerOutput: true,
       );
-    } else if (WebRTC.platformIsAndroid) {
+    } else if (defaultTargetPlatform == TargetPlatform.android) {
+      // The plugin already prefers Bluetooth, then wired, then the speaker, and
+      // follows changes. Choosing a device here pins the speaker, because the
+      // first call runs before Android has listed any headphones.
       await Helper.setAndroidAudioConfiguration(androidAudioConfiguration);
-      await Helper.setSpeakerphoneOnButPreferBluetooth();
     }
   }
 
@@ -964,6 +966,13 @@ class CloudflareVoice implements VoiceService {
       await pc?.close();
     } catch (e) {
       debugPrint('voice: peer cleanup failed (${e.runtimeType})');
+    }
+    try {
+      // Only this gives Android its audio routing back, and only once no peer
+      // is left. Joins wait for it, so it can't undo a newer call's routing.
+      await pc?.dispose();
+    } catch (e) {
+      debugPrint('voice: peer disposal failed (${e.runtimeType})');
     }
   }
 
