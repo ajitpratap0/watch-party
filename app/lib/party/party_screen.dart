@@ -52,6 +52,7 @@ import 'sync_health.dart';
 import 'tv_mode.dart';
 import 'voice_availability.dart';
 import 'watching_together.dart';
+import 'youtube_origin.dart';
 
 export 'room_chat.dart' show RoomEvent;
 
@@ -334,11 +335,10 @@ class _PartyScreenState extends State<_ActiveRoom> {
   YoutubePlayerController _newPlayer() =>
       _screen.playerFactory?.call() ??
       YoutubePlayerController(
-        params: const YoutubePlayerParams(
+        params: YoutubePlayerParams(
           showFullscreenButton: true,
           strictRelatedVideos: true,
-          // YouTube asks embedded players to identify the app; see the plan's YouTube section.
-          origin: 'https://watchparty.app',
+          origin: youtubeOrigin,
         ),
       );
 
