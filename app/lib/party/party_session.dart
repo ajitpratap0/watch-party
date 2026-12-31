@@ -61,6 +61,9 @@ class PartySession extends ChangeNotifier {
   final PartyClient client;
   final bool Function()? isCurrent;
   bool _disposed = false;
+
+  /// Completes when the socket has closed, once disposed.
+  Future<void> closed = Future.value();
   bool get _active => !_disposed && isCurrent?.call() != false;
   final _subs = <StreamSubscription<dynamic>>[];
 
@@ -691,7 +694,7 @@ class PartySession extends ChangeNotifier {
     _reactions.close();
     _missedChat.close();
     roomChat.dispose();
-    client.close();
+    closed = client.close();
     super.dispose();
   }
 }

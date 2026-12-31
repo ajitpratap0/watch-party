@@ -1064,6 +1064,7 @@
   "inviteInThisRoom": "In this room",
   "inviteInviteRequested": "Invite requested",
   "inviteJoinTheRoomToInvite": "Join the room to invite friends.",
+  "inviteLinksOpeningYourInvite": "Opening your invite…",
   "inviteLinksYapcornInvitation": "Yapcorn invitation",
   "inviteLoadingFriends": "Loading friends",
   "inviteMessage": "Join my watch party on Yapcorn: {link}",

@@ -8,6 +8,7 @@ import '../files/local_video.dart';
 import '../prefs/app_prefs.dart';
 import '../ui/glass.dart';
 import 'account_room_guard.dart';
+import 'open_room.dart';
 import 'party_screen.dart';
 
 /// A room preview. Watching in another app never requires linking an account.
@@ -55,6 +56,11 @@ class JoinPartyRoute extends MaterialPageRoute<void> {
 
 class _JoinPartyScreenState extends State<JoinPartyScreen> {
   bool _voice = false;
+  bool _joining = false;
+
+  /// A dead network must not keep someone out of the next room. By then this
+  /// phone has already stopped the old room's microphone.
+  static const _leaveLimit = Duration(seconds: 3);
   AppPrefs? _prefs;
   int? _accountGeneration;
 
@@ -88,32 +94,66 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
     Navigator.maybePop(context);
   }
 
-  void _join() {
-    if (!mounted) return;
+  /// Close the room underneath before another can use the speaker and mic.
+  Future<void> _leaveOpenRoom(OpenRoom room) async {
+    setState(() => _joining = true);
+    try {
+      await room.leave().timeout(_leaveLimit);
+    } catch (_) {
+      // Slow or failed cleanup goes on by itself.
+    }
+    if (mounted) setState(() => _joining = false);
+  }
+
+  Future<void> _join() async {
+    if (!mounted || _joining) return;
     final prefs = PrefsScope.of(context);
     final preview = ModalRoute.of(context);
     // A queued tap can outlive the account or arrive during dismissal.
     // Check both before saving history or replacing the current route.
     if (!_isCurrentAccount(prefs) || preview?.isCurrent != true) return;
+    final navigator = Navigator.of(context);
+    final open = OpenRoom.current;
+    final old = open?.route;
+    if (open != null) {
+      await _leaveOpenRoom(open);
+      if (!mounted || !_isCurrentAccount(prefs) || preview?.isCurrent != true) {
+        // Something else came up meanwhile. Don't leave an empty page behind.
+        if (navigator.mounted && old != null && old.isActive) {
+          navigator.removeRoute(old);
+        }
+        return;
+      }
+    }
     prefs.rememberRoom(widget.party.id, widget.party.title);
     final generation = prefs.accountGeneration;
-    final roomClosed = Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(
-        builder: (_) {
-          if (!prefs.roomsAllowed || prefs.accountGeneration != generation) {
-            return const AccountEndedRoom();
-          }
-          return PartyScreen(
-            api: widget.api,
-            code: widget.party.id,
-            title: widget.party.title,
-            app: widget.service ?? StreamingApp.youtube,
-            chatOn: widget.party.chatOn,
-            voiceOn: widget.party.voiceOn,
-          );
-        },
-      ),
+    final next = MaterialPageRoute<void>(
+      builder: (_) {
+        if (!prefs.roomsAllowed || prefs.accountGeneration != generation) {
+          return const AccountEndedRoom();
+        }
+        return PartyScreen(
+          api: widget.api,
+          code: widget.party.id,
+          title: widget.party.title,
+          app: widget.service ?? StreamingApp.youtube,
+          chatOn: widget.party.chatOn,
+          voiceOn: widget.party.voiceOn,
+        );
+      },
     );
+    final Future<void> roomClosed;
+    if (old != null && old.isActive) {
+      // Back leads to where the old room was opened, without its sheets.
+      var passed = false;
+      roomClosed = navigator.pushAndRemoveUntil(next, (route) {
+        if (passed) return true;
+        passed = identical(route, old);
+        return false;
+      });
+    } else {
+      roomClosed = navigator.pushReplacement(next);
+    }
     if (preview is JoinPartyRoute) preview._roomClosed = roomClosed;
   }
 
@@ -161,50 +201,54 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [card, const SizedBox(height: 16), details],
           );
-    return Scaffold(
-      body: AmbientSafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: split ? 960 : 560),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                BackTitle(
-                  context.text.joinRoomPreview,
-                  showBack: canExit,
-                  onBack: _dismissPreview,
-                ),
-                if (!current)
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(20),
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          context.text.joinYourAccountChangedReopenThe,
+    return PopScope(
+      canPop: !_joining,
+      child: Scaffold(
+        body: AmbientSafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: split ? 960 : 560),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  BackTitle(
+                    context.text.joinRoomPreview,
+                    showBack: canExit,
+                    onBack: _dismissPreview,
+                  ),
+                  if (!current)
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(20),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            context.text.joinYourAccountChangedReopenThe,
+                          ),
                         ),
                       ),
+                    )
+                  else ...[
+                    Flexible(
+                      fit: roomy ? FlexFit.loose : FlexFit.tight,
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                        child: content,
+                      ),
                     ),
-                  )
-                else ...[
-                  Flexible(
-                    fit: roomy ? FlexFit.loose : FlexFit.tight,
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                      child: content,
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                      child: PrimaryPill(
+                        label: context.text.joinJoinWatchRoom,
+                        icon: Icons.play_arrow_rounded,
+                        busy: _joining,
+                        onPressed: _join,
+                      ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-                    child: PrimaryPill(
-                      label: context.text.joinJoinWatchRoom,
-                      icon: Icons.play_arrow_rounded,
-                      onPressed: _join,
-                    ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
