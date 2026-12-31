@@ -89,7 +89,7 @@ const MAX_STOPPED_SESSIONS = 20;
 interface RoomMeta extends Partial<RoomOptions> {
   hostUserId: string;
   title: string;
-  /** New companion rooms reserve initial control and one seat until their creator arrives. */
+  /** New rooms reserve initial control and one seat until their creator arrives. */
   creatorPending?: boolean;
 }
 
@@ -188,7 +188,7 @@ export class PartyRoom extends Server<Env> {
   async init(meta: RoomMeta) {
     // A retried create must never re-reserve the creator's seat or reset control.
     if (this.meta || this.ended) return;
-    this.meta = { ...meta, creatorPending: Boolean(meta.appId && meta.appId !== "youtube") };
+    this.meta = { ...meta, creatorPending: Boolean(meta.appId) };
     await this.ctx.storage.put("meta", this.meta);
   }
 
