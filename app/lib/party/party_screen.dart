@@ -417,6 +417,12 @@ class _PartyScreenState extends State<_ActiveRoom> {
 
   void _onSession() {
     if (!session.ready) _chatUnknown();
+    // No way back in, so the Rooms tab shouldn't offer one.
+    if (_accountCurrent &&
+        (session.closure == RoomClosure.removed ||
+            session.closure == RoomClosure.ended)) {
+      unawaited(PrefsScope.of(context).forgetRoom(_screen.code));
+    }
     final timeline = (session.state, session.hostId);
     if (!session.ready || !session.clockReady || timeline != _timeline) {
       _timeline = timeline;

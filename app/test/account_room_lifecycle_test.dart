@@ -15,6 +15,7 @@ import 'package:watch_party/home/welcome_screen.dart';
 import 'package:watch_party/profile/profile_screen.dart';
 import 'package:watch_party/party/party_screen.dart';
 import 'package:watch_party/party/join_party_screen.dart';
+import 'package:watch_party/safety/room_closed_view.dart';
 import 'package:watch_party/shell/app_shell.dart';
 import 'package:watch_party/sync/party_client.dart';
 import 'package:watch_party/sync/protocol.dart';
@@ -47,6 +48,13 @@ class _Client extends PartyClient {
   void report(ConnectionStatus status) {
     currentStatus = status;
     statuses.add(status);
+  }
+
+  @override
+  RoomClosure? closure;
+  void shut(RoomClosure reason) {
+    closure = reason;
+    report(ConnectionStatus.closed);
   }
 
   static const me = Member(id: 'me', name: 'Me');
@@ -198,6 +206,51 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await frames(tester);
     expect(find.byType(JoinPartyScreen), findsOneWidget);
+  }
+
+  for (final (reason, kept) in [
+    (RoomClosure.removed, false),
+    (RoomClosure.ended, false),
+    (RoomClosure.unavailable, true),
+  ]) {
+    testWidgets('a room closed as ${reason.name} is '
+        '${kept ? 'kept in' : 'taken off'} recent rooms', (tester) async {
+      final prefs = await testPrefs();
+      await prefs.rememberRoom('ABCDEFGH', 'Fixture');
+      await prefs.rememberRoom('K7Q2MXAB', 'Other room');
+      final client = _Client();
+      await tester.pumpWidget(
+        app(
+          prefs,
+          PartyScreen.testing(
+            api: ApiClient(
+              base: Uri.parse('http://fixture'),
+              token: () async => 'synthetic',
+              httpClient: MockClient(
+                (_) async => http.Response('{"enabled":false}', 200),
+              ),
+            ),
+            code: 'ABCDEFGH',
+            title: 'Fixture',
+            clientFactory: () => client,
+            playerFactory: _Player.new,
+            playerBuilder: (_) => const SizedBox.shrink(),
+          ),
+        ),
+      );
+      await frames(tester);
+      client.welcome();
+      await tester.pump();
+      client.shut(reason);
+      await frames(tester);
+      expect(find.byType(RoomClosedView), findsOneWidget);
+      expect(prefs.recentRooms.map((r) => r.code), [
+        'K7Q2MXAB',
+        if (kept) 'ABCDEFGH',
+      ]);
+      await tester.pumpWidget(const SizedBox());
+      await frames(tester);
+    });
   }
 
   for (final fails in [false, true]) {
