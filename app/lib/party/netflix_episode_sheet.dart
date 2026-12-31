@@ -216,7 +216,7 @@ class _EpisodeSheetState extends State<_EpisodeSheet> {
           const SizedBox(height: 20),
           PrimaryPill(
             label: _switching
-                ? 'Play for everyone'
+                ? 'Load for everyone'
                 : waiting || widget.sharedNetflixRef != null
                 ? 'Share title'
                 : 'Share episode',
