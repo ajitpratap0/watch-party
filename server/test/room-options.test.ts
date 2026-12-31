@@ -2,6 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { PartyRoom } from "../src/party";
+import { parseClientMessage } from "../src/protocol";
 import { api, emulatorToken, join, openSocket, ticketFor } from "./helpers";
 
 const alice = emulatorToken("options-alice", { name: "Alice" });
@@ -219,5 +220,37 @@ describe("room options", () => {
     a.send({ t: "ping", c: 5 });
     expect((await a.next("pong")).c).toBe(5);
     a.ws.close();
+  });
+
+  it("keeps the clock for a room where everyone opens their own copy of a file", async () => {
+    const { id } = await (await create(JSON.stringify({ appId: "file" }))).json<{ id: string }>();
+    const a = await join(id, alice);
+    expect((await a.next("welcome")).appId).toBe("file");
+    const b = await join(id, bob);
+    await b.next("welcome");
+    a.send({ t: "ctl", op: "load", mediaId: "file:5400000-abc123", title: "Holiday film" });
+    const loaded = (await b.next("state")).state;
+    expect(loaded).toMatchObject({ mediaId: "file:5400000-abc123", mediaTitle: "Holiday film", playing: false, position: 0 });
+    // An ad hold is only for YouTube: a file never makes the others wait.
+    a.send({ t: "ctl", op: "play", pos: 0 });
+    const playing = (await b.next("state")).state;
+    expect(playing.playing).toBe(true);
+    b.send({ t: "hold", on: true, version: playing.version });
+    // A guest says their copy is open; everyone hears it.
+    b.send({ t: "at", pos: 1 });
+    expect(await a.next("at")).toMatchObject({ from: "options-bob", pos: 1 });
+    const c = await join(id, emulatorToken("options-file-late"));
+    const welcome = await c.next("welcome");
+    expect(welcome.appId).toBe("file");
+    expect(welcome.state.playing).toBe(true);
+    for (const member of [a, b, c]) member.ws.close();
+  });
+
+  it("refuses file ids that carry anything but a length and a token", () => {
+    const load = (mediaId: string) => parseClientMessage(JSON.stringify({ t: "ctl", op: "load", mediaId }));
+    expect(load("file:5400000-abc123")).not.toBeNull();
+    for (const bad of ["file:", "file:abc", "file:0-abc", "file:5400000", "file:5400000-", "file:1234567890-a", "file:54-A_b", "files:54-a"]) {
+      expect(load(bad), bad).toBeNull();
+    }
   });
 });

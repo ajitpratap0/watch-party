@@ -45,14 +45,14 @@ fallback pass cannot count for an unavailable feature.
 ## Optional sharing
 
 Use synthetic fixtures on an approved Android release. Start fresh, then
-upgrade in place. See [what each switch controls](deployment.md#optional-firebase-reporting).
+upgrade in place. See [what each switch controls](deployment.md#optional-reporting).
 Record only the outcome and a link to redacted evidence.
 
 | Check | Observation and verdict |
 |---|---|
 | Before consent | No Analytics events, crash uploads or performance submissions. Sign in, open a cold notification and join with both settings off. `—` |
 | Analytics alone | Check both fixed event names, standard events and absence of private links. No crash uploads or traces. `—` |
-| Diagnostics alone | Check authorized test reports after restart, lifecycle and rendering metrics, and two manual traces. No request paths or analytics events. `—` |
+| Diagnostics alone | Check authorized test reports after restart, and the two room timings. No messages, request paths or analytics events. `—` |
 | Both enabled | Check native error details, breadcrumbs and standard events for synthetic private content. Verify symbolication and both install paths. `—` |
 | Withdraw, restart and opt in again | Verify saved choices, old crash queue handling and in-flight trace cleanup. No data from disabled intervals appears later. `—` |
 | Interrupted withdrawal | On a controlled test build, simulate a failed grant update and restart before Retry. Check that both options stay off, cleanup can finish and collection needs a fresh opt-in. Record any native activity before the UI loads. `—` |

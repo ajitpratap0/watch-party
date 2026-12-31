@@ -13,7 +13,9 @@ class TelemetrySettings extends StatefulWidget {
   });
 
   final bool analytics;
-  final bool diagnostics;
+
+  /// Null when this build has nowhere to send reports. The switch is left out.
+  final bool? diagnostics;
   final Future<bool> Function({
     required bool analytics,
     required bool diagnostics,
@@ -40,7 +42,9 @@ class _TelemetrySettingsState extends State<TelemetrySettings> {
     try {
       saved = await widget.onChanged(
         analytics: choice == _Choice.analytics ? value : widget.analytics,
-        diagnostics: choice == _Choice.diagnostics ? value : widget.diagnostics,
+        diagnostics: choice == _Choice.diagnostics
+            ? value
+            : widget.diagnostics ?? false,
       );
     } catch (_) {
       saved = false;
@@ -99,8 +103,11 @@ class _TelemetrySettingsState extends State<TelemetrySettings> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Both options are off by default and apply to everyone on this device. '
-                'If enabled, Firebase receives the selected data and installation identifiers.',
+                widget.diagnostics == null
+                    ? 'This is off by default and applies to everyone on this device. '
+                          'Usage analytics go to Google Firebase with a random installation number.'
+                    : 'Both options are off by default and apply to everyone on this device. '
+                          'Usage analytics go to Google Firebase and diagnostics to Sentry, each with a random installation number.',
                 style: detail,
               ),
               const SizedBox(height: SyncRoom.gutterSm),
@@ -110,12 +117,13 @@ class _TelemetrySettingsState extends State<TelemetrySettings> {
                 'Share app interactions to help us understand which features people use.',
                 widget.analytics,
               ),
-              toggle(
-                _Choice.diagnostics,
-                'Diagnostics',
-                'Share crash reports, device information and performance timing for app startup, rendering and room requests. Crash reporting changes may require an app restart.',
-                widget.diagnostics,
-              ),
+              if (widget.diagnostics case final diagnostics?)
+                toggle(
+                  _Choice.diagnostics,
+                  'Diagnostics',
+                  'Share what kind of crash happened, where in the code, your phone model and how long room requests take. Never chat, names or room codes.',
+                  diagnostics,
+                ),
               const SizedBox(height: SyncRoom.gutterSm),
               Text(
                 'You can change these choices anytime. Turning them off won’t erase reports already sent.',

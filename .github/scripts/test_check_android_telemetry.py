@@ -11,8 +11,7 @@ import check_android_telemetry as guard
 
 DEFAULTS = """
 firebase_analytics_collection_enabled
-firebase_crashlytics_collection_enabled
-firebase_performance_collection_enabled
+io.sentry.auto-init
 google_analytics_automatic_screen_reporting_enabled
 google_analytics_adid_collection_enabled
 google_analytics_default_allow_analytics_storage
@@ -39,24 +38,21 @@ MANIFEST = f"""
 APP_ID = "    resource 0x7f010000 string/google_app_id"
 PRODUCTION_VALUE = '      () "1:487069065014:android:b0a61ad39cc3911d86dd97"'
 BETA_VALUE = '      () "1:330479406942:android:ffdd9eb90c5537cbd9c9cf"'
-MAPPING_ID = "    resource 0x7f010001 string/com.google.firebase.crashlytics.mapping_file_id"
+OTHER_ID = "    resource 0x7f010001 string/other"
 
 
 RULES = "    resource 0x7f120000 xml/backup_rules"
 EXTRACTION = "    resource 0x7f120001 xml/data_extraction_rules"
 LEGACY_FILE = "      () (file) res/xml/backup_rules.xml type=XML"
 MODERN_FILE = "      () (file) res/Ab.xml type=XML"
-TABLE = "\n".join((APP_ID, PRODUCTION_VALUE, MAPPING_ID, RULES, LEGACY_FILE, EXTRACTION, MODERN_FILE))
+TABLE = "\n".join((APP_ID, PRODUCTION_VALUE, OTHER_ID, RULES, LEGACY_FILE, EXTRACTION, MODERN_FILE))
 COMPILED = MANIFEST.replace("@xml/backup_rules", "@ref/0x7f120000").replace(
     "@xml/data_extraction_rules", "@ref/0x7f120001"
 )
 EXPECTED = {
     ("file", "datastore/FlutterSharedPreferences.preferences_pb"),
     ("sharedpref", "com.google.android.gms.measurement.prefs.xml"),
-    ("sharedpref", "com.google.firebase.crashlytics.xml"),
-    ("sharedpref", "FirebasePerfSharedPrefs.xml"),
-    ("file", ".com.google.firebase.crashlytics.files.v1"),
-    ("file", ".crashlytics.v3"),
+    ("file", "INSTALLATION"),
     ("database", "google_app_measurement_local.db"),
     ("database", "google_app_measurement.db"),
 }
@@ -230,8 +226,10 @@ class PackagedDefaultsTest(unittest.TestCase):
     def test_provider_and_messaging_merge(self):
         provider = "com.google.firebase.provider.FirebaseInitProvider"
         init = f'<provider android:name="{provider}"/>'
+        sentry = '<provider android:name="io.sentry.android.core.SentryInitProvider"/>'
         for xml in (
             MANIFEST.replace("</application>", init + "</application>"),
+            MANIFEST.replace("</application>", sentry + "</application>"),
             MANIFEST.replace("MessagingReceiver", "OtherReceiver"),
             MANIFEST.replace("MessagingInitProvider", "OtherInitProvider"),
             MANIFEST.replace("<receiver ", '<receiver android:enabled="false" '),
@@ -241,7 +239,7 @@ class PackagedDefaultsTest(unittest.TestCase):
                 guard.check_manifest(xml, TABLE)
 
     def test_each_resource_requires_an_exact_string_entry(self):
-        for required, other in ((APP_ID, MAPPING_ID), (MAPPING_ID, APP_ID)):
+        for required, other in ((APP_ID, OTHER_ID),):
             for data in (
                 "",
                 required + "_other",
