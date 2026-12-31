@@ -224,7 +224,7 @@ class ApiClient {
   Future<void> unblockPerson(String userId) =>
       _change('DELETE', '/api/blocks/${Uri.encodeComponent(userId)}');
 
-  /// [message]: the reported chat text. The server doesn't keep chat itself.
+  /// [message]: the reported chat text. The server deletes chat within minutes.
   Future<void> report(
     String userId, {
     required String reason,

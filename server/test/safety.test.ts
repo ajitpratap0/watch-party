@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { APP_NAME } from "../src/links";
 import { accountPages, eraseAccount } from "../src/account";
 import worker from "../src/index";
+import { KEPT_AFTER_DELETION, policy } from "../src/policy";
 import type { PartyRoom } from "../src/party";
 import { api, emulatorToken, join, openSocket, ticketFor } from "./helpers";
 
@@ -400,6 +401,9 @@ describe("delete account", () => {
     const page = await (await api("/delete-account")).text();
     expect(page).toContain(`Delete your ${APP_NAME} account`);
     expect(page).not.toContain("mailto:");
+    const privacy = await policy.request("/privacy", {}, { POLICY_PUBLISHER: "Studio", SUPPORT_EMAIL: "help@example.test" } as any);
+    // Both pages must say the same about what is kept.
+    for (const text of [page, await privacy.text()]) expect(text).toContain(KEPT_AFTER_DELETION);
     const configured = await accountPages.request("/delete-account", {}, { SUPPORT_EMAIL: "help@example.test" } as any);
     expect(await configured.text()).toContain('href="mailto:help@example.test?subject=');
   });

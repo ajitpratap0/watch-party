@@ -4,8 +4,9 @@ import { getServerByName } from "partyserver";
 import type { Env } from "./env";
 import { HTML_HEADERS, STYLE, appName, escapeHtml } from "./links";
 import type { PartyRoom } from "./party";
+import { KEPT_AFTER_DELETION } from "./policy";
 import { INVITE_WINDOW_MS } from "./push";
-import { REPORT_RETENTION_DAYS, REPORT_RETENTION_MS, inRooms } from "./safety";
+import { REPORT_RETENTION_MS, inRooms } from "./safety";
 import { HOUR_MS } from "./voice-session-limit";
 
 /** Rooms wiped per request, well inside the Worker's subrequest limit. */
@@ -114,13 +115,10 @@ ${request}
 <li>Your name, picture and sign-in record</li>
 <li>Rooms you created, which end for everyone in them</li>
 <li>Friends, requests, blocked people and friend code</li>
-<li>Notification registration and invite records</li>
+<li>Notification token and invite records</li>
 </ul>
 <h2>What is kept</h2>
-<ul>
-<li>Reports about you, with your name and any reported message, for up to ${REPORT_RETENTION_DAYS} days so that abuse can be handled. Reports you made stay for the same time without your account attached.</li>
-<li>Your random account ID for up to two days, so an old sign-in can’t bring the account back. It can also remain in a room someone else created, without your name, until that room ends.</li>
-</ul>
+${KEPT_AFTER_DELETION}
 </main>
 </body>
 </html>`,
