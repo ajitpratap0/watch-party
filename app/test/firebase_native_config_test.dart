@@ -18,8 +18,7 @@ void main() {
   test('Android telemetry starts disabled and excludes ads and screen views', () {
     for (final key in [
       'firebase_analytics_collection_enabled',
-      'firebase_crashlytics_collection_enabled',
-      'firebase_performance_collection_enabled',
+      'io.sentry.auto-init',
       'google_analytics_automatic_screen_reporting_enabled',
       'google_analytics_adid_collection_enabled',
       'google_analytics_default_allow_analytics_storage',
@@ -84,18 +83,18 @@ void main() {
     },
   );
 
-  test(
-    'Crashlytics generates IDs without uploads or network instrumentation',
-    () {
-      final gradle = read('android/app/build.gradle.kts')
-          .replaceAll(RegExp(r'//.*'), '');
-      expect(gradle, contains('id("com.google.firebase.crashlytics")'));
-      expect(gradle, contains('mappingFileUploadEnabled = false'));
-      expect(gradle, contains('nativeSymbolUploadEnabled = false'));
-      expect(gradle, isNot(contains('com.google.firebase.firebase-perf')));
-      expect(gradle, isNot(contains('com.google.gms.google-services')));
-    },
-  );
+  test('no build plugin uploads files or instruments requests', () {
+    final gradle = read('android/app/build.gradle.kts')
+        .replaceAll(RegExp(r'//.*'), '');
+    for (final plugin in [
+      'com.google.firebase.crashlytics',
+      'com.google.firebase.firebase-perf',
+      'com.google.gms.google-services',
+      'io.sentry.android.gradle',
+    ]) {
+      expect(gradle, isNot(contains(plugin)));
+    }
+  });
 
   test('iOS diagnostics stay disabled pending signed validation', () {
     final plist = read('ios/Runner/Info.plist')
@@ -104,8 +103,6 @@ void main() {
       'FIREBASE_ANALYTICS_COLLECTION_DEACTIVATED': true,
       'FirebaseAutomaticScreenReportingEnabled': false,
       'GOOGLE_ANALYTICS_IDFV_COLLECTION_ENABLED': false,
-      'FirebaseCrashlyticsCollectionEnabled': false,
-      'firebase_performance_collection_deactivated': true,
       'GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION_SIGNALS': false,
     }.entries) {
       expect(

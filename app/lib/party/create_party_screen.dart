@@ -8,6 +8,9 @@ import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import '../api/api_client.dart';
 import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
+import '../files/file_field.dart';
+import '../files/file_player.dart';
+import '../files/local_video.dart';
 import '../links/invite_links.dart';
 import '../prefs/app_prefs.dart';
 import '../prefs/pending_creation.dart';
@@ -63,6 +66,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   final _showTitles = <StreamingApp, TextEditingController>{};
   TextEditingController get _showTitle =>
       _showTitles.putIfAbsent(_app, TextEditingController.new);
+  LocalVideo? _file;
   late final TextEditingController _name;
 
   /// A live match on a companion app: no countdown, and chat waits for the
@@ -231,7 +235,11 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     } catch (e) {
       if (current()) {
         setState(() {
-          _error = e is ApiTimeoutException
+          _error =
+              _app == StreamingApp.file && e is ApiException && e.status == 400
+              ? 'Watching your own video isn’t switched on yet. '
+                    'Pick another way to watch for now.'
+              : e is ApiTimeoutException
               ? 'Couldn’t confirm the room. Retry here with the same settings. '
                     'Older servers may create another room.'
               : 'Couldn’t open a room. Try again.';
@@ -281,7 +289,23 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
     final String? videoId;
     String? title;
     double? position;
-    if (_app == StreamingApp.netflix) {
+    final file = _file;
+    if (_app == StreamingApp.file) {
+      final name = _showTitle.text.trim();
+      if (file == null || name.isEmpty) {
+        setState(
+          () => _videoError = file == null
+              ? 'Choose the video you want to watch.'
+              : 'Add a name for the video.',
+        );
+        return;
+      }
+      videoId = file.mediaId(DateTime.now().millisecondsSinceEpoch);
+      OpenedVideos.remember(videoId, file);
+      title = name.length > maxTitleLength
+          ? name.substring(0, maxTitleLength)
+          : name;
+    } else if (_app == StreamingApp.netflix) {
       final selection = _netflix.validate();
       if (selection == null) return;
       videoId = selection.mediaId;
@@ -345,7 +369,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
 
   void _pick(StreamingApp app) {
     if (_settingsLocked) return;
-    if (!app.playsInApp && CompanionApp.forAppId(app.id) == null) {
+    if (!app.playsInApp &&
+        app != StreamingApp.file &&
+        CompanionApp.forAppId(app.id) == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Rooms on ${app.name} aren’t available yet.')),
       );
@@ -528,6 +554,10 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
         _heading('Where will you watch?'),
         const SizedBox(height: 12),
         choice(StreamingApp.youtube, wide: true),
+        if (FileAccessScope.of(context).picker.supported) ...[
+          const SizedBox(height: 10),
+          choice(StreamingApp.file, wide: true),
+        ],
         const SizedBox(height: 18),
         Text('Watch in your own app', style: theme.textTheme.titleMedium),
         const SizedBox(height: 2),
@@ -568,7 +598,9 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
   Widget _roomDetails() {
     final theme = Theme.of(context);
     final companion = _companion;
-    final videoId = companion == null ? youtubeIdFrom(_link.text) : null;
+    final file = _app == StreamingApp.file;
+    final youtube = _app == StreamingApp.youtube;
+    final videoId = youtube ? youtubeIdFrom(_link.text) : null;
     const gap = SizedBox(height: 18);
     ValueChanged<bool>? change(ValueChanged<bool> set) => _settingsLocked
         ? null
@@ -581,7 +613,18 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_showPicker) ...[_heading('Room details'), gap],
-        if (_app == StreamingApp.netflix)
+        if (file)
+          FileField(
+            video: _file,
+            title: _showTitle,
+            enabled: !_busy,
+            onChosen: (video) => setState(() {
+              _file = video;
+              _videoError = null;
+            }),
+            onTitle: () => setState(() => _videoError = null),
+          )
+        else if (_app == StreamingApp.netflix)
           NetflixTitleEditor(
             controller: _netflix,
             enabled: !_busy,
@@ -614,7 +657,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
           ),
           if (!_live) gap,
         ],
-        if (!_isNetflix && !_live)
+        if (!_isNetflix && !_live && !file)
           GlassField(
             key: ValueKey('link-${_app.id}'),
             controller: _link,
@@ -635,7 +678,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
                   })
                 : null,
           ),
-        if (companion == null && videoId == null)
+        if (youtube && videoId == null)
           const HelperText('You can also pick a video in the room.'),
         if (videoId != null) ...[
           const SizedBox(height: 12),
@@ -864,7 +907,11 @@ class _ServiceChoice extends StatelessWidget {
       inMutuallyExclusiveGroup: true,
       enabled: onPick != null,
       label: app.name,
-      hint: app.playsInApp ? 'Plays here' : 'Countdown in your own app',
+      hint: app.playsInApp
+          ? 'Plays here'
+          : app == StreamingApp.file
+          ? app.blurb
+          : 'Countdown in your own app',
       onTap: onPick,
       child: ExcludeSemantics(
         child: AnimatedContainer(
@@ -910,10 +957,13 @@ class _ServiceChoice extends StatelessWidget {
                                   app.name,
                                   style: theme.textTheme.titleMedium,
                                 ),
-                                if (app.playsInApp) ...[
+                                if (app.playsInApp ||
+                                    app == StreamingApp.file) ...[
                                   const SizedBox(height: 2),
                                   Text(
-                                    'Plays here in Yapcorn',
+                                    app.playsInApp
+                                        ? 'Plays here in Yapcorn'
+                                        : app.blurb,
                                     style: theme.textTheme.bodySmall?.copyWith(
                                       color: colors.onSurfaceVariant,
                                     ),

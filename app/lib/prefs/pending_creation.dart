@@ -95,7 +95,9 @@ class PendingCreation {
           title.length > 512 ||
           RegExp(r'[\x00-\x1f\x7f]').hasMatch(title) ||
           app == null ||
-          (!app.playsInApp && CompanionApp.forAppId(appId) == null)) {
+          (!app.playsInApp &&
+              app != StreamingApp.file &&
+              CompanionApp.forAppId(appId) == null)) {
         return null;
       }
       return (

@@ -230,7 +230,7 @@ void main() {
     'Join voice',
     'Heart reaction',
     'Retry player',
-    'Play for everyone',
+    'Load for everyone',
     'Send',
     'Preserved draft',
     'YouTube link',

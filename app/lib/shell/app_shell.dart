@@ -183,7 +183,12 @@ class _SignedInShellState extends State<SignedInShell> {
       children: [
         if (!rail || title != null)
           GlassHeader(
-            leading: title == null ? const CinemaMark() : _TabTitle(title),
+            leading: title == null
+                ? const CinemaMark()
+                : Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 12),
+                    child: _TabTitle(title),
+                  ),
             trailing: rail ? null : profile,
           )
         else
