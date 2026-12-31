@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 PACKAGE = "app.watchparty.watch_party"
+NAME = re.escape(PACKAGE)
 HERE = Path(__file__).resolve().parent
 SERVER = HERE.parents[2] / "server"
 apk, out = sys.argv[1], Path(sys.argv[2])
@@ -31,6 +32,8 @@ def shot(name):
 
 
 def nodes():
+    # A failed dump must not leave the previous screen to read.
+    adb("shell", "rm", "-f", "/sdcard/ui.xml", check=False)
     adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
     xml = adb("shell", "cat", "/sdcard/ui.xml", check=False)
     try:
@@ -102,9 +105,9 @@ adb("install", "-r", apk)
 adb("logcat", "-c")
 adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
 
-tap(find("Guest name", 120, "EditText"))
+find("^Continue as guest", 120)
+tap(find("", kind="EditText"))  # The dump leaves out field hints.
 write("Asha")
-adb("shell", "input", "keyevent", "4")  # Close the keyboard.
 tap(find("^Continue as guest"))
 start = find("^Start party")
 step("signed in as a guest")
@@ -118,7 +121,7 @@ code = newest_room()
 friend = subprocess.Popen(["node", HERE / "friend.mjs", code, "hello from a friend", "hello from the phone"])
 find("hello from a friend")
 step("friend's message arrived")
-tap(find("Message the crew", kind="EditText"))
+tap(find("", kind="EditText"))
 write("hello from the phone")
 tap(find("^Send$"))
 if friend.wait(timeout=200):
@@ -134,7 +137,7 @@ step("room survived the background")
 log = adb("logcat", "-d")
 (out / "logcat.txt").write_text(log)
 crashes = [line for line in log.splitlines()
-           if re.search(rf"FATAL EXCEPTION|ANR in {re.escape(PACKAGE)}|E flutter *(\(|:)", line)]
+           if re.search(rf"Process: {NAME}, PID|ANR in {NAME}|>>> {NAME} <<<|E flutter *(\(|:)", line)]
 if crashes:
     fail("Errors in the log:\n" + "\n".join(crashes[:20]))
 print("ok: no crash or unhandled error in the log")

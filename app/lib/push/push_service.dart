@@ -104,6 +104,7 @@ class FirebasePushMessaging implements PushMessaging {
 
   // Survives a restart, so an offline sign-out still ends delivery later.
   static const _deletionOwedKey = 'push_token_deletion_owed';
+  static const _deletionLimit = Duration(seconds: 30);
   Future<void>? _deletion;
 
   /// Never returns a token that a previous account's sign-out has to delete.
@@ -114,7 +115,19 @@ class FirebasePushMessaging implements PushMessaging {
   }
 
   @override
-  Stream<String> get onTokenRefresh => _m.onTokenRefresh;
+  Stream<String> get onTokenRefresh => _m.onTokenRefresh
+      .asyncMap<String?>((token) async {
+        if (_deletion == null) return token;
+        // A deletion under way takes this token with it. Get the next one.
+        try {
+          return await getToken();
+        } catch (e) {
+          debugPrint('push: refreshed token unavailable (${e.runtimeType})');
+          return null;
+        }
+      })
+      .where((token) => token != null)
+      .cast<String>();
   @override
   Future<void> deleteToken() =>
       _deletion ??= _deleteToken().whenComplete(() => _deletion = null);
@@ -128,7 +141,8 @@ class FirebasePushMessaging implements PushMessaging {
       // Still delete now. Only a retry after a restart is lost.
       debugPrint('push: deletion history unavailable (${e.runtimeType})');
     }
-    await _m.deleteToken();
+    // A stalled deletion must not hold up every later registration.
+    await _m.deleteToken().timeout(_deletionLimit);
     await preferences?.remove(_deletionOwedKey);
   }
 

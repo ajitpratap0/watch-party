@@ -7,9 +7,23 @@ abstract interface class OpenRoom {
   static OpenRoom? get current => _current;
 
   static void entered(OpenRoom room) => _current = room;
-  static void left(OpenRoom room) {
+
+  /// [closed] completes once the room has let go of the speaker and mic.
+  static void left(OpenRoom room, Future<void> closed) {
     if (identical(_current, room)) _current = null;
+    late final Future<void> closing;
+    closing = closed.catchError((Object _) {}).whenComplete(() {
+      if (identical(_closing, closing)) _closing = null;
+    });
+    _closing = closing;
   }
+
+  /// The last room left, while it is still closing.
+  static Future<void>? _closing;
+  static Future<void>? get closing => _closing;
+
+  /// Don't make every later room wait for one that can't close.
+  static void stopWaiting() => _closing = null;
 
   /// Whether this phone is already in [code] and can go on using it.
   static bool isIn(String code) =>

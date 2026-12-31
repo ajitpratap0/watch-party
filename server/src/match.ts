@@ -128,7 +128,8 @@ export function applyMatch(
       if (!line || line.id !== msg.id || line.taps[user] !== undefined) return null;
       const at = Math.min(now, Math.max(now - MAX_TAP_LAG_MS, msg.at ?? now));
       const next = { ...line, taps: { ...line.taps, [user]: at } };
-      const done = present.length > 1 && present.every((id) => next.taps[id] !== undefined);
+      // Someone who just dropped may still come back to tap.
+      const done = (line.recheck ?? 0) <= now && present.length > 1 && present.every((id) => next.taps[id] !== undefined);
       return { delays: lineUpDelays(next, present) ?? room.delays, line: done ? null : next };
     }
     case "stop":

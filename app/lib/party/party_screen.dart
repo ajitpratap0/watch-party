@@ -423,7 +423,7 @@ class _PartyScreenState extends State<_ActiveRoom> implements OpenRoom {
 
   @override
   void dispose() {
-    OpenRoom.left(this);
+    OpenRoom.left(this, _closed.future);
     _lifecycle.dispose();
     unawaited(_pathSubscription.cancel());
     _tick.cancel();

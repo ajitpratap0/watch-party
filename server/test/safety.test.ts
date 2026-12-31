@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { createExecutionContext, createScheduledController, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { APP_NAME } from "../src/links";
-import { accountPages, eraseAccount } from "../src/account";
+import { accountPages, dailyCleanup, eraseAccount } from "../src/account";
 import worker from "../src/index";
 import { KEPT_AFTER_DELETION, policy } from "../src/policy";
 import type { PartyRoom } from "../src/party";
@@ -342,6 +342,47 @@ describe("delete account", () => {
     expect(await roomKeys(code)).toEqual(["ended"]);
     expect(await count("user WHERE id = ?", host)).toBe(0);
     expect(await count("user WHERE id = ?", eve)).toBe(1);
+  });
+
+  it("keeps the new profile of someone who signs in while the daily job runs", async () => {
+    // Each came back at a different moment: before their turn, and during it.
+    const queued = [host, bob];
+    await newParty(host);
+    await newParty(bob);
+    for (const [i, id] of queued.entries()) {
+      await env.DB.prepare("INSERT INTO deleted_account VALUES (?, ?)").bind(id, Date.now() + i).run();
+    }
+    const back = (id: string) => env.DB.prepare("UPDATE user SET updated_at = ? WHERE id = ?").bind(Date.now() + 60_000, id).run();
+    let returned = false;
+    const busy = {
+      ...env,
+      PartyRoom: new Proxy(env.PartyRoom, {
+        get(target, key) {
+          if (key === "get") return (id: DurableObjectId) => {
+            const room = target.get(id);
+            return new Proxy(room, {
+              get(stub, method) {
+                if (method === "end" && !returned) return async () => {
+                  returned = true;
+                  await back(host);
+                  await back(bob);
+                  return stub.end();
+                };
+                if (method === "then") return undefined;
+                return (...args: unknown[]) => (stub as any)[method](...args);
+              },
+            });
+          };
+          const value = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+    };
+    await dailyCleanup(busy as any);
+    expect(returned).toBe(true);
+    expect(await count("user WHERE id = ?", host)).toBe(1);
+    expect(await count("user WHERE id = ?", bob)).toBe(1);
+    expect(await count("party WHERE host_user_id = ?", bob)).toBe(1);
   });
 
   it("clears old invite and call logs every day, and keeps current ones", async () => {

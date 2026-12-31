@@ -55,6 +55,14 @@ describe("match rules", () => {
     expect(at(999)).toBe(10);
   });
 
+  it("waits for someone who just dropped before finishing", () => {
+    const room = tap(start(), "bob", 100);
+    const dropped = { ...room, line: { ...room.line!, recheck: T0 + 120_000 } };
+    const here = ["ann", "bob"];
+    expect(tap(dropped, "ann", 101, here).line).not.toBeNull();
+    expect(tap(dropped, "ann", 121, here).line).toBeNull();
+  });
+
   it("runs one line-up at a time, until stopped or out of time", () => {
     const room = start();
     const again = { t: "match", op: "line", over: 16 } as const;

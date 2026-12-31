@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/api/api_client.dart';
 import 'package:watch_party/links/invite_links.dart';
 import 'package:watch_party/party/join_party_screen.dart';
+import 'package:watch_party/party/open_room.dart';
 import 'package:watch_party/party/party_screen.dart';
 import 'package:watch_party/party/party_session.dart';
 import 'package:watch_party/party/room_flow.dart';
@@ -124,6 +125,8 @@ class _App {
 }
 
 void main() {
+  setUp(OpenRoom.stopWaiting);
+
   for (final way in Way.values) {
     testWidgets('joining another room by ${way.name} closes this one first', (
       tester,
@@ -222,6 +225,33 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await app.settle();
     expect(app.log.events, ['$roomA left', '$roomB opened']);
+    await app.finish();
+  });
+
+  testWidgets('a newer invite also waits for the closing room', (tester) async {
+    const roomC = 'CCCCCCCC';
+    final app = _App(tester);
+    await app.start();
+    final closing = Completer<void>();
+    app.log.closePlayer = () => closing.future;
+    await app.go(Way.link, roomB);
+    await tester.tap(app.join);
+    await app.settle();
+    await app.go(Way.link, roomC);
+    await tester.tap(app.join.hitTestable());
+    await app.settle();
+    expect(app.log.events, ['$roomA left']);
+    closing.complete();
+    await app.settle();
+    expect(app.log.events, [
+      '$roomA left',
+      '$roomA player closed',
+      '$roomC opened',
+    ]);
+    // Neither the old room nor the earlier preview is left underneath.
+    Navigator.of(tester.element(app.rooms)).pop();
+    await app.settle();
+    expect(find.text('Home').hitTestable(), findsOneWidget);
     await app.finish();
   });
 

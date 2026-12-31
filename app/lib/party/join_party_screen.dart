@@ -95,12 +95,13 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
   }
 
   /// Close the room underneath before another can use the speaker and mic.
-  Future<void> _leaveOpenRoom(OpenRoom room) async {
+  Future<void> _waitForRoom(Future<void> closed) async {
     setState(() => _joining = true);
     try {
-      await room.leave().timeout(_leaveLimit);
+      await closed.timeout(_leaveLimit);
     } catch (_) {
       // Slow or failed cleanup goes on by itself.
+      OpenRoom.stopWaiting();
     }
     if (mounted) setState(() => _joining = false);
   }
@@ -115,12 +116,15 @@ class _JoinPartyScreenState extends State<JoinPartyScreen> {
     final navigator = Navigator.of(context);
     final open = OpenRoom.current;
     final old = open?.route;
-    if (open != null) {
-      await _leaveOpenRoom(open);
+    if (open?.leave() ?? OpenRoom.closing case final closed?) {
+      await _waitForRoom(closed);
       if (!mounted || !_isCurrentAccount(prefs) || preview?.isCurrent != true) {
         // Something else came up meanwhile. Don't leave an empty page behind.
         if (navigator.mounted && old != null && old.isActive) {
           navigator.removeRoute(old);
+        }
+        if (mounted && preview!.isActive && !preview.isCurrent) {
+          navigator.removeRoute(preview);
         }
         return;
       }

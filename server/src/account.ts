@@ -22,13 +22,23 @@ const ROOMS_PER_ACCOUNT = 80;
  * Returns false when the account made so many rooms that another pass is needed.
  */
 export async function eraseAccount(env: Env, userId: string, roomsPerPass = ROOMS_PER_PASS): Promise<boolean> {
-  const db = env.DB;
   const now = Date.now();
   // First, so nothing below can be recreated by a request already on its way.
-  await db.prepare(
-    "INSERT INTO deleted_account (id, deleted_at) VALUES (?1, ?2) ON CONFLICT(id) DO UPDATE SET deleted_at = ?2",
-  ).bind(userId, now).run();
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO deleted_account (id, deleted_at) VALUES (?1, ?2) ON CONFLICT(id) DO UPDATE SET deleted_at = ?2",
+    ).bind(userId, now),
+    env.DB.prepare("UPDATE user SET updated_at = 0 WHERE id = ?").bind(userId),
+  ]);
+  return erase(env, userId, roomsPerPass);
+}
 
+/**
+ * Erase an account whose `updated_at` was set to 0 when its deletion began. Any
+ * newer sign-in writes a real time there, and then the profile stays.
+ */
+async function erase(env: Env, userId: string, roomsPerPass: number): Promise<boolean> {
+  const db = env.DB;
   // Rooms marked ended count too: ending one can stop before the room is wiped.
   const { results: rooms } = await db.prepare("SELECT id FROM party WHERE host_user_id = ? ORDER BY id LIMIT ?")
     .bind(userId, roomsPerPass)
@@ -52,7 +62,7 @@ export async function eraseAccount(env: Env, userId: string, roomsPerPass = ROOM
   await db.batch([
     db.prepare("DELETE FROM invite_log WHERE recipient_id = ?").bind(userId),
     // Rooms, friends, blocks, devices, presence, tickets and logs cascade.
-    db.prepare("DELETE FROM user WHERE id = ?").bind(userId),
+    db.prepare("DELETE FROM user WHERE id = ? AND updated_at = 0").bind(userId),
   ]);
   return true;
 }
@@ -70,7 +80,16 @@ export async function dailyCleanup(env: Env, now = Date.now()) {
   ).bind(ACCOUNTS_PER_DAY).all<{ id: string }>();
   const failures: unknown[] = [];
   for (const { id } of unfinished) {
-    await eraseAccount(env, id, ROOMS_PER_ACCOUNT).catch((e) => failures.push(e));
+    try {
+      // Claimed in one step: from here on only a newer sign-in is accepted.
+      const [, claimed] = await db.batch([
+        db.prepare("UPDATE user SET updated_at = 0 WHERE id = ?1 AND updated_at <= (SELECT deleted_at FROM deleted_account WHERE id = ?1)").bind(id),
+        db.prepare(`UPDATE deleted_account SET deleted_at = ? WHERE id = ? AND ${UNFINISHED}`).bind(Date.now(), id),
+      ]);
+      if (claimed.meta.changes) await erase(env, id, ROOMS_PER_ACCOUNT);
+    } catch (e) {
+      failures.push(e);
+    }
   }
   await db.batch([
     db.prepare("DELETE FROM invite_log WHERE sent_at <= ?").bind(now - INVITE_WINDOW_MS),

@@ -14,6 +14,10 @@ class _Settings extends Fake implements NotificationSettings {
 class _Firebase extends Fake implements FirebaseMessaging {
   final tokenCalls = <String>[];
   Future<void> Function()? deleting;
+  final refreshes = StreamController<String>();
+
+  @override
+  Stream<String> get onTokenRefresh => refreshes.stream;
 
   @override
   Future<String?> getToken({
@@ -99,6 +103,40 @@ void main() {
       expect(firebase.tokenCalls, ['delete', 'get']);
     },
   );
+
+  test('a refresh during a deletion waits for the token after it', () async {
+    final slow = Completer<void>();
+    final firebase = _Firebase()..deleting = () => slow.future;
+    final messaging = FirebasePushMessaging(firebase);
+    final tokens = <String>[];
+    final refreshed = messaging.onTokenRefresh.listen(tokens.add);
+    firebase.refreshes.add('first');
+    await pumpEventQueue();
+    expect(tokens, ['first']);
+    final deleting = messaging.deleteToken();
+    firebase.refreshes.add('doomed');
+    await pumpEventQueue();
+    expect(tokens, ['first']);
+    slow.complete();
+    await deleting;
+    await pumpEventQueue();
+    expect(tokens, ['first', 'device-token']);
+    await refreshed.cancel();
+  });
+
+  testWidgets('a stalled deletion is given up and tried again', (tester) async {
+    final firebase = _Firebase()..deleting = () => Completer<void>().future;
+    final messaging = FirebasePushMessaging(firebase);
+    Object? error;
+    unawaited(messaging.deleteToken().catchError((Object e) => error = e));
+    await tester.pump(const Duration(seconds: 31));
+    expect(error, isA<TimeoutException>());
+    firebase
+      ..tokenCalls.clear()
+      ..deleting = null;
+    expect(await messaging.getToken(), 'device-token');
+    expect(firebase.tokenCalls, ['delete', 'get']);
+  });
 
   for (final status in [
     AuthorizationStatus.denied,
