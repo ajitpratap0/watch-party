@@ -284,6 +284,8 @@ export function applyHeartbeat(
   now: number,
 ): PlaybackState | null {
   if (s.mediaId === null) return null;
+  // Read before the last change (an ad hold that just ended, say): it describes the old state.
+  if (hb.at !== undefined && hb.at < s.refTime) return null;
   // The host's player is still waiting for the countdown; it must not cancel it.
   if (countdownRemaining(s, now) > 0) return null;
   const reported = catchUp(hb.pos, hb.at, now, hb.playing, s.rate);
