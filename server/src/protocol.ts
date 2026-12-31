@@ -173,10 +173,15 @@ export const MAX_LAG_MS = 5000;
 export const HOST_GRACE_MS = 20_000;
 /** WebSocket close code a client sends when it leaves on purpose (no grace period). */
 export const LEAVE_CLOSE_CODE = 4000;
-/** WebSocket close code the server uses to turn a member away from a full room (after an "err" room_full). */
+/**
+ * WebSocket close code the server uses to turn a member away from a full room (after an "err" room_full),
+ * and for an account's oldest socket past MAX_SOCKETS_PER_USER. The app stops on it; it retries unknown codes.
+ */
 export const ROOM_FULL_CLOSE_CODE = 4002;
 /** Most distinct people (user ids) in one party; one person on two devices counts once. */
 export const MAX_MEMBERS = 8;
+/** Most sockets one account may have in a room; the oldest makes way. */
+export const MAX_SOCKETS_PER_USER = 5;
 
 /** The reactions anyone can send. Anything else is a bad message. */
 export const REACTIONS = ["❤️", "😂", "😮", "😢", "🔥", "👏", "🎉", "👍"] as const;

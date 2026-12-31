@@ -3,6 +3,7 @@ import {
   PROTOCOL_VERSION,
   MAX_CHAT_LENGTH,
   MAX_MEMBERS,
+  MAX_SOCKETS_PER_USER,
   HOST_GRACE_MS,
   LEAVE_CLOSE_CODE,
   REACT_BURST,
@@ -43,6 +44,8 @@ export const USER_HEADER = "x-wp-user";
 
 interface ConnState {
   user: Member;
+  /** The app's id for one stay in a room, the same across its reconnects. Older apps send none. */
+  client?: string;
   joinedAt: number;
   /** Since when this person has been here, across dropped connections. */
   since?: number;
@@ -83,8 +86,9 @@ const SFU_KEY = (sessionId: string) => `sfu:${sessionId}`;
 
 /** Removed people remembered per room; past this the oldest may return. */
 const MAX_REMOVED = 200;
-/** Voice sessions stopped per removal; each costs two calls to the SFU. */
+/** Voice sessions stopped at once; each costs two calls to the SFU. */
 const MAX_STOPPED_SESSIONS = 20;
+const CLIENT_ID = /^[A-Za-z0-9_-]{16,64}$/;
 
 interface RoomMeta extends Partial<RoomOptions> {
   hostUserId: string;
@@ -222,10 +226,12 @@ export class PartyRoom extends Server<Env> {
     const accounts = this.watchAccounts(conn.id);
     // Someone new sees only what is said from now on.
     const since = this.hereSince(user.id, conn.id) ?? this.chatLog.joinedBefore(user.id, now);
-    conn.setState({ user, joinedAt: now, since: since ?? now, chat: { tokens: 5, at: now }, msgs: { tokens: MSG_BURST, at: now }, watch: accounts.get(user.id) });
+    const client = new URL(ctx.request.url).searchParams.get("client") ?? "";
+    conn.setState({ user, ...(CLIENT_ID.test(client) && { client }), joinedAt: now, since: since ?? now, chat: { tokens: 5, at: now }, msgs: { tokens: MSG_BURST, at: now }, watch: accounts.get(user.id) });
     if (!accounts.has(user.id)) {
       this.ctx.waitUntil(presenceSafely(presenceJoin(this.env.DB, user.id, this.name, now)));
     }
+    const retired = this.retireSockets(conn as Connection<ConnState>);
     if (this.meta?.creatorPending && user.id === this.meta.hostUserId) {
       this.meta = { ...this.meta, creatorPending: false };
       await this.ctx.storage.put("meta", this.meta);
@@ -259,6 +265,36 @@ export class PartyRoom extends Server<Env> {
     if (missed?.messages.length) this.send(conn, { t: "missed", messages: missed.messages });
     this.broadcastMembers(conn.id);
     this.syncWatch({ joined: conn.id, hostChanged });
+    if (retired.voice) this.broadcastVoice();
+    if (retired.ids.size) this.ctx.waitUntil(this.endHold((id) => retired.ids.has(id)));
+  }
+
+  /**
+   * Close sockets that a new one replaces: those the same app left behind on a
+   * lost network, which can look open for minutes, and the account's oldest
+   * past the limit. The person never left, so this is no departure.
+   */
+  private retireSockets(conn: Connection<ConnState>) {
+    const { user, client } = conn.state!;
+    const others = ([...this.getConnections<ConnState>()] as Connection<ConnState>[])
+      .filter((c) => c.id !== conn.id && c.state?.user.id === user.id)
+      .sort((a, b) => b.state!.joinedAt - a.state!.joinedAt);
+    const same = others.filter((c) => client !== undefined && c.state!.client === client);
+    const excess = others.filter((c) => !same.includes(c)).slice(MAX_SOCKETS_PER_USER - 1);
+    const kept = new Set(others.filter((c) => !same.includes(c) && !excess.includes(c)).map((c) => c.state!.voice?.sessionId));
+    const voice = [...same, ...excess].some((c) => c.state!.voice);
+    // That app shows a full room, which doesn't end its call.
+    const calls = excess.flatMap((c) => c.state!.voice?.sessionId ?? []).filter((id) => !kept.has(id));
+    for (const c of same) this.retire(c, 1000, "replaced");
+    for (const c of excess) this.retire(c, ROOM_FULL_CLOSE_CODE, "too many connections");
+    if (calls.length) this.ctx.waitUntil(this.stopSessions(calls));
+    return { voice, ids: new Set([...same, ...excess].map((c) => c.id)) };
+  }
+
+  /** Without state the socket is ignored from here on. */
+  private retire(conn: Connection, code: number, reason: string) {
+    conn.setState(null);
+    conn.close(code, reason);
   }
 
   onClose(conn: Connection, code: number) {
@@ -646,12 +682,11 @@ export class PartyRoom extends Server<Env> {
     if (sessions.length) this.ctx.waitUntil(this.stopSessions([...new Set([...live, ...sessions])].slice(0, MAX_STOPPED_SESSIONS * MAX_MEMBERS)));
   }
 
-  /** Say why, then close. Without state the socket is ignored from here on. */
+  /** Say why, then close. */
   private refuse(conn: Connection, code: TurnedAway) {
     const msg = { removed: "you were removed from this party", party_ended: "this party has ended", unavailable: "this party is unavailable" };
     this.send(conn, { t: "err", code, msg: msg[code] });
-    conn.setState(null);
-    conn.close(TURNED_AWAY_CLOSE_CODES[code], code);
+    this.retire(conn, TURNED_AWAY_CLOSE_CODES[code], code);
   }
 
   /** The same bookkeeping as a deliberate leave, for every device they have here. */

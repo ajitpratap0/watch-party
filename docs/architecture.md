@@ -212,9 +212,16 @@ The [sync tests](../app/test/sync_test.dart) cover the model, and
 [player race tests](../app/test/player_sync_race_test.dart) cover delayed reads.
 
 Rooms hold up to eight distinct user IDs. A second device using the same
-account shares that user's seat and host authority. A new companion room
+account shares that user's seat and host authority. An account can have five
+sockets in a room, and a sixth closes the oldest with 4002. Each PartyClient
+sends a random `client` ID with every connection. A reconnect replaces that
+client's older socket, which a lost network can leave open for minutes. Apps
+that send no ID keep the old socket until it closes. A new room
 reserves one seat and the remote for its creator until their first arrival,
-so seven guests can arrive first. After a host disconnects, the role remains
+so seven guests can arrive first. Until then guests can chat, react and talk,
+but nobody can control playback, even if the creator never comes. Rooms made
+before this rule covered YouTube still give the remote to the first arrival.
+After a host disconnects, the role remains
 reserved for 20 seconds. Once grace expires, the creator takes precedence
 if present, followed by the earliest remaining member. Intentional host
 leave uses close code 4000 and hands over immediately. A room-full rejection
