@@ -397,15 +397,38 @@ keep working for up to an hour.
 For a deletion request by email, confirm that it comes from the account's
 owner. Google accounts must write from the account's address. A friend code
 alone doesn't prove who a guest is, because friends know it too, so ask for a
-detail that only the owner would have, such as their room names. Then disable
-the user in Firebase and wait an hour, so an old token can't recreate the
-profile. In D1, delete their `invite_log` rows by
-`recipient_id` and then their `user` row; their rooms, friends, blocks and
-devices follow. Finish by deleting the user in Firebase.
+detail that only the owner would have, such as their room names. Then:
 
-A daily job deletes reports after 180 days (`REPORT_RETENTION_DAYS`) and
-deleted account IDs after one day. The public pages show the report
-period from the same constant.
+1. Note the user ID, then disable the user in the Firebase console.
+2. Queue the deletion from `server/`. Don't delete their `user` or `party` rows
+   by hand: without them nothing can find and wipe their rooms.
+
+   ```sh
+   npx wrangler d1 execute watch-party --remote --command \
+     "INSERT INTO deleted_account (id, deleted_at) VALUES ('<user id>', unixepoch() * 1000) ON CONFLICT(id) DO UPDATE SET deleted_at = excluded.deleted_at"
+   ```
+
+   This shuts out any token they still have. The daily job at 03:17 UTC then
+   runs the same deletion as the app: it ends and wipes their rooms, then
+   deletes their data. It takes 5 accounts a day and 80 rooms from each, and
+   continues the next day if there are more.
+3. The next day, check that it finished. This must return no row:
+
+   ```sh
+   npx wrangler d1 execute watch-party --remote --command \
+     "SELECT id FROM user WHERE id = '<user id>'"
+   ```
+
+4. Delete the user in Firebase.
+
+The app tells people when Firebase refused to delete their sign-in record. If
+they write in, find it in the Firebase console and delete it. A Google record
+shows their address. A guest record has only an ID and dates: match it with the
+time they give, and delete it only if D1 has no `user` row with that ID.
+
+The daily job also deletes reports after 180 days (`REPORT_RETENTION_DAYS`),
+deleted account IDs after one day, and old invite and call logs. The public
+pages show the report period from the same constant.
 
 ## If a smoke check fails
 

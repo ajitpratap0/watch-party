@@ -4,12 +4,17 @@ import { getServerByName } from "partyserver";
 import type { Env } from "./env";
 import { HTML_HEADERS, STYLE, appName, escapeHtml } from "./links";
 import type { PartyRoom } from "./party";
-import { REPORT_RETENTION_DAYS, REPORT_RETENTION_MS } from "./safety";
+import { INVITE_WINDOW_MS } from "./push";
+import { REPORT_RETENTION_DAYS, REPORT_RETENTION_MS, inRooms } from "./safety";
+import { HOUR_MS } from "./voice-session-limit";
 
 /** Rooms wiped per request, well inside the Worker's subrequest limit. */
 const ROOMS_PER_PASS = 400;
 /** ID tokens live for an hour; a day leaves plenty of room. */
 const DELETED_ID_RETENTION_MS = 86_400_000;
+/** Unfinished deletions the daily job continues, and rooms it wipes for each. */
+const ACCOUNTS_PER_DAY = 5;
+const ROOMS_PER_ACCOUNT = 80;
 
 /**
  * Erase everything stored about one account. Safe to repeat after a failure.
@@ -23,18 +28,16 @@ export async function eraseAccount(env: Env, userId: string, roomsPerPass = ROOM
     "INSERT INTO deleted_account (id, deleted_at) VALUES (?1, ?2) ON CONFLICT(id) DO UPDATE SET deleted_at = ?2",
   ).bind(userId, now).run();
 
-  const page = "SELECT id FROM party WHERE host_user_id = ?1 AND ended_at IS NULL ORDER BY id LIMIT ?2";
-  const { results: rooms } = await db.prepare(page).bind(userId, roomsPerPass).all<{ id: string }>();
-  for (let i = 0; i < rooms.length; i += 20) {
-    await Promise.all(
-      rooms.slice(i, i + 20).map(async ({ id }) => {
-        const room = await getServerByName<Env, PartyRoom>(env.PartyRoom, id);
-        await room.end();
-      }),
-    );
-  }
+  // Rooms marked ended count too: ending one can stop before the room is wiped.
+  const { results: rooms } = await db.prepare("SELECT id FROM party WHERE host_user_id = ? ORDER BY id LIMIT ?")
+    .bind(userId, roomsPerPass)
+    .all<{ id: string }>();
+  await inRooms(env, rooms, (room) => room.end());
   if (rooms.length === roomsPerPass) {
-    await db.prepare(`UPDATE party SET ended_at = ?3 WHERE id IN (${page})`).bind(userId, roomsPerPass, now).run();
+    // Only wiped rooms lose their row, so the next pass starts after them.
+    await db.prepare("DELETE FROM party WHERE id IN (SELECT value FROM json_each(?))")
+      .bind(JSON.stringify(rooms.map((r) => r.id)))
+      .run();
     return false;
   }
 
@@ -53,12 +56,28 @@ export async function eraseAccount(env: Env, userId: string, roomsPerPass = ROOM
   return true;
 }
 
+/** SQL condition: this deletion has not finished, and its owner has not signed in again since. */
+const UNFINISHED = "EXISTS (SELECT 1 FROM user WHERE user.id = deleted_account.id AND user.updated_at <= deleted_account.deleted_at)";
+
 /** Daily cleanup (see `triggers` in wrangler.jsonc). */
-export async function purgeExpired(db: D1Database, now = Date.now()) {
+export async function dailyCleanup(env: Env, now = Date.now()) {
+  const db = env.DB;
+  // Continue deletions that stopped part-way and those asked for by email
+  // (docs/deployment.md). Each attempt moves the account to the back of the queue.
+  const { results: unfinished } = await db.prepare(
+    `SELECT id FROM deleted_account WHERE ${UNFINISHED} ORDER BY deleted_at LIMIT ?`,
+  ).bind(ACCOUNTS_PER_DAY).all<{ id: string }>();
+  const failures: unknown[] = [];
+  for (const { id } of unfinished) {
+    await eraseAccount(env, id, ROOMS_PER_ACCOUNT).catch((e) => failures.push(e));
+  }
   await db.batch([
+    db.prepare("DELETE FROM invite_log WHERE sent_at <= ?").bind(now - INVITE_WINDOW_MS),
+    db.prepare("DELETE FROM voice_session_log WHERE created_at <= ?").bind(now - HOUR_MS),
     db.prepare("DELETE FROM report WHERE created_at <= ?").bind(now - REPORT_RETENTION_MS),
-    db.prepare("DELETE FROM deleted_account WHERE deleted_at <= ?").bind(now - DELETED_ID_RETENTION_MS),
+    db.prepare(`DELETE FROM deleted_account WHERE deleted_at <= ? AND NOT ${UNFINISHED}`).bind(now - DELETED_ID_RETENTION_MS),
   ]);
+  if (failures.length) throw failures[0];
 }
 
 export const accountPages = new Hono<{ Bindings: Env }>();
