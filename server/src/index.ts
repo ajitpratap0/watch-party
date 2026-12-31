@@ -1,5 +1,7 @@
 import type { Context, Next } from "hono";
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { routePath } from "hono/route";
 import { getServerByName, routePartykitRequest } from "partyserver";
 import { accountPages, eraseAccount, purgeExpired } from "./account";
 import type { Env } from "./env";
@@ -7,9 +9,10 @@ import { AuthError, isLocalRequest, verifyEmulatorIdToken, verifyFirebaseIdToken
 import { ensureFriendCode, friends } from "./friends";
 import { links } from "./links";
 import { policy } from "./policy";
-import { PartyRoom, USER_HEADER, type VoiceOp } from "./party";
+import { PartyRoom, USER_HEADER } from "./party";
 import { devices, inviteFriends, inviteUrl, notifyFriendsOfStart } from "./push";
-import type { Member } from "./protocol";
+import { MAX_VOICE_BODY, VOICE_OPS, type Member, type VoiceOp } from "./protocol";
+import { report } from "./report";
 import { parseRoomCreate } from "./room-options";
 import { blockedByCreator, blocks, endRoom, removeFromRoom, reports } from "./safety";
 
@@ -18,6 +21,14 @@ export { PartyRoom };
 type Vars = { user: Member };
 type Ctx = Context<{ Bindings: Env; Variables: Vars }>;
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
+
+app.onError((e, c) => {
+  if (e instanceof HTTPException) return e.getResponse();
+  console.error(e);
+  // The matched route, never the address: that holds room codes.
+  report(c.env, c.executionCtx, `${c.req.method} ${routePath(c, -1)}`, e);
+  return c.text("Internal Server Error", 500);
+});
 
 app.get("/health", (c) => c.json({ ok: true }));
 
@@ -93,8 +104,6 @@ app.delete("/api/me", async (c) => {
   return c.body(null, (await eraseAccount(c.env, user.uid)) ? 204 : 202);
 });
 
-const VOICE_OPS = new Set(["ice", "session", "publish", "tracks", "renegotiate", "close"]);
-
 /** Verify every voice request without writing a profile. The party enforces membership. */
 app.post("/api/parties/:id/voice/:op", async (c) => {
   const started = performance.now();
@@ -103,13 +112,13 @@ app.post("/api/parties/:id/voice/:op", async (c) => {
   if (!user) return c.json({ error: "unauthenticated" }, 401);
   const id = c.req.param("id").toUpperCase();
   const op = c.req.param("op");
-  if (!VOICE_OPS.has(op)) return c.json({ error: "unknown_op" }, 404);
+  if (!(VOICE_OPS as readonly string[]).includes(op)) return c.json({ error: "unknown_op" }, 404);
   const lookupStarted = performance.now();
   const exists = await c.env.DB.prepare("SELECT 1 FROM party WHERE id = ?").bind(id).first();
   const lookedUp = performance.now();
   if (!exists) return c.json({ error: "not_found" }, 404);
   const body = await c.req.text();
-  if (body.length > 100_000) return c.json({ error: "too_large" }, 413);
+  if (body.length > MAX_VOICE_BODY) return c.json({ error: "too_large" }, 413);
   const roomStarted = performance.now();
   const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
   const res = await room.voice(user.uid, op as VoiceOp, body);
@@ -280,7 +289,10 @@ export default {
       onBeforeConnect: async (r, lobby) => {
         const ticket = new URL(r.url).searchParams.get("ticket");
         // The ticket is tied to this party, so an unknown party fails here too.
-        const user = ticket ? await redeemTicket(ticket, lobby.name, env) : null;
+        const user = ticket ? await redeemTicket(ticket, lobby.name, env).catch((e) => {
+          report(env, ctx, "redeem ticket", e);
+          throw e;
+        }) : null;
         if (!user) return new Response("unauthenticated", { status: 401 });
         const headers = new Headers(r.headers);
         headers.set(USER_HEADER, JSON.stringify(user));
@@ -292,7 +304,12 @@ export default {
     if (party) return party;
     return app.fetch(req, env, ctx);
   },
-  async scheduled(_event: ScheduledController, env: Env) {
-    await purgeExpired(env.DB);
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    try {
+      await purgeExpired(env.DB);
+    } catch (e) {
+      report(env, ctx, "daily cleanup", e);
+      throw e;
+    }
   },
 } satisfies ExportedHandler<Env>;

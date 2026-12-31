@@ -2,6 +2,10 @@
 const androidBeta = bool.fromEnvironment('WP_ANDROID_BETA');
 const betaOrigin = 'https://watch-party-beta.watchparty-f3678.workers.dev';
 
+/// Where crash reports go. A Sentry client address like Firebase's client keys:
+/// it can only submit reports, not read them.
+const sentryDsn = String.fromEnvironment('SENTRY_DSN');
+
 /// Release configuration must be safe before any startup services are created.
 /// Development keeps its existing emulator and local URL behavior.
 bool isBuildConfigurationValid({

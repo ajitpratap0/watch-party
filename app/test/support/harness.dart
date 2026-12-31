@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:watch_party/l10n/app_text.dart';
 import 'package:watch_party/api/api_client.dart';
+import 'package:watch_party/apps/companion.dart' show isLiveMatch;
 import 'package:watch_party/party/party_session.dart';
 import 'package:watch_party/prefs/app_prefs.dart';
 import 'package:watch_party/sync/party_client.dart';
@@ -71,6 +72,15 @@ class FakeSession extends PartySession {
       me != null &&
       !roomFull &&
       closure == null;
+
+  /// What a live match shows.
+  MatchUpdate? fakeMatch;
+  @override
+  bool get isMatch => fakeMatch != null && isLiveMatch(state.mediaId);
+  @override
+  Map<String, double> get matchDelays => isMatch ? fakeMatch!.delays : const {};
+  @override
+  LineUp? get lineUp => isMatch ? fakeMatch!.line : null;
 
   List<String> waitingFor = const [];
   @override

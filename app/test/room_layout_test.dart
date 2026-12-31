@@ -225,7 +225,7 @@ void main() {
       final editor = find.byWidgetPredicate(
         (w) => w is TextField && w.controller == room.videoInput,
       );
-      final submit = find.byTooltip('Play for everyone');
+      final submit = find.byTooltip('Load for everyone');
       await tester.ensureVisible(editor);
       await tester.enterText(editor, 'Synthetic draft');
       tester.view.viewInsets = const FakeViewPadding(bottom: 344);

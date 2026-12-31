@@ -28,6 +28,9 @@ class ChatBubbleActivity : Activity() {
     private val refresh: () -> Unit = { render() }
     private var sending = false
 
+    /** The failed reply that the status line is about. */
+    private var unsent: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.chat_bubble)
@@ -52,6 +55,7 @@ class ChatBubbleActivity : Activity() {
     override fun onStart() {
         super.onStart()
         RoomChat.onChange = refresh
+        restoreUnsent()
         render()
     }
 
@@ -65,6 +69,7 @@ class ChatBubbleActivity : Activity() {
         messages.clear()
         messages.addAll(RoomChat.log.lines)
         messages.notifyDataSetChanged()
+        settleUnsent()
         val open = RoomChat.log.isOpen
         input.isEnabled = open
         send.isEnabled = open && !sending
@@ -89,18 +94,48 @@ class ChatBubbleActivity : Activity() {
         }
     }
 
+    /** Puts back words that failed here or in the notification. */
+    private fun restoreUnsent() {
+        if (input.text.isNotBlank()) return
+        val reply = RoomChat.log.unsent.lastOrNull() ?: return
+        input.setText(reply.text)
+        input.setSelection(input.text.length)
+        unsent = reply.text
+        showStatus(
+            RoomChat.message(if (reply.unconfirmed) RoomChat.Reply.UNCONFIRMED else RoomChat.Reply.REFUSED),
+        )
+    }
+
+    /** A late copy has arrived, or the app has taken over. */
+    private fun settleUnsent() {
+        val text = unsent ?: return
+        if (RoomChat.log.unsent.any { it.text == text }) return
+        unsent = null
+        status.visibility = View.GONE
+        val arrived = RoomChat.log.lines.lastOrNull { it.mine }?.text == text
+        if (arrived && input.text.toString().trim() == text) input.text.clear()
+    }
+
     private fun submit() {
         val text = input.text.toString().trim()
         if (text.isEmpty() || sending) return
+        // Edited words replace the ones that failed.
+        unsent?.let { if (it != text) RoomChat.log.forget(it) }
+        unsent = null
         sending = true
         send.isEnabled = false
         status.visibility = View.GONE
-        RoomChat.reply(text) { sent ->
+        RoomChat.reply(text) { result ->
             sending = false
             if (isDestroyed) return@reply
             // Keep the words on failure, and anything typed while waiting.
-            if (sent && input.text.toString().trim() == text) input.text.clear()
-            if (!sent) showStatus(R.string.chat_not_sent)
+            if (result == RoomChat.Reply.SENT) {
+                if (input.text.toString().trim() == text) input.text.clear()
+                restoreUnsent()
+            } else {
+                unsent = text
+                showStatus(RoomChat.message(result))
+            }
             render()
         }
     }

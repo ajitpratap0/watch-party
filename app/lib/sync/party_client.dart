@@ -44,6 +44,7 @@ class PartyClient {
   StreamSubscription<dynamic>? _sub;
   Timer? _pingTimer;
   Timer? _pongTimer;
+  int? _lastPongAt;
   // The Worker echoes c as a JavaScript number. Reserve integers above
   // DateTime's full millisecond range, still below Number.MAX_SAFE_INTEGER.
   static const _maxClockMs = 8640000000000000;
@@ -80,6 +81,16 @@ class PartyClient {
 
   /// Server time now, corrected for this device's clock offset.
   int serverNow() => clock.serverNow(_now());
+
+  /// The server answered a recent ping. A socket can look connected for
+  /// seconds after its network has gone.
+  bool get responsive {
+    final last = _lastPongAt;
+    return _current == ConnectionStatus.connected &&
+        last != null &&
+        _probe == null &&
+        _now() - last < pingInterval.inMilliseconds + 2000;
+  }
 
   /// A resume or network change is only a hint. Give a slow but healthy
   /// socket three seconds to reply without disturbing the normal ping cycle.
@@ -212,6 +223,7 @@ class PartyClient {
       final url = await _setup(uri());
       if (!_isCurrent(generation)) return;
       clock.reset();
+      _lastPongAt = null;
       _clockResetAt = null;
       _probeIdAtClockReset = null;
       final channel = _connect(url);
@@ -301,6 +313,7 @@ class PartyClient {
       final resetAt = _clockResetAt;
       if (resetAt != null && msg.clientSent < resetAt) return;
       _awaitPong(generation);
+      _lastPongAt = _now();
       clock.addSample(
         sentMs: msg.clientSent,
         serverMs: msg.serverTime,

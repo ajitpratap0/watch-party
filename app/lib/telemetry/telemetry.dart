@@ -6,15 +6,12 @@ import 'package:flutter/widgets.dart';
 /// this boundary. The two choices belong to this installation, not an account.
 enum RoomOperation { create, lookup }
 
-enum AppFailure { framework, async }
-
 typedef StopTrace = Future<void> Function();
 
 abstract interface class TelemetryBackend {
   Future<void> analytics(bool enabled);
   Future<void> diagnostics(bool enabled, {required bool purge});
   Future<void> event(RoomOperation op);
-  Future<void> report(AppFailure failure);
   Future<StopTrace> start(RoomOperation op);
 }
 
@@ -25,6 +22,7 @@ class Telemetry extends ChangeNotifier {
     required this._write,
     required this._withdrawalPending,
     required this._setWithdrawalPending,
+    this.diagnosticsAvailable = true,
   });
 
   final TelemetryBackend _backend;
@@ -32,6 +30,9 @@ class Telemetry extends ChangeNotifier {
   final Future<void> Function(int) _write;
   final Future<bool> Function() _withdrawalPending;
   final Future<void> Function(bool) _setWithdrawalPending;
+
+  /// False in a build without a reporting address: no choice to offer then.
+  final bool diagnosticsAvailable;
   static const _usage = 1;
   static const _diagnostic = 2;
   int _choices = 0;
@@ -53,7 +54,9 @@ class Telemetry extends ChangeNotifier {
         return;
       }
       final saved = await _read() ?? 0;
-      final choices = saved >= 0 && saved <= 3 ? saved : 0;
+      final choices = saved >= 0 && saved <= 3
+          ? saved & (diagnosticsAvailable ? 3 : _usage)
+          : 0;
       await _apply(choices, restoring: true);
     } catch (_) {
       await _failClosed();
@@ -68,6 +71,7 @@ class Telemetry extends ChangeNotifier {
     required bool diagnostics,
   }) async {
     if (_busy || (_needsRetry && (analytics || diagnostics))) return false;
+    if (diagnostics && !diagnosticsAvailable) return false;
     _busy = true;
     final next = (analytics ? _usage : 0) | (diagnostics ? _diagnostic : 0);
     try {
@@ -148,10 +152,6 @@ class Telemetry extends ChangeNotifier {
     } catch (_) {
       // Optional diagnostics must not recursively report their own failures.
     }
-  }
-
-  void report(AppFailure failure) {
-    if (diagnostics) unawaited(_ignore(() => _backend.report(failure)));
   }
 
   /// Observe an attempt without delaying it, changing its error or retrying it.

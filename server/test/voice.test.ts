@@ -108,6 +108,38 @@ describe("voice", () => {
     }
   });
 
+  it("answers voice calls over the room socket with the same checks as HTTP", async () => {
+    const code = await newParty(alice);
+    const socket = await join(code, alice);
+    expect((await socket.next("welcome")).sfu).toBe(true);
+    const listener = await join(code, bob);
+    await listener.next("welcome");
+    const sfu = await withFakeSfu(code);
+    await env.DB.prepare("DELETE FROM voice_session_log WHERE user_id = ?").bind("alice").run();
+    const publish = { sessionDescription: { type: "offer", sdp: "v=0 offer" }, tracks: [{ location: "local", mid: "0", trackName: "mic" }] };
+    try {
+      socket.send({ t: "sfu", id: 1, op: "ice", body: {} });
+      expect(await socket.next("sfu")).toMatchObject({ id: 1, status: 200, body: { supportsPublish: true } });
+      socket.send({ t: "sfu", id: 2, op: "publish", body: publish });
+      expect(await socket.next("sfu")).toMatchObject({ id: 2, status: 200, body: { sessionId: "sess-1", sessionDescription: { type: "answer" } } });
+      expect(sfu.calls.map(c => c.path)).toEqual(["/sessions/new", "/sessions/sess-1/tracks/new"]);
+      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM voice_session_log WHERE user_id = 'alice'").first<{ n: number }>();
+      expect(count?.n).toBe(1);
+      // Bob can't drive Alice's session, and never sees her replies.
+      listener.send({ t: "sfu", id: 7, op: "renegotiate", body: { sessionId: "sess-1", sessionDescription: { type: "answer", sdp: "v=0" } } });
+      expect(await listener.next("sfu")).toMatchObject({ id: 7, status: 403, body: { error: "not_your_session" } });
+      expect(listener.hasPending("sfu")).toBe(false);
+      for (const bad of [{ id: 1, op: "ice" }, { id: -1, op: "ice", body: {} }, { id: 1, op: "delete", body: {} }, { id: 1, op: "ice", body: [] },
+        { id: 1, op: "ice", body: { pad: "x".repeat(100_000) } }]) {
+        socket.send({ t: "sfu", ...bad });
+        expect((await socket.next("err")).code).toBe("bad_message");
+      }
+    } finally {
+      listener.ws.close();
+      socket.ws.close();
+    }
+  });
+
   it("rejects malformed initial publication before quota or allocation", async () => {
     const code = await newParty(alice);
     const socket = await join(code, alice);

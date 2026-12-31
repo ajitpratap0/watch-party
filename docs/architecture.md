@@ -221,6 +221,33 @@ leave uses close code 4000 and hands over immediately. A room-full rejection
 uses close code 4002. See [capacity tests](../server/test/room_capacity.test.ts)
 and the [handover integration test](../app/integration_server_test/handover_e2e_test.dart).
 
+### People's own files
+
+In a file room everyone opens their own copy of a video. The file is never
+uploaded or sent. The room's media ID is `file:<length in ms>-<token>`, so
+the server learns the length, the name the host typed and the timing. The
+Worker accepts it like any other title, with app ID `file`. Older app builds
+show the room clock for it, as they do for any service they don't know.
+
+[VideoPicker](../app/android/app/src/main/kotlin/app/watchparty/watch_party/VideoPicker.kt)
+opens Android's own file picker, which needs no storage permission and copies
+nothing. [FileSync](../app/lib/files/file_sync.dart) follows the room on every
+phone, the host's included: the host's buttons change the room and the players
+follow. Gaps up to 0.7 seconds close by playing at most 5% faster or slower.
+Bigger ones jump, aiming ahead by as much as the last jump fell short. The
+copy pauses while the app is in the background and catches up on return.
+
+[FileStage](../app/lib/files/file_stage.dart) shows the picture, controls and
+notices: who hasn't opened a copy, a copy of a different length, and sound the
+phone can't decode. A phone announces an open copy with the existing `at`
+report, again when someone joins, so there is no extra message type. A copy is
+remembered until the app closes. Picking files works on Android only so far.
+
+The server must be deployed before the app offers this to people: an older
+Worker refuses to create a `file` room.
+[Sync tests](../app/test/file_sync_test.dart) and
+[room tests](../app/test/file_room_test.dart) cover these cases.
+
 ### Companion playback
 
 Every service except YouTube uses the
@@ -252,6 +279,31 @@ and paused panels without reports need no periodic refresh.
 says a TV or laptop plays the title. The answer is a phone preference and is
 never sent to the server. Voice joins muted and is opened by holding a button,
 and a native channel keeps the screen on while the clock runs.
+
+### Live matches
+
+A live match has no shared clock, because every phone and TV gets the feed at
+its own delay. The media ID marks it: `hs:live-…` is a match, and apps from
+before this feature treat it as an ordinary title. The server offers the
+feature with `matches` in the welcome.
+
+[match.ts](../server/src/match.ts) keeps one number per person: seconds behind
+the earliest screen. People set it by hand or line up. In a line-up everyone
+taps on the first ball of the same named over, and the server compares the
+tap times. Someone who hasn't tapped keeps their earlier number, and the
+earliest tapper isn't reset to zero until the whole room has tapped. Delays
+stay with the room and go when a person is removed. A line-up lasts ten minutes.
+While the keyboard hides the match panel, the line-up's button moves above the
+message box, because a late tap gives a wrong delay.
+
+The server relays chat and reactions at once. Each phone's
+[SpoilerGuard](../app/lib/party/spoiler_guard.dart) holds what comes from a
+screen ahead of its own for the difference plus two seconds, before the
+transcript, the overlay or an Android notification sees it. A person with no
+delay counts as first. A viewer with none holds nothing. The app never shows
+that something is waiting, because a sudden pile would give away a wicket.
+This is a courtesy between friends, not a security boundary, and it cannot
+hold voice.
 
 Saving a service records a phone preference and joining requires no saved
 service or subscription check.
@@ -364,8 +416,10 @@ confirmed, an outage leaves Mute and Leave accessible. A welcome disabling
 voice causes the session to leave the call.
 
 [CloudflareVoice](../app/lib/voice/voice_service.dart) starts when the person
-joins voice. Joining the room leaves microphone capture off. Audio routing
-and the ICE request run together before microphone capture. The phone asks
+joins voice. Joining the room leaves microphone capture off. The app fetches
+the ICE settings when voice becomes available, so a tap on **Join voice**
+usually starts with audio routing and capture. The offer goes out once the
+phone knows one public address, or after 500 ms. The phone asks
 for permission the first time the app needs the microphone. Android's
 [manifest](../app/android/app/src/main/AndroidManifest.xml) and the iOS
 [usage description](../app/ios/Runner/Info.plist) declare that access.
@@ -378,6 +432,10 @@ publishes the microphone in one request. Older Workers use separate session
 and track requests. Every SFU call passes through the room, which checks
 membership, session ownership and that requested remote tracks belong to
 this party. Realtime application credentials remain in the Worker.
+Signalling goes over the open room socket as `sfu` messages when the welcome
+has `sfu: true` and the socket has answered a ping recently. Otherwise, and
+with older Workers, it uses `POST /api/parties/:id/voice/:op`. Both run the
+same checks.
 The [SFU adapter](../server/src/sfu.ts) shares a six-second upstream deadline
 across an operation and falls back to STUN when optional TURN setup fails.
 
@@ -433,7 +491,7 @@ each reservation expires after an hour. Quota storage requires
 | --- | --- |
 | Invite opens no preview | Check code and host parsing, sign-in state and HTTP lookup. Check platform association separately using the [deployment guide](deployment.md). [Link tests](../app/test/invite_links_test.dart) cover local parsing. |
 | Preview opens but room stays connecting | Trace ticket issue and redemption, socket handshake and welcome arrival. Inspect current connection status and membership readiness in the [client lifecycle tests](../app/test/party_client_lifecycle_test.dart). |
-| Reconnected room ignores input | Confirm a new welcome arrived and the room is ready. Offline chat sends and missed broadcasts are not replayed. The [chat reconnect integration test](../app/integration_server_test/chat_reconnect_e2e_test.dart) exercises recovery. |
+| Reconnected room ignores input | Confirm a new welcome arrived and the room is ready. Offline chat sends and missed broadcasts are not replayed. After eight silent seconds the chat says messages may be missing. The [chat reconnect integration test](../app/integration_server_test/chat_reconnect_e2e_test.dart) exercises recovery. |
 | Video stalls while chat works | Inspect the local player's readiness, retry UI and playback snapshot. [Player retry tests](../app/test/party_player_retry_test.dart) cover recovery without replacing the party session. |
 | Drift seems large or implausibly good | Compare clock offset, best ping, sample span, gaps and corrections. Copy the report before changing title or host role. [Report tests](../app/test/sync_report_test.dart) cover the exported capture. |
 | Voice is absent, slow or silent | Check room policy, capability, membership, microphone permission, quota and measured setup stages. Then check peer transport and actual audio. [Timing tests](../app/test/voice_timing_test.dart) validate measurements. |

@@ -66,7 +66,8 @@ double reportOffset(PositionReport r, PlaybackState room) =>
 /// Opens a URL outside SyncRoom; true when something opened.
 typedef UrlOpener = Future<bool> Function(Uri uri);
 
-Future<bool> _openExternal(Uri uri) async {
+/// The default [UrlOpener].
+Future<bool> openOutside(Uri uri) async {
   try {
     return await launchUrl(uri, mode: LaunchMode.externalApplication);
   } catch (_) {
@@ -94,7 +95,8 @@ const _appleStoreIds = {
   'cricbuzz': '360466413',
 };
 
-Uri? _storeFor(CompanionApp app, TargetPlatform platform) {
+/// Where to get [app] when it isn't installed.
+Uri? storeFor(CompanionApp app, TargetPlatform platform) {
   if (kIsWeb) return null;
   if (platform == TargetPlatform.android) return Uri.parse(app.storeUrl);
   final id = _appleStoreIds[app.appId];
@@ -122,7 +124,7 @@ class CompanionPanel extends StatefulWidget {
   const CompanionPanel({
     super.key,
     required this.session,
-    this.openUrl = _openExternal,
+    this.openUrl = openOutside,
     this.visible = true,
     this.media = const AndroidMediaSync(),
   });
@@ -321,7 +323,7 @@ class _CompanionPanelState extends State<CompanionPanel>
       );
       return;
     }
-    final store = _storeFor(app, Theme.of(context).platform);
+    final store = storeFor(app, Theme.of(context).platform);
     final title = initial.mediaTitle;
     final query = app.appId == 'netflix' && title != null
         ? netflixShowName(title)
@@ -717,7 +719,7 @@ class _CompanionPanelState extends State<CompanionPanel>
               context,
               source,
               openUrl: widget.openUrl,
-              store: _storeFor(app, Theme.of(context).platform),
+              store: storeFor(app, Theme.of(context).platform),
             );
           };
     Widget stepper(ValueChanged<int> onStep) {
@@ -754,13 +756,13 @@ class _CompanionPanelState extends State<CompanionPanel>
     final openFirst = !tv && !source.isHost && !together && remaining == 0;
     final tiles = [
       if (!tv && !openFirst)
-        _Tile(
+        ActionTile(
           icon: Icons.open_in_new_rounded,
           label: 'Open ${app.name}',
           onTap: open,
         ),
       if (netflix && !tv)
-        _Tile(
+        ActionTile(
           icon: _manual ? Icons.expand_less_rounded : Icons.schedule_rounded,
           label: _manual ? 'Hide my time' : 'My time',
           onTap: () => setState(() => _manual = !_manual),
@@ -768,7 +770,7 @@ class _CompanionPanelState extends State<CompanionPanel>
       if (netflix &&
           !source.isHost &&
           (!together || remaining == 0 && !justStarted))
-        _Tile(
+        ActionTile(
           icon: Icons.fast_forward_rounded,
           label: 'Catch up',
           onTap: !canAct
@@ -780,7 +782,7 @@ class _CompanionPanelState extends State<CompanionPanel>
                 },
         ),
       if (netflix && source.isHost)
-        _Tile(
+        ActionTile(
           icon: Icons.movie_outlined,
           label: 'Change title',
           onTap: source.ready && _pendingControl == null
@@ -1089,7 +1091,7 @@ class _CompanionPanelState extends State<CompanionPanel>
               onPressed: tiles.single.onTap,
             )
           else
-            _Tiles(tiles),
+            ActionTiles(tiles),
         ],
         // On a TV or laptop, this phone's own app isn't what they're watching.
         // The key keeps it following while the rows around it come and go.
@@ -1175,74 +1177,6 @@ class _Status extends StatelessWidget {
       ),
     ],
   );
-}
-
-/// Secondary actions, equal in weight and one tap away.
-class _Tiles extends StatelessWidget {
-  const _Tiles(this.children);
-  final List<_Tile> children;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, bounds) {
-      final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-      final fit = ((bounds.maxWidth + 8) / (82 * scale + 8)).floor();
-      final columns = fit.clamp(1, children.length);
-      final width = (bounds.maxWidth - 8 * (columns - 1)) / columns;
-      return Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final child in children) SizedBox(width: width, child: child),
-        ],
-      );
-    },
-  );
-}
-
-class _Tile extends StatelessWidget {
-  const _Tile({required this.icon, required this.label, required this.onTap});
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final s = theme.colorScheme;
-    final color = onTap == null ? s.outline : s.onSurface;
-    return Semantics(
-      button: true,
-      enabled: onTap != null,
-      child: Material(
-        color: s.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(18),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 64),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 20, color: color),
-                const SizedBox(height: 4),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelMedium?.copyWith(color: color),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// Where someone said they were, and how long ago they said it.

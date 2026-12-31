@@ -3,5 +3,8 @@
     <string name="chat_hint">Message the room</string>
     <string name="chat_send">Send</string>
     <string name="chat_not_sent">Not sent. Try again or open the room.</string>
+    <string name="chat_unconfirmed">Not confirmed yet. It may still arrive.</string>
+    <string name="chat_line_not_sent">Not sent: %1$s</string>
+    <string name="chat_line_unconfirmed">Not confirmed yet: %1$s</string>
     <string name="chat_closed">You’ve left this room. Open the app to rejoin.</string>
 </resources>

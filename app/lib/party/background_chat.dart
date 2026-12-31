@@ -11,16 +11,21 @@ import 'party_session.dart';
 /// notification with a quick reply, or a chat bubble. Needs a live room socket,
 /// which only voice's foreground service guarantees in the background.
 class BackgroundChat with WidgetsBindingObserver {
-  BackgroundChat(this.session) {
+  BackgroundChat(this.session, {this.onUnsent}) {
     if (!_supported) return;
     _owner = this;
     channel.setMethodCallHandler(_onCall);
     _invoke('open');
     session.roomChat.addListener(_onChat);
+    session.addListener(_onSession);
     WidgetsBinding.instance.addObserver(this);
   }
 
   final PartySession session;
+
+  /// Replies that failed in the notification or bubble, given to the room when
+  /// the viewer returns to it.
+  final void Function(List<String> texts)? onUnsent;
 
   static const channel = MethodChannel('app.watchparty/room_chat');
 
@@ -36,7 +41,9 @@ class BackgroundChat with WidgetsBindingObserver {
 
   final bool _supported =
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-  final _waiting = <(String, Completer<bool>)>[];
+
+  /// Replies sent but not yet echoed, by text.
+  final _pending = <String, Completer<String>>{};
   final _shown = <String>[];
   bool _disposed = false;
 
@@ -76,9 +83,7 @@ class BackgroundChat with WidgetsBindingObserver {
       'mine': mine,
       'notify': notify,
     });
-    if (!mine) return;
-    final index = _waiting.indexWhere((w) => w.$1 == message.text);
-    if (index >= 0) _waiting.removeAt(index).$2.complete(true);
+    if (mine) _pending.remove(message.text)?.complete('sent');
   }
 
   Future<Object?> _onCall(MethodCall call) async {
@@ -89,45 +94,59 @@ class BackgroundChat with WidgetsBindingObserver {
         !session.chatOn ||
         text.isEmpty ||
         text.length > maxChatLength) {
-      return false;
+      return 'refused';
     }
-    final waiting = (text, Completer<bool>());
-    _waiting.add(waiting);
-    session.sendChat(text);
-    return waiting.$2.future.timeout(
-      echoTimeout,
-      onTimeout: () {
-        _waiting.remove(waiting);
-        return false;
-      },
-    );
+    // A retry while the first copy may still arrive waits for that copy.
+    var echo = _pending[text];
+    if (echo == null) {
+      echo = _pending[text] = Completer<String>();
+      session.sendChat(text);
+    }
+    return echo.future.timeout(echoTimeout, onTimeout: () => 'unconfirmed');
+  }
+
+  /// A lost connection may have taken the reply with it. Let a retry send it.
+  void _onSession() {
+    if (session.ready || _pending.isEmpty) return;
+    _settle('unconfirmed');
+  }
+
+  void _settle(String result) {
+    for (final echo in _pending.values) {
+      echo.complete(result);
+    }
+    _pending.clear();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Back in the room, the transcript shows everything.
-    if (state == AppLifecycleState.resumed && _owned) _invoke('hide');
+    if (state == AppLifecycleState.resumed && _owned) unawaited(_takeOver());
   }
 
-  static void _invoke(String method, [Object? arguments]) {
-    unawaited(
+  Future<void> _takeOver() async {
+    final unsent = await _call('hide');
+    if (!_owned || unsent is! List || unsent.isEmpty) return;
+    onUnsent?.call(unsent.whereType<String>().toList());
+  }
+
+  static void _invoke(String method, [Object? arguments]) =>
+      unawaited(_call(method, arguments));
+
+  static Future<Object?> _call(String method, [Object? arguments]) =>
       channel.invokeMethod<Object?>(method, arguments).catchError((Object e) {
         debugPrint('chat: background update failed (${e.runtimeType})');
         return null;
-      }),
-    );
-  }
+      });
 
   void dispose() {
     if (_disposed) return;
     final owned = _owned;
     _disposed = true;
-    for (final (_, sent) in _waiting) {
-      sent.complete(false);
-    }
-    _waiting.clear();
+    _settle('refused');
     if (!_supported) return;
     session.roomChat.removeListener(_onChat);
+    session.removeListener(_onSession);
     WidgetsBinding.instance.removeObserver(this);
     if (!owned) return;
     _owner = null;

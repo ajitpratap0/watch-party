@@ -32,10 +32,6 @@ class _Backend implements TelemetryBackend {
   Future<void> event(RoomOperation op) async => _call('event ${op.name}');
 
   @override
-  Future<void> report(AppFailure failure) async =>
-      _call('report ${failure.name}');
-
-  @override
   Future<Future<void> Function()> start(RoomOperation op) async {
     _call('trace ${op.name}');
     await traceStarted?.future;
@@ -57,7 +53,8 @@ void main() {
   bool failRead = false;
   bool failWrite = false;
   Completer<void>? writing;
-  Telemetry create() => Telemetry(
+  Telemetry create({bool diagnosticsAvailable = true}) => Telemetry(
+    diagnosticsAvailable: diagnosticsAvailable,
     backend: backend,
     withdrawalPending: () async {
       if (failMarkerRead) throw StateError('marker read');
@@ -108,7 +105,6 @@ void main() {
     );
     backend.calls.clear();
     expect(await client(404, 'private').getParty('PRIVATE1'), isNull);
-    telemetry.report(AppFailure.framework);
     await settle();
     expect(backend.calls, isEmpty);
   });
@@ -129,7 +125,6 @@ void main() {
         body,
       ).createParty(title: 'Secret', idempotencyKey: 'private');
       await client(200, body).getParty('PRIVATE1');
-      telemetry.report(AppFailure.framework);
       await settle();
       expect(backend.calls, ['event create', 'event lookup']);
       expect(await choose(), isTrue);
@@ -160,13 +155,9 @@ void main() {
       client(500, 'secret body').getParty('PRIVATE2'),
       throwsA(isA<ApiException>()),
     );
-    telemetry.report(AppFailure.async);
     await settle();
-    expect(
-      backend.calls,
-      containsAll(['trace lookup', 'finish lookup', 'report async']),
-    );
-    expect(backend.calls.length, 3);
+    expect(backend.calls, containsAll(['trace lookup', 'finish lookup']));
+    expect(backend.calls.length, 2);
   });
 
   test(
@@ -176,7 +167,6 @@ void main() {
       backend.calls.clear();
       writing = Completer<void>();
       final off = choose();
-      telemetry.report(AppFailure.framework);
       expect(telemetry.diagnostics || telemetry.analytics, isFalse);
       expect(
         backend.calls,
@@ -185,7 +175,6 @@ void main() {
       expect(await choose(usage: true), isFalse);
       writing!.complete();
       expect(await off, isTrue);
-      expect(backend.calls, isNot(contains('report framework')));
       expect(saved, 0);
     },
   );
@@ -314,7 +303,6 @@ void main() {
     telemetry = create();
     await telemetry.restore();
     expect(await client(404, 'private').getParty('PRIVATE6'), isNull);
-    telemetry.report(AppFailure.framework);
     await settle();
     expectOnlyDisables();
   }
@@ -371,7 +359,6 @@ void main() {
       backend.calls.clear();
       expect(await choose(usage: true), isTrue);
       expect(await client(404, 'private').getParty('PRIVATE7'), isNull);
-      telemetry.report(AppFailure.framework);
       await settle();
       expect(backend.calls, ['usage true', 'event lookup']);
     },
@@ -506,6 +493,23 @@ void main() {
     },
   );
 
+  test(
+    'a build without a reporting address never starts diagnostics',
+    () async {
+      saved = 3;
+      backend.calls.clear();
+      telemetry = create(diagnosticsAvailable: false);
+      await telemetry.restore();
+      expect((telemetry.analytics, telemetry.diagnostics), (true, false));
+      expect(await choose(diagnostics: true), isFalse);
+      expect(telemetry.analytics, isTrue);
+      expect(
+        backend.calls.where((item) => item.startsWith('diagnostics true')),
+        isEmpty,
+      );
+    },
+  );
+
   test('failed persistence never enables a service', () async {
     failWrite = true;
     backend.calls.clear();
@@ -538,14 +542,8 @@ void main() {
     'failing telemetry does not swallow or replace a request error',
     () async {
       await choose(usage: true, diagnostics: true);
-      for (final failure in [
-        'event lookup',
-        'trace lookup',
-        'finish lookup',
-        'report framework',
-      ]) {
+      for (final failure in ['event lookup', 'trace lookup', 'finish lookup']) {
         backend.fail = failure;
-        telemetry.report(AppFailure.framework);
         await expectLater(
           client(503, 'PRIVATE5').getParty('PRIVATE5'),
           throwsA(isA<ApiException>().having((e) => e.status, 'status', 503)),

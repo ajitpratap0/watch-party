@@ -13,8 +13,7 @@ ANDROID = "{http://schemas.android.com/apk/res/android}"
 NAME = ANDROID + "name"
 DEFAULTS = (
     "firebase_analytics_collection_enabled",
-    "firebase_crashlytics_collection_enabled",
-    "firebase_performance_collection_enabled",
+    "io.sentry.auto-init",
     "google_analytics_automatic_screen_reporting_enabled",
     "google_analytics_adid_collection_enabled",
     "google_analytics_default_allow_analytics_storage",
@@ -36,10 +35,7 @@ BACKUP_POLICIES = {
 EXCLUSIONS = {
     ("file", "datastore/FlutterSharedPreferences.preferences_pb"),
     ("sharedpref", "com.google.android.gms.measurement.prefs.xml"),
-    ("sharedpref", "com.google.firebase.crashlytics.xml"),
-    ("sharedpref", "FirebasePerfSharedPrefs.xml"),
-    ("file", ".com.google.firebase.crashlytics.files.v1"),
-    ("file", ".crashlytics.v3"),
+    ("file", "INSTALLATION"),
     ("database", "google_app_measurement_local.db"),
     ("database", "google_app_measurement.db"),
 }
@@ -135,6 +131,11 @@ def check_manifest(xml, table, *, isolated_beta=False):
         for node in app.findall("provider")
     ):
         raise SystemExit("Unexpected automatic Firebase initialization.")
+    if any(
+        node.get(NAME) == "io.sentry.android.core.SentryInitProvider"
+        for node in app.findall("provider")
+    ):
+        raise SystemExit("Unexpected automatic Sentry initialization.")
     for tag, suffix in (("receiver", "Receiver"), ("provider", "InitProvider")):
         name = MESSAGING + suffix
         nodes = [node for node in app.findall(tag) if node.get(NAME) == name]
@@ -166,8 +167,6 @@ def check_resources(table):
     )
     if "google_app_id" not in names:
         raise SystemExit("Missing Firebase app ID string resource.")
-    if "com.google.firebase.crashlytics.mapping_file_id" not in names:
-        raise SystemExit("Missing Crashlytics mapping ID string resource.")
 
 
 def inspect_apk(tool, *args):

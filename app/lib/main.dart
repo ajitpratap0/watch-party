@@ -27,7 +27,7 @@ import 'links/netflix_shares.dart';
 import 'prefs/app_prefs.dart';
 import 'push/push_service.dart';
 import 'shell/app_shell.dart';
-import 'telemetry/firebase_telemetry.dart';
+import 'telemetry/platform_telemetry.dart';
 import 'telemetry/telemetry.dart';
 import 'theme/syncroom.dart';
 
@@ -127,12 +127,9 @@ Future<void> _startServices() async {
         release: kReleaseMode,
         emulator: _authEmulator.isNotEmpty,
       )
-      ? firebaseTelemetry()
+      ? platformTelemetry()
       : null;
-  if (telemetry != null) {
-    installErrorReporting(telemetry.report);
-    unawaited(telemetry.restore());
-  }
+  unawaited(telemetry?.restore());
   final api = ApiClient(token: auth.idToken, telemetry: telemetry);
   final links = InviteLinks.fromPlatform();
   // The isolated Worker has no sender. Keep mobile sharing independent.
