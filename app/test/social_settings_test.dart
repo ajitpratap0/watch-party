@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/friends/friends_screen.dart';
@@ -78,6 +79,50 @@ void main() {
     expect(find.text('Retry'), findsNothing);
     expect(find.text('Decline'), findsWidgets);
     await t.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('Profile opens the Yapcorn licence page', (t) async {
+    t.view.physicalSize = phone;
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(await figmaScreens()['profile']!());
+    final licences = find.text('Open-source licences');
+    await t.scrollUntilVisible(licences, 200);
+    await t.pumpAndSettle();
+    await t.tap(licences);
+    await t.pumpAndSettle();
+    expect(find.widgetWithText(LicensePage, 'Yapcorn'), findsOneWidget);
+    final theme = Theme.of(t.element(find.byType(LicensePage)));
+    expect(theme.brightness, Brightness.dark);
+  });
+  testWidgets('Profile opens the policy pages', (t) async {
+    t.view.physicalSize = phone;
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final opened = <String>[];
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      opened.add((call.arguments as Map)['url'] as String);
+      return true;
+    });
+    addTearDown(
+      () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    await t.pumpWidget(await figmaScreens()['profile']!());
+    for (final (title, path) in [
+      ('Privacy Policy', '/privacy'),
+      ('Terms of use', '/terms'),
+    ]) {
+      await t.scrollUntilVisible(find.text(title), 200);
+      await t.pumpAndSettle();
+      await t.tap(find.text(title));
+      await t.pumpAndSettle();
+      expect(Uri.parse(opened.removeLast()).path, path);
+    }
   });
   testWidgets('guest link describes local history and opens from identity', (
     t,
