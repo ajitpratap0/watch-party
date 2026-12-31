@@ -38,8 +38,8 @@ export const openSocket = (code: string, query: string) =>
   exports.default.fetch(`${BASE}/parties/party-room/${code}?${query}`, { headers: { upgrade: "websocket" } });
 
 /** Open a party socket (with a fresh ticket) and collect messages. */
-export async function join(code: string, token: string) {
-  const res = await openSocket(code, `ticket=${await ticketFor(code, token)}`);
+export async function join(code: string, token: string, client?: string) {
+  const res = await openSocket(code, `ticket=${await ticketFor(code, token)}${client ? `&client=${client}` : ""}`);
   expect(res.status).toBe(101);
   const ws = res.webSocket!;
   const inbox: ServerMessage[] = [];

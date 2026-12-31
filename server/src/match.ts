@@ -25,6 +25,8 @@ export interface LineUp {
   before: Record<string, number>;
   /** Server time (ms) at which each person saw the ball. */
   taps: Record<string, number>;
+  /** Someone dropped out; when to stop waiting for their tap. */
+  recheck?: number;
 }
 
 export type MatchAction = { t: "match" } & (
@@ -132,6 +134,13 @@ export function applyMatch(
     case "stop":
       return line?.id === msg.id && (line.by === user || host === user) ? { delays: room.delays, line: null } : null;
   }
+}
+
+/** Close the line-up if the people still here have all tapped, unless someone who dropped may return. */
+export function withoutAbsent(room: MatchRoom, present: readonly string[], now: number): MatchRoom {
+  const { line } = room;
+  if (!line || line.until <= now || line.recheck !== undefined || present.some((id) => line.taps[id] === undefined)) return room;
+  return { delays: lineUpDelays(line, present) ?? room.delays, line: null };
 }
 
 /** Forget someone who was removed or deleted their account. */

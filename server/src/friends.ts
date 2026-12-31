@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "./env";
+import { MAX_VISIT_MS } from "./presence";
 import type { Member } from "./protocol";
 
 /**
@@ -119,10 +120,11 @@ friends.get("/", async (c) => {
   const list: Friend[] = [];
   const incoming: FriendRequest[] = [];
   const outgoing: FriendRequest[] = [];
+  const now = Date.now();
   for (const r of rows.results) {
     if (r.status === "accepted") {
       // Presence is shared only between accepted friends (the join above).
-      const watching = r.party_id && r.party_title !== null && r.since !== null;
+      const watching = r.party_id && r.party_title !== null && r.since !== null && r.since > now - MAX_VISIT_MS;
       list.push({
         ...publicUser(r),
         presence: watching

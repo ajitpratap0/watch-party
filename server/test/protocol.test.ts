@@ -78,6 +78,11 @@ describe("applyHeartbeat", () => {
     expect(applyHeartbeat(initialState(T0), { pos: 5, playing: true }, T0)).toBeNull();
   });
 
+  it("ignores a report read before the last change", () => {
+    expect(applyHeartbeat(playing, { pos: 0, playing: false, at: T0 - 50 }, T0 + 50)).toBeNull();
+    expect(applyHeartbeat(playing, { pos: 0, playing: false, at: T0 + 10 }, T0 + 50)).toMatchObject({ playing: false });
+  });
+
   it("credits the time a heartbeat spent on the network", () => {
     // Host read 7s at T0+9.7s; it arrives at T0+10s, when the host is at 7.3s.
     const fixed = applyHeartbeat(playing, { pos: 7, playing: true, at: T0 + 9_700 }, T0 + 10_000)!;

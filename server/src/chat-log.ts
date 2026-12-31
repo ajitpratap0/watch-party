@@ -27,14 +27,17 @@ export interface Missed {
 export class ChatLog {
   /** When the oldest kept message was sent; null when none is kept. */
   private oldest: number | null = null;
-  /** People who dropped out, with the moment they first joined. */
-  private away: Record<string, { from: number; left: number }> = {};
+  /** When people first joined, and when they dropped out if they are away. */
+  private away: Record<string, { from: number; left?: number }> = {};
 
   constructor(private storage: DurableObjectStorage) {}
 
-  async load() {
+  async load(present: readonly string[], now: number) {
     this.away = (await this.storage.get<typeof this.away>(AWAY)) ?? {};
     await this.findOldest();
+    // A restart closes every socket without telling the room.
+    const lost = Object.entries(this.away).filter(([user, { left }]) => left === undefined && !present.includes(user));
+    if (lost.length) await this.setAway({ ...this.away, ...Object.fromEntries(lost.map(([user, { from }]) => [user, { from, left: now }])) }, now);
   }
 
   private async findOldest() {
@@ -58,6 +61,13 @@ export class ChatLog {
     await this.setAway(this.away, now);
   }
 
+  /** Someone is here. Kept from the start, in case the room restarts. */
+  async joined(user: string, from: number, now: number) {
+    const entry = Object.hasOwn(this.away, user) ? this.away[user] : undefined;
+    if (entry?.from === from && entry.left === undefined) return;
+    await this.setAway({ ...this.away, [user]: { from } }, now);
+  }
+
   /** Someone's socket dropped. They may read what is said until they return. */
   async dropped(user: string, from: number, now: number) {
     await this.setAway({ ...this.away, [user]: { from, left: now } }, now);
@@ -66,17 +76,18 @@ export class ChatLog {
   /** When someone returning first joined; undefined for a new or departed person. */
   joinedBefore(user: string, now: number): number | undefined {
     const entry = Object.hasOwn(this.away, user) ? this.away[user] : undefined;
-    return entry && now - entry.left < CHAT_KEEP_MS ? entry.from : undefined;
+    return entry && (entry.left === undefined || now - entry.left < CHAT_KEEP_MS) ? entry.from : undefined;
   }
 
-  async returned(user: string, now: number) {
+  /** Someone left on purpose. */
+  async left(user: string, now: number) {
     if (!Object.hasOwn(this.away, user)) return;
     const { [user]: _, ...rest } = this.away;
     await this.setAway(rest, now);
   }
 
   private async setAway(away: typeof this.away, now: number) {
-    const kept = Object.entries(away).filter(([, { left }]) => now - left < CHAT_KEEP_MS);
+    const kept = Object.entries(away).filter(([, { left }]) => left === undefined || now - left < CHAT_KEEP_MS);
     if (!kept.length && !Object.keys(this.away).length) return;
     this.away = Object.fromEntries(kept);
     if (kept.length) await this.storage.put(AWAY, this.away);
@@ -93,7 +104,7 @@ export class ChatLog {
 
   /** Forget someone who was removed or whose account is gone. */
   async forget(user: string, now: number) {
-    await this.returned(user, now);
+    await this.left(user, now);
     const lines = await this.storage.list<ChatLine>({ prefix: PREFIX });
     await this.drop([...lines].filter(([, line]) => line.from.id === user).map(([key]) => key));
   }

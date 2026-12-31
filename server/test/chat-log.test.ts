@@ -143,7 +143,7 @@ it("keeps the newest messages of a busy chat, and says from when it is complete"
   const { host, stub } = await room();
   await runInDurableObject(stub, async (_, ctx) => {
     const log = new ChatLog(ctx.storage);
-    await log.load();
+    await log.load([], Date.now());
     const now = Date.now();
     const from = { id: "a", name: "A" };
     for (let i = 0; i < MAX_REPLAY + 60; i++) await log.add({ id: `m${i}`, from, text: `${i}`, at: now - 1000 + i });
@@ -154,6 +154,41 @@ it("keeps the newest messages of a busy chat, and says from when it is complete"
     expect(since).toBe(messages[0].at);
     await log.sweep(now + CHAT_KEEP_MS);
     expect(log.deadline).toBe(Infinity);
+  });
+  host.ws.close(LEFT);
+});
+
+it("shows someone what they missed after the room itself restarts", async () => {
+  const { code, host, stub } = await room();
+  const guest = await person(code);
+  const leaver = await person(code);
+  await (await guest.enter()).next("welcome");
+  const second = await leaver.enter();
+  await second.next("welcome");
+  second.ws.close(LEFT, "leaving");
+  await gone(host, leaver.id);
+  await say(host, "before the restart");
+  // Every socket goes, and the room never hears of it.
+  await runInDurableObject(stub, (_, ctx) => ctx.abort("restart")).catch(() => {});
+
+  const back = await guest.enter();
+  expect((await back.next("missed")).messages.map((m) => m.text)).toEqual(["before the restart"]);
+  const left = await leaver.enter();
+  expect((await left.next("welcome")).chatSince).toBeUndefined();
+  for (const s of [back, left]) s.ws.close(LEFT);
+});
+
+it("forgets who was here ten minutes after a restart", async () => {
+  const { host, stub } = await room();
+  await runInDurableObject(stub, async (_, ctx) => {
+    const now = Date.now();
+    await new ChatLog(ctx.storage).joined("ann", now, now);
+    const log = new ChatLog(ctx.storage);
+    await log.load(["ann"], now);
+    expect(log.joinedBefore("ann", now + 2 * CHAT_KEEP_MS)).toBe(now);
+    await log.load([], now);
+    expect(log.joinedBefore("ann", now + 1000)).toBe(now);
+    expect(log.joinedBefore("ann", now + CHAT_KEEP_MS)).toBeUndefined();
   });
   host.ws.close(LEFT);
 });

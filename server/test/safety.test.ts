@@ -130,6 +130,26 @@ describe("remove from room", () => {
 });
 
 describe("end room", () => {
+  it("stops everyone's voice at the media service, people in the call first", async () => {
+    const code = await newParty(host);
+    const h = await enter(code, host);
+    const b = await enter(code, bob);
+    const calls: string[] = [];
+    await runInDurableObject(stub(code), async (room: PartyRoom, state) => {
+      const old = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`sfu:a${i}`, bob]));
+      await state.storage.put({ ...old, "sfu:bobs": bob });
+      (room as any).sfuFetch = async (url: string, init: RequestInit) => {
+        calls.push(`${init.method} ${url.split("/sessions/")[1]}`);
+        return Response.json(init.method === "GET" ? { tracks: [{ mid: "0" }] } : {});
+      };
+    });
+    b.send({ t: "voice", sessionId: "bobs", track: "mic", muted: false });
+    while (!(await h.next("voice")).peers.length);
+    expect((await post(`/api/parties/${code}/end`, host)).status).toBe(204);
+    await expect.poll(() => calls.filter((c) => c.startsWith("PUT"))).toHaveLength(26);
+    expect(calls[0]).toBe("GET bobs");
+  });
+
   it("closes the room for everyone, for good, and wipes its state", async () => {
     const code = await newParty(host);
     const h = await enter(code, host);
