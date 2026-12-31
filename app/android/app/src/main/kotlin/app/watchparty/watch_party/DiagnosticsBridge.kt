@@ -7,6 +7,9 @@ import io.sentry.Sentry
 import io.sentry.SentryEvent
 import io.sentry.SentryOptions
 import io.sentry.android.core.SentryAndroid
+import io.sentry.protocol.App
+import io.sentry.protocol.Device
+import io.sentry.protocol.OperatingSystem
 import java.io.File
 
 /**
@@ -62,7 +65,7 @@ class DiagnosticsBridge(private val context: Context, messenger: BinaryMessenger
     }
 
     companion object {
-        /** Keep the crash type, code locations and phone model. Drop anything written or named by people. */
+        /** Keep the crash type, code locations, phone model and versions. Drop anything written or named by people. */
         fun scrub(event: SentryEvent): SentryEvent = event.apply {
             message = null
             user = null
@@ -71,10 +74,41 @@ class DiagnosticsBridge(private val context: Context, messenger: BinaryMessenger
             transaction = null
             breadcrumbs = null
             setExtras(null)
-            contexts.device?.apply {
-                name = null
-                id = null
+            setTags(null)
+            // Without this Sentry looks up the city from the sender's IP address.
+            sdk?.let { it.unknown = it.unknown.orEmpty() + ("settings" to mapOf("infer_ip" to "never")) }
+            // Android adds the time zone, language, battery, permissions and more.
+            // Copy what a fix needs, as SentryDiagnostics.scrub does.
+            val device = contexts.device
+            val os = contexts.operatingSystem
+            val app = contexts.app
+            val trace = contexts.trace
+            contexts.keys().toList().forEach { contexts.remove(it) }
+            device?.let {
+                contexts.setDevice(Device().apply {
+                    manufacturer = it.manufacturer
+                    brand = it.brand
+                    model = it.model
+                    archs = it.archs
+                    memorySize = it.memorySize
+                    freeMemory = it.freeMemory
+                    isLowMemory = it.isLowMemory
+                })
             }
+            os?.let {
+                contexts.setOperatingSystem(OperatingSystem().apply {
+                    name = it.name
+                    version = it.version
+                })
+            }
+            app?.let {
+                contexts.setApp(App().apply {
+                    appVersion = it.appVersion
+                    appBuild = it.appBuild
+                    inForeground = it.inForeground
+                })
+            }
+            trace?.let { contexts.setTrace(it) }
             exceptions?.forEach { exception ->
                 exception.value = null
                 exception.mechanism?.apply {
