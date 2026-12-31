@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
 import 'party_session.dart';
 
-/// Retries an unavailable capability after a connected room welcome.
+/// Checks once per connection whether the server has voice. A check that fails
+/// says nothing about voice, so it is tried again while connected.
 /// Once confirmed, keep Mute and Leave accessible through network outages.
 class VoiceAvailability extends ChangeNotifier {
   VoiceAvailability(this.session, this.lookup) {
@@ -21,6 +23,9 @@ class VoiceAvailability extends ChangeNotifier {
   bool _attempted = false;
   bool _disposed = false;
   int _generation = 0;
+  Timer? _retry;
+  int _retrySeconds = _firstRetry;
+  static const _firstRetry = 2;
 
   void _update() {
     final ready = session.ready && session.voiceOn;
@@ -28,6 +33,8 @@ class VoiceAvailability extends ChangeNotifier {
       _ready = ready;
       _generation++;
       _attempted = false;
+      _retry?.cancel();
+      _retrySeconds = _firstRetry;
     }
     // An authoritative disabled room also makes PartySession leave voice.
     // A transport interruption alone must not hide an active microphone.
@@ -48,22 +55,35 @@ class VoiceAvailability extends ChangeNotifier {
     _attempted = true;
     final generation = _generation;
     var enabled = false;
+    var failed = false;
     try {
       enabled = await lookup();
     } catch (_) {
-      // The next connected welcome can retry a transient request failure.
+      failed = true;
     }
     if (_disposed) return;
     _pending = false;
-    if (generation == _generation) _setAvailable(enabled && _ready);
+    if (generation == _generation) {
+      _setAvailable(enabled && _ready);
+      if (failed && _ready) _retryLater();
+    }
     // A reconnect may have completed while the previous lookup was pending.
     _update();
+  }
+
+  void _retryLater() {
+    _retry = Timer(Duration(seconds: _retrySeconds), () {
+      _attempted = false;
+      _update();
+    });
+    _retrySeconds = math.min(_retrySeconds * 2, 60);
   }
 
   @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _retry?.cancel();
     session.removeListener(_update);
     super.dispose();
   }
