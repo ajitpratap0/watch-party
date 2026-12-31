@@ -398,7 +398,8 @@ Netflix resuming after a paused jump come from a phone trial on 30 December
 ### Room chat
 
 The room keeps chat in its storage for up to ten minutes, in
-[ChatLog](../server/src/chat-log.ts), and its alarm deletes it. Someone
+[ChatLog](../server/src/chat-log.ts), and its alarm deletes it. It also stores
+when each person joined, so a restart of the room doesn't lose their place. Someone
 whose connection dropped gets a `missed` message after the next welcome, with
 chat since they first joined. The phone skips messages it already has, and
 sends the rest through the same block and live match rules as new ones.

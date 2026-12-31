@@ -155,7 +155,7 @@ export class PartyRoom extends Server<Env> {
       this.ctx.storage.get<string[]>("removed"),
       this.ctx.storage.get<boolean>("ended"),
       this.ctx.storage.get<MatchRoom>("match"),
-      this.chatLog.load(),
+      this.chatLog.load(this.presentUserIds(), Date.now()),
     ]);
     // States stored before `mediaTitle` existed lack it.
     this.state = state ? { ...state, mediaTitle: state.mediaTitle ?? null } : initialState(Date.now());
@@ -226,7 +226,7 @@ export class PartyRoom extends Server<Env> {
     }
 
     const missed = since !== undefined && this.options.chatOn ? await this.chatLog.missed(since, now) : undefined;
-    await this.chatLog.returned(user.id, now);
+    if (this.options.chatOn) await this.chatLog.joined(user.id, since ?? now, now);
 
     const hostChanged = this.refreshHost();
     this.send(conn, {
@@ -268,6 +268,8 @@ export class PartyRoom extends Server<Env> {
       this.ctx.waitUntil(presenceSafely(presenceLeave(this.env.DB, user, this.name)));
       if (code !== LEAVE_CLOSE_CODE && this.options.chatOn) {
         this.ctx.waitUntil(this.chatLog.dropped(user, since ?? joinedAt, Date.now()));
+      } else {
+        this.ctx.waitUntil(this.chatLog.left(user, Date.now()));
       }
     }
     const hostChanged = this.refreshHost(conn.id, code === LEAVE_CLOSE_CODE && user === this.host);
