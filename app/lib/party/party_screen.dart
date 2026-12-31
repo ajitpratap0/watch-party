@@ -1456,7 +1456,8 @@ class _Crew extends StatelessWidget {
         onTap: onPeople ?? () => showWatchingTogether(context, session),
         borderRadius: Glass.pill,
         child: SizedBox(
-          width: _size + (seats - 1) * _step + 8,
+          // At least 48 wide when only one person is here.
+          width: math.max(48, _size + (seats - 1) * _step + 8),
           height: 48,
           child: Stack(
             alignment: Alignment.centerLeft,

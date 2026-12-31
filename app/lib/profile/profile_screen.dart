@@ -347,7 +347,9 @@ class ProfileView extends StatelessWidget {
                     else
                       TelemetrySettings(
                         analytics: telemetry.analytics,
-                        diagnostics: telemetry.diagnostics,
+                        diagnostics: telemetry.diagnosticsAvailable
+                            ? telemetry.diagnostics
+                            : null,
                         onChanged: telemetry.change,
                       ),
                   ],

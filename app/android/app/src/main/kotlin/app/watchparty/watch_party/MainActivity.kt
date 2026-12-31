@@ -24,6 +24,7 @@ class MainActivity : FlutterActivity() {
     private var mediaSync: MediaSync? = null
     private var voiceCall: VoiceCallBridge? = null
     private var roomChat: RoomChatBridge? = null
+    private var diagnostics: DiagnosticsBridge? = null
     private var videoPicker: VideoPicker? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -99,6 +100,7 @@ class MainActivity : FlutterActivity() {
 
         voiceCall = VoiceCallBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         roomChat = RoomChatBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        diagnostics = DiagnosticsBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         videoPicker = VideoPicker(this, flutterEngine.dartExecutor.binaryMessenger)
         // TV mode's clock stays readable while the title runs. The flag belongs to
         // this window, so Android ignores it in the background and drops it on exit.
@@ -136,6 +138,8 @@ class MainActivity : FlutterActivity() {
         voiceCall = null
         roomChat?.dispose()
         roomChat = null
+        diagnostics?.dispose()
+        diagnostics = null
         videoPicker?.dispose()
         videoPicker = null
         networkChannel?.setStreamHandler(null)

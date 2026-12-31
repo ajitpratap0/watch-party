@@ -14,8 +14,6 @@ FLAGS = {
     "FirebaseAutomaticScreenReportingEnabled": False,
     "GOOGLE_ANALYTICS_IDFV_COLLECTION_ENABLED": False,
     "GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION_SIGNALS": False,
-    "FirebaseCrashlyticsCollectionEnabled": False,
-    "firebase_performance_collection_deactivated": True,
 }
 
 
