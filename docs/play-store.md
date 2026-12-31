@@ -43,6 +43,10 @@ Set them only when the statements are true of the deployed app. Reporting,
 blocking and account deletion must be live first, because the pages promise
 them.
 
+Two facts about Sentry are still open. Confirm both in the Sentry project and
+correct the privacy page before publishing it: how long Sentry keeps reports,
+and whether it stores IP addresses.
+
 ### Where each privacy statement comes from
 
 | Statement | Source |
@@ -55,6 +59,8 @@ them.
 | Following a streaming app reads only play state, position, speed and whether skipping is allowed | [`MediaReading.kt`](../app/android/app/src/main/kotlin/app/watchparty/watch_party/MediaReading.kt); the manifest turns off every notification type for the listener |
 | A guest's position is sent about every 10 seconds and not saved | `_share` in [`auto_sync.dart`](../app/lib/party/auto_sync.dart), `at` case in [`party.ts`](../server/src/party.ts) |
 | Analytics and crash reports are off by default | [`telemetry_settings.dart`](../app/lib/profile/telemetry_settings.dart) |
+| Crash reports go to Sentry without messages, names or room codes | `scrub` in [`sentry_diagnostics.dart`](../app/lib/telemetry/sentry_diagnostics.dart) and [`DiagnosticsBridge.kt`](../app/android/app/src/main/kotlin/app/watchparty/watch_party/DiagnosticsBridge.kt) |
+| A live match keeps each person's delay with the room | [`match.ts`](../server/src/match.ts) |
 
 Changing any of these means changing `policy.ts`, its date, and the Play data
 safety form together.

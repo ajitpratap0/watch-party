@@ -15,6 +15,8 @@ import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import '../api/api_client.dart';
 import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
+import '../files/file_stage.dart';
+import '../files/local_video.dart';
 import '../links/netflix_share_prompt.dart';
 import '../links/netflix_shares.dart';
 import '../prefs/app_prefs.dart';
@@ -50,6 +52,7 @@ import 'sync_health.dart';
 import 'tv_mode.dart';
 import 'voice_availability.dart';
 import 'watching_together.dart';
+import 'youtube_origin.dart';
 
 export 'room_chat.dart' show RoomEvent;
 
@@ -285,7 +288,7 @@ class _PartyScreenState extends State<_ActiveRoom> {
     );
     session.voice = voice;
     _backgroundVoice = BackgroundVoice(voice);
-    _backgroundChat = BackgroundChat(session);
+    _backgroundChat = BackgroundChat(session, onUnsent: _reviewReplies);
     _lifecycle = AppLifecycleListener(onResume: _probe);
     _pathSubscription = (_screen.networkChanges ?? _pathChanges).listen(
       (_) => _probe(),
@@ -332,11 +335,10 @@ class _PartyScreenState extends State<_ActiveRoom> {
   YoutubePlayerController _newPlayer() =>
       _screen.playerFactory?.call() ??
       YoutubePlayerController(
-        params: const YoutubePlayerParams(
+        params: YoutubePlayerParams(
           showFullscreenButton: true,
           strictRelatedVideos: true,
-          // YouTube asks embedded players to identify the app; see the plan's YouTube section.
-          origin: 'https://watchparty.app',
+          origin: youtubeOrigin,
         ),
       );
 
@@ -440,11 +442,30 @@ class _PartyScreenState extends State<_ActiveRoom> {
       }
       if (_events.length > 50) _events.removeRange(0, _events.length - 50);
     }
+    _showChatGap();
     if (session.members.isNotEmpty) _memberIds = ids;
     _names.addAll({for (final m in session.members) m.id: m.name});
   }
 
   final _names = <String, String>{};
+
+  RoomEvent? _chatGap;
+
+  void _showChatGap() {
+    final at = session.chatGapAt;
+    final last = _chatGap;
+    if (at == null || at == last?.at) return;
+    // Repeated drops with no chat between them need only one line.
+    if (last != null && !session.chat.any((m) => m.at > last.at)) {
+      _events.remove(last);
+    }
+    _events.add(
+      _chatGap = RoomEvent(
+        at,
+        'You were disconnected and may have missed messages',
+      ),
+    );
+  }
 
   void _checkHealth() {
     final latest = sync.stats.latest;
@@ -529,6 +550,21 @@ class _PartyScreenState extends State<_ActiveRoom> {
     session.sendChat(text);
     if (_roomInputReady(context, session)) _chatInput.clear();
     if (!session.ready) _chatUnknown();
+  }
+
+  /// Replies typed over another app that the room never confirmed.
+  void _reviewReplies(List<String> texts) {
+    if (!mounted || !_accountCurrent) return;
+    final added = texts.where((t) => !_recoverableChats.contains(t)).toList();
+    if (added.isEmpty) return;
+    setState(() => _recoverableChats.addAll(added));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'A reply may not have been sent. Check chat before sending again.',
+        ),
+      ),
+    );
   }
 
   void _chatUnknown({bool announce = true}) {
@@ -917,20 +953,32 @@ class RoomView extends StatelessWidget {
                 final stageWidth = wide
                     ? box.maxWidth - panelWidth
                     : box.maxWidth;
+                // A file has its own buttons below it: beside the chat they
+                // need room under the picture without scrolling.
+                final fileControls =
+                    wide && isFileId(session.state.mediaId) && !typing;
                 final playerHeight = math.min(
                   stageWidth * 9 / 16,
-                  box.maxHeight * (wide ? .74 : .42),
+                  fileControls
+                      ? math.max(120.0, box.maxHeight - 164)
+                      : box.maxHeight * (wide ? .74 : .42),
                 );
+                // Under those buttons there is no room left for a notice.
+                final tightFile =
+                    fileControls && playerHeight + 164 + 60 > box.maxHeight;
                 final roomVoice = session.me != null && session.voiceOn
                     ? voice
                     : null;
                 // Companion titles play in each viewer's own app.
                 final mediaId = session.state.mediaId;
-                final service = CompanionApp.forMediaId(mediaId);
+                // Everyone opens their own copy of a video file, here.
+                final file = isFileId(mediaId);
+                final service = file ? null : CompanionApp.forMediaId(mediaId);
                 final companion = service != null;
                 // The host may have switched services since the preview.
                 final roomApp = switch (service) {
                   CompanionApp(:final appId) => StreamingApp.forRoom(appId),
+                  null when file => StreamingApp.file,
                   null when mediaId != null => StreamingApp.youtube,
                   null => switch (session.appId) {
                     final appId? => StreamingApp.forRoom(appId),
@@ -942,14 +990,20 @@ class RoomView extends StatelessWidget {
                     : null;
                 final unknownApp = roomApp == StreamingApp.unknown;
                 // A host here can still paste a YouTube link instead.
+                final chooseFile =
+                    mediaId == null && roomApp == StreamingApp.file;
                 final waiting =
                     pending != null ||
+                    chooseFile ||
                     mediaId == null && unknownApp && !session.isHost;
-                final covered = fullscreen && !companion && !waiting;
+                final youtube = !companion && !waiting && !file;
+                final covered = fullscreen && youtube;
                 final submit = pending == null
                     ? () => _submitVideo(context)
                     : () => _shareTitle(context, pending);
-                final hostField = roomApp == StreamingApp.netflix
+                final hostField = chooseFile
+                    ? ChooseRoomVideo(session: session)
+                    : roomApp == StreamingApp.netflix
                     ? Padding(
                         padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                         child: ConstrainedBox(
@@ -985,12 +1039,13 @@ class RoomView extends StatelessWidget {
                               : Icons.link_rounded,
                           onSubmitted: (_) => submit(),
                           suffix: IconButton(
+                            // A new video waits, paused, until the host plays.
                             tooltip: waiting
                                 ? 'Share title'
-                                : 'Play for everyone',
+                                : 'Load for everyone',
                             onPressed: submit,
                             icon: Icon(
-                              Icons.play_circle_rounded,
+                              Icons.arrow_circle_right_rounded,
                               size: 30,
                               color: Theme.of(context).colorScheme.primary,
                             ),
@@ -1012,7 +1067,7 @@ class RoomView extends StatelessWidget {
                         (session.isHost && session.members.length > 1));
                 // YouTube forbids drawing over its player, so reactions float
                 // over the chat, or the empty space below the controls.
-                final reactions = waiting || companion || covered
+                final reactions = !youtube || covered
                     ? null
                     : ReactionOverlay(
                         reactions: session.reactions,
@@ -1093,16 +1148,22 @@ class RoomView extends StatelessWidget {
                           key: const ValueKey('room-media'),
                           session: session,
                           player: player,
-                          showPlayer: !waiting && !companion,
+                          showPlayer: youtube,
+                          fileId: file ? mediaId : null,
                           companion: companion,
                           typing: typing,
                           app: roomApp,
-                          waitingText: session.isHost
+                          waitingText: chooseFile
+                              ? session.isHost
+                                    ? 'Choose the video to watch together'
+                                    : 'Waiting for the host to choose a video'
+                              : session.isHost
                               ? 'What are you watching on ${roomApp.name}?'
                               : unknownApp
                               ? 'Waiting for the host to pick a title'
                               : 'Waiting for a title on ${roomApp.name}',
                           playerHeight: playerHeight,
+                          tightFile: tightFile,
                         ),
                       ),
                       ExcludeSemantics(
@@ -1110,16 +1171,16 @@ class RoomView extends StatelessWidget {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (!typing && !companion && !waiting)
+                            if (!typing && youtube)
                               playerRecovery ?? const SizedBox.shrink(),
                             if (!typing &&
-                                !companion &&
+                                youtube &&
                                 mediaId != null &&
                                 session.ready &&
                                 session.clockReady &&
                                 session.state.playing)
                               _SyncCard(health: health, onResync: onResync),
-                            if (!typing && !companion && !waiting)
+                            if (!typing && youtube)
                               HoldBanner(session: session),
                             if (session.isHost && mediaId == null) hostField,
                             if (!typing && !chatOn)
@@ -1127,6 +1188,7 @@ class RoomView extends StatelessWidget {
                             if (!chatOn && !compactMedia) actions,
                             if (session.isHost &&
                                 mediaId != null &&
+                                !file &&
                                 !session.isMatch &&
                                 roomApp != StreamingApp.netflix)
                               hostField,
@@ -1429,7 +1491,8 @@ class _Crew extends StatelessWidget {
         onTap: onPeople ?? () => showWatchingTogether(context, session),
         borderRadius: Glass.pill,
         child: SizedBox(
-          width: _size + (seats - 1) * _step + 8,
+          // At least 48 wide when only one person is here.
+          width: math.max(48, _size + (seats - 1) * _step + 8),
           height: 48,
           child: Stack(
             alignment: Alignment.centerLeft,
@@ -1510,6 +1573,8 @@ class _SyncStatus extends StatelessWidget {
           ? 'Waiting for the host to pick'
           : app.playsInApp
           ? 'Paste a link to start'
+          : app == StreamingApp.file
+          ? 'Choose a video to start'
           : 'Share a title to start';
       color = s.onSurfaceVariant;
     } else if (!app.playsInApp) {
@@ -1770,22 +1835,28 @@ class _RoomMedia extends StatefulWidget {
     required this.player,
     required this.showPlayer,
     required this.companion,
+    required this.fileId,
     required this.typing,
     required this.app,
     required this.waitingText,
     required this.playerHeight,
+    this.tightFile = false,
   });
 
   final PartySession session;
   final Widget player;
   final bool showPlayer;
   final bool companion;
+
+  /// The room's video file, which plays from this phone.
+  final String? fileId;
   final bool typing;
 
   /// Shown with [waitingText] until the host shares a title.
   final StreamingApp app;
   final String waitingText;
   final double playerHeight;
+  final bool tightFile;
 
   @override
   State<_RoomMedia> createState() => _RoomMediaState();
@@ -1837,7 +1908,16 @@ class _RoomMediaState extends State<_RoomMedia> {
                   ),
           ),
         ),
-      if (!widget.showPlayer && !widget.companion && !widget.typing)
+      if (widget.fileId case final fileId?)
+        FileStage(
+          key: ValueKey(fileId),
+          session: widget.session,
+          mediaId: fileId,
+          playerHeight: widget.playerHeight,
+          tight: widget.tightFile,
+          typing: widget.typing,
+        )
+      else if (!widget.showPlayer && !widget.companion && !widget.typing)
         _card(_WaitingCard(app: widget.app, text: widget.waitingText)),
       if (!widget.showPlayer)
         Positioned.fill(
@@ -2351,7 +2431,9 @@ class _QuietChat extends StatelessWidget {
           box.maxHeight < MediaQuery.textScalerOf(context).scale(56)
           ? const SizedBox.shrink()
           : Center(
-              child: Padding(
+              // Large text in a short panel can need a line more.
+              child: SingleChildScrollView(
+                primary: false,
                 padding: const EdgeInsets.symmetric(horizontal: 32),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

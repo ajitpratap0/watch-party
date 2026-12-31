@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/party/background_chat.dart';
 import 'package:watch_party/party/party_screen.dart';
 import 'package:watch_party/party/reaction_overlay.dart';
 import 'package:watch_party/sync/party_client.dart';
@@ -40,13 +42,13 @@ class _Client extends PartyClient {
 
   static const me = Member(id: 'me', name: 'Me');
   static const guest = Member(id: 'guest', name: 'Guest');
-  void welcome({String host = 'me'}) => incoming.add(
+  void welcome({String host = 'me', int now = 0}) => incoming.add(
     Welcome(
       you: me,
       host: host,
       members: const [me, guest],
       state: PlaybackState.empty,
-      serverNow: 0,
+      serverNow: now,
     ),
   );
 }
@@ -102,6 +104,93 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   }
+
+  testWidgets('a reply that failed over another app is kept for review', (
+    tester,
+  ) async {
+    Object? unsent = ['On my way'];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      BackgroundChat.channel,
+      (MethodCall call) async => call.method == 'hide' ? unsent : null,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        BackgroundChat.channel,
+        null,
+      ),
+    );
+    await mount(tester);
+    Future<void> switchApps() async {
+      for (final state in const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      await tester.pump();
+    }
+
+    final review = find.byTooltip('Review messages');
+    expect(review, findsNothing);
+    await switchApps();
+    expect(review, findsOneWidget);
+    expect(find.textContaining('may not have been sent'), findsOneWidget);
+
+    client.incoming.add(
+      const ChatReceived(
+        ChatMessage(id: 'late', from: _Client.me, text: 'On my way', at: 1),
+      ),
+    );
+    await tester.pump();
+    expect(review, findsNothing, reason: 'it arrived after all');
+
+    unsent = null;
+    await switchApps();
+    expect(review, findsNothing);
+    await dispose(tester);
+  });
+
+  testWidgets('returning after a long silence says chat may be missing', (
+    tester,
+  ) async {
+    await mount(tester);
+    final gap = find.text('You were disconnected and may have missed messages');
+    Future<void> back(int now) async {
+      client.report(ConnectionStatus.reconnecting);
+      client.report(ConnectionStatus.connected);
+      client.welcome(now: now);
+      await tester.pump();
+    }
+
+    const start = 1000000;
+    client.incoming.add(const Pong(clientSent: 0, serverTime: start));
+    await back(start + 3000);
+    expect(gap, findsNothing);
+
+    await back(start + 60000);
+    expect(gap, findsOneWidget);
+    await back(start + 120000);
+    expect(gap, findsOneWidget, reason: 'nothing was said in between');
+
+    client.incoming.add(
+      const ChatReceived(
+        ChatMessage(
+          id: 'm1',
+          from: _Client.guest,
+          text: 'Back?',
+          at: start + 121000,
+        ),
+      ),
+    );
+    await back(start + 200000);
+    expect(gap, findsNWidgets(2));
+    await dispose(tester);
+  });
 
   testWidgets('busy chat leaves the player and room controls alone', (
     tester,
