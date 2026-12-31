@@ -47,7 +47,10 @@ class BackgroundVoice with WidgetsBindingObserver {
 
   void _onCapture() {
     if (_disposed) return;
+    final previous = _owner;
     _owner = this;
+    // Nothing on screen or in the notification controls an older call now.
+    if (previous != null && !identical(previous, this)) previous._giveUp();
     channel.setMethodCallHandler(_onAction);
     _show();
   }
@@ -90,6 +93,19 @@ class BackgroundVoice with WidgetsBindingObserver {
     }
   }
 
+  /// Another room took the microphone. The service carries on for that call.
+  void _giveUp() {
+    _reset();
+    unawaited(voice.leave());
+  }
+
+  void _reset() {
+    _cancelRetry();
+    _stable?.cancel();
+    _wasLive = false;
+    _attempt = 0;
+  }
+
   void _cancelRetry() {
     _retry?.cancel();
     _retry = null;
@@ -107,15 +123,13 @@ class BackgroundVoice with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed || !_owned) return;
-    if (_retry != null) {
-      unawaited(_rejoin());
-    } else {
-      // Android refuses the first start if the viewer switched too quickly.
-      _show();
-    }
+    // If the viewer switched too quickly, Android refuses the first start, or
+    // before Android 14 allows it without the microphone. Start it again.
+    _show(restart: true);
+    if (_retry != null) unawaited(_rejoin());
   }
 
-  void _show() {
+  void _show({bool restart = false}) {
     if (!_owned) return;
     final muted = voice.muted.value;
     final live = voice.status.value == VoiceStatus.live;
@@ -129,14 +143,12 @@ class BackgroundVoice with WidgetsBindingObserver {
           ? appText.backgroundVoiceYoureMuted
           : appText.backgroundVoiceYourMicrophoneIsOn,
       'muted': muted,
+      'restart': restart,
     });
   }
 
   void _stop() {
-    _cancelRetry();
-    _stable?.cancel();
-    _wasLive = false;
-    _attempt = 0;
+    _reset();
     if (!identical(_owner, this)) return;
     _owner = null;
     _invoke('stop');
