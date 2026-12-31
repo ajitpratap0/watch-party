@@ -11,7 +11,7 @@ import 'party_session.dart';
 /// notification with a quick reply, or a chat bubble. Needs a live room socket,
 /// which only voice's foreground service guarantees in the background.
 class BackgroundChat with WidgetsBindingObserver {
-  BackgroundChat(this.session) {
+  BackgroundChat(this.session, {this.onUnsent}) {
     if (!_supported) return;
     _owner = this;
     channel.setMethodCallHandler(_onCall);
@@ -22,6 +22,10 @@ class BackgroundChat with WidgetsBindingObserver {
   }
 
   final PartySession session;
+
+  /// Replies that failed in the notification or bubble, given to the room when
+  /// the viewer returns to it.
+  final void Function(List<String> texts)? onUnsent;
 
   static const channel = MethodChannel('app.watchparty/room_chat');
 
@@ -117,17 +121,23 @@ class BackgroundChat with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Back in the room, the transcript shows everything.
-    if (state == AppLifecycleState.resumed && _owned) _invoke('hide');
+    if (state == AppLifecycleState.resumed && _owned) unawaited(_takeOver());
   }
 
-  static void _invoke(String method, [Object? arguments]) {
-    unawaited(
+  Future<void> _takeOver() async {
+    final unsent = await _call('hide');
+    if (!_owned || unsent is! List || unsent.isEmpty) return;
+    onUnsent?.call(unsent.whereType<String>().toList());
+  }
+
+  static void _invoke(String method, [Object? arguments]) =>
+      unawaited(_call(method, arguments));
+
+  static Future<Object?> _call(String method, [Object? arguments]) =>
       channel.invokeMethod<Object?>(method, arguments).catchError((Object e) {
         debugPrint('chat: background update failed (${e.runtimeType})');
         return null;
-      }),
-    );
-  }
+      });
 
   void dispose() {
     if (_disposed) return;

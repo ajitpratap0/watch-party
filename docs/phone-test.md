@@ -113,7 +113,7 @@ for older attempts to expire. Record denials separately from join times.
 | ☐ | Switch Wi-Fi to mobile data while in Netflix | Voice reconnects without opening the app |
 | ☐ | Swipe the app away while in voice | The notification and microphone indicator disappear |
 | ☐ | In voice, watch Netflix while a friend sends chat | Each message appears over the film without sound and the film keeps playing |
-| ☐ | Reply from the notification, then with the network off | The first reply reaches the room. The second shows **Not confirmed** or **Not sent** and keeps the words. |
+| ☐ | Reply from the notification, then with the network off | The first reply reaches the room. The second appears in the notification as **Not confirmed yet:** or **Not sent:** and then the words. Opening the bubble puts the words back in its box with the same warning. Opening the app instead offers them under **Review messages**. |
 | ☐ | On Android 11+, tap the bubble icon on a chat notification | Chat opens in a bubble over the film and can send. A later room uses a bubble without asking again. |
 | ☐ | Return to the app, then leave the room | The chat notification and bubble disappear each time |
 | ☐ | Leave voice during a network change | No automatic rejoin or lingering microphone indicator |
@@ -351,7 +351,7 @@ start cue or wrong-account disclosure.
 | ☐ | Sign out and switch accounts while device registration is pending, offline and after reconnecting | New invites reach the intended account. Record previous-account delivery without saving device tokens. |
 | ☐ | Fill eight seats and join from a second device on one account | That account shares its seat. A ninth account sees the full-room message until a seat opens and it retries. |
 | ☐ | With eight people on voice, mute a listener and switch its network | Listener hears each of the other seven once, stays muted and can leave. Recheck after a speaker leaves and another reconnects. |
-| ☐ | Disconnect a guest while the host sends chat, then reconnect | Draft survives. Missed broadcasts stay absent. Send the draft once and compare both histories. |
+| ☐ | Disconnect a guest while the host sends chat, then reconnect | Draft survives. Missed broadcasts stay absent, and after more than eight seconds away the chat says **You were disconnected and may have missed messages**. Send the draft once and compare both histories. |
 | ☐ | Send chat as the network drops | Compare both phones before manually retrying an uncertain delivery. |
 | ☐ | Use two devices for one guest account. Interrupt a send on the first device and keep the other online. Transfer the remote to the guest, then reconnect the first device. | Both guest devices hold the remote. Change the title from the returning device and check all three screens. Compare transcripts before retrying. A missed message should not replay automatically. |
 | ☐ | Have both viewers report a companion position. Wait 30 seconds. Disconnect one viewer and update the other viewer’s report. | Check **Older report** and **Before reconnect** on retained reports. Neither label should suggest a live reading. After reconnect, both viewers share their positions again and compare offsets. |

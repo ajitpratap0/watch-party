@@ -28,8 +28,8 @@ class ChatBubbleActivity : Activity() {
     private val refresh: () -> Unit = { render() }
     private var sending = false
 
-    /** A reply that timed out, with this account's latest message before it. */
-    private var unconfirmed: Pair<String, String?>? = null
+    /** The failed reply that the status line is about. */
+    private var unsent: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,6 +55,7 @@ class ChatBubbleActivity : Activity() {
     override fun onStart() {
         super.onStart()
         RoomChat.onChange = refresh
+        restoreUnsent()
         render()
     }
 
@@ -68,7 +69,7 @@ class ChatBubbleActivity : Activity() {
         messages.clear()
         messages.addAll(RoomChat.log.lines)
         messages.notifyDataSetChanged()
-        settleLateReply()
+        settleUnsent()
         val open = RoomChat.log.isOpen
         input.isEnabled = open
         send.isEnabled = open && !sending
@@ -93,32 +94,48 @@ class ChatBubbleActivity : Activity() {
         }
     }
 
-    private fun lastOwn() = RoomChat.log.lines.lastOrNull { it.mine }
+    /** Puts back words that failed here or in the notification. */
+    private fun restoreUnsent() {
+        if (input.text.isNotBlank()) return
+        val reply = RoomChat.log.unsent.lastOrNull() ?: return
+        input.setText(reply.text)
+        input.setSelection(input.text.length)
+        unsent = reply.text
+        showStatus(
+            RoomChat.message(if (reply.unconfirmed) RoomChat.Reply.UNCONFIRMED else RoomChat.Reply.REFUSED),
+        )
+    }
 
-    private fun settleLateReply() {
-        val (text, before) = unconfirmed ?: return
-        val own = lastOwn() ?: return
-        if (own.id == before || own.text != text) return
-        unconfirmed = null
+    /** A late copy has arrived, or the app has taken over. */
+    private fun settleUnsent() {
+        val text = unsent ?: return
+        if (RoomChat.log.unsent.any { it.text == text }) return
+        unsent = null
         status.visibility = View.GONE
-        if (input.text.toString().trim() == text) input.text.clear()
+        val arrived = RoomChat.log.lines.lastOrNull { it.mine }?.text == text
+        if (arrived && input.text.toString().trim() == text) input.text.clear()
     }
 
     private fun submit() {
         val text = input.text.toString().trim()
         if (text.isEmpty() || sending) return
+        // Edited words replace the ones that failed.
+        unsent?.let { if (it != text) RoomChat.log.forget(it) }
+        unsent = null
         sending = true
         send.isEnabled = false
         status.visibility = View.GONE
-        val before = lastOwn()?.id
         RoomChat.reply(text) { result ->
             sending = false
             if (isDestroyed) return@reply
             // Keep the words on failure, and anything typed while waiting.
-            val sent = result == RoomChat.Reply.SENT
-            if (sent && input.text.toString().trim() == text) input.text.clear()
-            unconfirmed = if (result == RoomChat.Reply.UNCONFIRMED) text to before else null
-            if (!sent) showStatus(RoomChat.message(result))
+            if (result == RoomChat.Reply.SENT) {
+                if (input.text.toString().trim() == text) input.text.clear()
+                restoreUnsent()
+            } else {
+                unsent = text
+                showStatus(RoomChat.message(result))
+            }
             render()
         }
     }
