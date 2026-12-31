@@ -556,7 +556,7 @@ both off. Never require sharing as a condition of beta access.
 | Choice | What the app submits | What to check |
 |---|---|---|
 | Usage analytics | Attempts to create or look up a room. The two event names are `room_create_attempt` and `room_lookup_attempt`, without parameters. | These count attempts, including lookups that return no room. The SDK also records standard app events. Screen reporting and advertising consent stay off. |
-| Diagnostics | Crashes, freezes and unhandled errors in the app and in Android code, app sessions, and two timings, `room_create` and `room_lookup`, all to Sentry. | A report holds the error type, code locations, phone model, Android and app version. Messages, breadcrumbs, requests, user details and the phone's own name are removed on the phone. Room addresses contain codes, so requests are never followed. |
+| Diagnostics | Crashes, freezes and unhandled errors in the app and in Android code, app sessions, and two timings, `room_create` and `room_lookup`, all to Sentry. | A report holds the error type, code locations, phone model, processor type, memory, Android and app version. Messages, breadcrumbs, requests, user details, time zone, language and the phone's own name are removed on the phone. Room addresses contain codes, so requests are never followed. |
 
 Both services can group reports by a random installation number. Never add user
 IDs, exception text, response bodies, chat, URLs, titles, tokens or invitation
@@ -571,8 +571,11 @@ The Sentry client address is in `app/lib/build_config.dart`, for the project
 `yapcorn-app` (EU region, free plan: 5,000 errors a month, kept for 30 days, IP
 addresses not stored). It can submit reports but not read them. Build with
 `--dart-define=SENTRY_DSN=` to leave the Diagnostics switch out. The filters are `SentryDiagnostics.scrub`
-for Dart and `DiagnosticsBridge.scrub` for Android; a new field stays out of
-Dart reports until it is added there. R8 shortens Java and Kotlin names in a release build:
+for Dart, `SentryDiagnostics.scrubSpan` for timings and `DiagnosticsBridge.scrub`
+for Android; a new phone or app detail stays out until it is added there.
+Reports carry `infer_ip: never`, which asks Sentry not to derive an address, and
+so a city, from the connection. The project also has the scrubbing rule
+`[Remove] [Anything] from [$user.geo.**]`; keep both. Check a real report for `user.geo` after SDK updates. R8 shortens Java and Kotlin names in a release build:
 keep `build/app/outputs/mapping/release/mapping.txt` with each candidate to read them.
 
 Android backup rules exclude the consent DataStore and selected SDK

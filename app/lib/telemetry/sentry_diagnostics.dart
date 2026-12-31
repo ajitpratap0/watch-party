@@ -42,26 +42,54 @@ class SentryDiagnostics {
     return () async => span.end();
   }
 
-  static void configure(SentryFlutterOptions options) => options
-    // DiagnosticsBridge.kt starts the Android part, so it can filter as well.
-    ..autoInitializeNativeSdk = false
-    ..sendDefaultPii = false
-    ..tracesSampleRate = 1
-    // Room addresses contain invite codes. Never follow or annotate requests.
-    ..tracePropagationTargets.clear()
-    ..captureFailedRequests = false
-    ..recordHttpBreadcrumbs = false
-    // Start-up already happened when the viewer turns this on.
-    ..enableAutoPerformanceTracing = false
-    ..enableUserInteractionTracing = false
-    ..enableUserInteractionBreadcrumbs = false
-    ..enableAutoNativeBreadcrumbs = false
-    ..enablePrintBreadcrumbs = false
-    ..maxBreadcrumbs = 0
-    ..beforeBreadcrumb = ((_, _) => null)
-    ..attachScreenshot = false
-    ..attachViewHierarchy = false
-    ..beforeSend = ((event, _) => scrub(event));
+  static void configure(SentryFlutterOptions options) {
+    // This listener only gets the error as text and hides it from
+    // PlatformDispatcher.onError, so every async error arrived as "String".
+    options.integrations.whereType<IsolateErrorIntegration>().toList().forEach(
+      options.removeIntegration,
+    );
+    options
+      // DiagnosticsBridge.kt starts the Android part, so it can filter as well.
+      ..autoInitializeNativeSdk = false
+      ..sendDefaultPii = false
+      ..tracesSampleRate = 1
+      // Room addresses contain invite codes. Never follow or annotate requests.
+      ..tracePropagationTargets.clear()
+      ..captureFailedRequests = false
+      ..recordHttpBreadcrumbs = false
+      // Start-up already happened when the viewer turns this on.
+      ..enableAutoPerformanceTracing = false
+      ..enableUserInteractionTracing = false
+      ..enableUserInteractionBreadcrumbs = false
+      ..enableAutoNativeBreadcrumbs = false
+      ..enablePrintBreadcrumbs = false
+      ..maxBreadcrumbs = 0
+      ..beforeBreadcrumb = ((_, _) => null)
+      ..attachScreenshot = false
+      ..attachViewHierarchy = false
+      ..beforeSend = ((event, _) => scrub(event))
+      ..beforeSendSpan = ((span, _) => scrubSpan(span));
+  }
+
+  static const _spanDetails = {
+    'device.manufacturer',
+    'device.brand',
+    'device.model',
+    'os.name',
+    'os.version',
+    'app.version',
+    'app.build',
+  };
+
+  /// Keep a timing's own fields and the phone and app version. The SDK also
+  /// adds the time zone, battery, permissions and more.
+  static void scrubSpan(SentrySpanV2 span) {
+    for (final key in span.attributes.keys.toList()) {
+      if (!key.startsWith('sentry.') && !_spanDetails.contains(key)) {
+        span.removeAttribute(key);
+      }
+    }
+  }
 
   /// Copy only the fields known to be free of private content, so that a new
   /// field in a later SDK is left out rather than sent.
@@ -73,7 +101,14 @@ class SentryDiagnostics {
     release: event.release,
     dist: event.dist,
     environment: event.environment,
-    sdk: event.sdk,
+    // Without this Sentry looks up the city from the sender's IP address.
+    sdk: switch (event.sdk) {
+      final sdk? => SdkVersion.fromJson({
+        ...sdk.toJson(),
+        'settings': {'infer_ip': 'never'},
+      }),
+      null => null,
+    },
     debugMeta: event.debugMeta,
     contexts: Contexts(
       device: switch (event.contexts.device) {
