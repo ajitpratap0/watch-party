@@ -25,6 +25,7 @@ class MainActivity : FlutterActivity() {
     private var voiceCall: VoiceCallBridge? = null
     private var roomChat: RoomChatBridge? = null
     private var diagnostics: DiagnosticsBridge? = null
+    private var videoPicker: VideoPicker? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Flutter plugins can inspect the launch intent during super.onCreate.
@@ -70,6 +71,13 @@ class MainActivity : FlutterActivity() {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
+    @Deprecated("FlutterActivity still reports results this way")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (videoPicker?.onResult(requestCode, resultCode, data) == true) return
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val channel = MethodChannel(
@@ -93,6 +101,7 @@ class MainActivity : FlutterActivity() {
         voiceCall = VoiceCallBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         roomChat = RoomChatBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         diagnostics = DiagnosticsBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        videoPicker = VideoPicker(this, flutterEngine.dartExecutor.binaryMessenger)
         // TV mode's clock stays readable while the title runs. The flag belongs to
         // this window, so Android ignores it in the background and drops it on exit.
         MethodChannel(
@@ -131,6 +140,8 @@ class MainActivity : FlutterActivity() {
         roomChat = null
         diagnostics?.dispose()
         diagnostics = null
+        videoPicker?.dispose()
+        videoPicker = null
         networkChannel?.setStreamHandler(null)
         networkChanges?.onCancel(null)
         networkChannel = null

@@ -1,4 +1,8 @@
 import { COMPANION_APPS, companionApp } from "./companion";
+import { isFileId } from "./protocol";
+
+/** Rooms where everyone plays their own copy of a video file. */
+const FILE_APP = "file";
 
 /** Persisted room policy, independent of the current host or connection. */
 export interface RoomOptions {
@@ -8,7 +12,7 @@ export interface RoomOptions {
 }
 
 const isAppId = (value: unknown): value is string =>
-  value === "youtube" || COMPANION_APPS.some((app) => app.appId === value);
+  value === "youtube" || value === FILE_APP || COMPANION_APPS.some((app) => app.appId === value);
 
 /** Only a genuinely empty legacy body bypasses JSON parsing. */
 export function parseRoomCreate(raw: string, defaultTitle: string): (RoomOptions & { title: string }) | null {
@@ -32,10 +36,13 @@ export function parseRoomCreate(raw: string, defaultTitle: string): (RoomOptions
   };
 }
 
+const mediaApp = (mediaId: string): string =>
+  isFileId(mediaId) ? FILE_APP : companionApp(mediaId)?.appId ?? "youtube";
+
 /** Existing rooms default to enabled chat/voice; loaded media determines the current app. */
 export function roomOptions(meta: Partial<RoomOptions> | null, mediaId: string | null): RoomOptions {
   return {
-    appId: mediaId !== null ? companionApp(mediaId)?.appId ?? "youtube" : meta?.appId ?? "youtube",
+    appId: mediaId !== null ? mediaApp(mediaId) : meta?.appId ?? "youtube",
     chatOn: meta?.chatOn ?? true,
     voiceOn: meta?.voiceOn ?? true,
   };

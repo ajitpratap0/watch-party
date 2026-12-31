@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:watch_party/apps/streaming_apps.dart';
 import 'package:watch_party/api/api_client.dart';
 import 'package:watch_party/auth/auth_service.dart';
+import 'package:watch_party/files/local_video.dart';
 import 'package:watch_party/home/welcome_screen.dart';
 import 'package:watch_party/party/create_party_screen.dart';
 import 'package:watch_party/party/join_party_screen.dart';
@@ -14,6 +15,7 @@ import 'package:watch_party/shell/app_shell.dart';
 import 'package:watch_party/sync/protocol.dart';
 import 'package:watch_party/voice/voice_service.dart';
 
+import 'files.dart';
 import 'harness.dart';
 
 class _SignedOut extends Fake implements AuthService {}
@@ -161,6 +163,65 @@ Map<String, Future<Widget> Function()> figmaScreens() {
     );
   }
 
+  /// Everyone plays their own copy of a video file.
+  Future<Widget> fileRoom({required bool host, bool opened = false}) async {
+    final s = FakeSession();
+    s.client.clock.addSample(sentMs: 0, serverMs: 0, receivedMs: 0);
+    const priya = Member(id: 'u2', name: 'Priya M.');
+    const me = Member(id: 'u3', name: 'Kabir');
+    final id = 'file:7634000-${host ? 'h' : 'g'}';
+    if (opened) {
+      OpenedVideos.remember(
+        id,
+        LocalVideo(
+          uri: Uri.parse('content://sample'),
+          name: 'Goa trip.mp4',
+          length: const Duration(milliseconds: 7634000),
+        ),
+      );
+    }
+    s.show(
+      members: const [me, priya],
+      me: me,
+      host: host ? 'u3' : 'u2',
+      state: PlaybackState(
+        mediaId: id,
+        mediaTitle: 'Goa trip',
+        playing: false,
+        position: 2538,
+        refTime: 0,
+        rate: 1,
+        version: 3,
+      ),
+    );
+    return withFiles(
+      app(
+        await prefs(),
+        RoomView(
+          title: 'Friday Movie Night',
+          app: StreamingApp.file,
+          session: s,
+          player: const SizedBox(),
+          health: ValueNotifier(SyncHealth.ok),
+          voice: CloudflareVoice(api: api, code: 'K7Q2MXAB', announce: (_) {}),
+          events: const [],
+          chatInput: TextEditingController(),
+          videoInput: TextEditingController(),
+          onSend: () {},
+          onLoadVideo: () {},
+          onResync: () {},
+          onStats: () {},
+          onInvite: () {},
+          onPeople: () {},
+          onPassRemote: () {},
+        ),
+      ),
+      picker: FakePicker(file: pickedFile('Goa trip.mp4')),
+      player: () =>
+          FakeFilePlayer(length: const Duration(milliseconds: 7634000)),
+    );
+  }
+
   return {
     'welcome': () async =>
         app(await prefs(), WelcomeScreen(auth: _SignedOut(), api: api)),
@@ -169,6 +230,11 @@ Map<String, Future<Widget> Function()> figmaScreens() {
     'apps': () => shell(2),
     'create_room': () async =>
         app(await prefs(), CreatePartyScreen(api: api, userName: 'Kabir Rao')),
+    'create_file_room': () async => withFiles(
+      app(await prefs(), CreatePartyScreen(api: api, userName: 'Kabir Rao')),
+      picker: FakePicker(file: pickedFile('Goa trip.mp4')),
+      player: FakeFilePlayer.new,
+    ),
     'join_connect_app': () async => app(
       await prefs(),
       JoinPartyScreen(api: api, party: preview('atv:movie')),
@@ -206,6 +272,8 @@ Map<String, Future<Widget> Function()> figmaScreens() {
         room(const SyncHealth(SyncPhase.recovered, drift: 0.1)),
     'room_companion': () => room(SyncHealth.ok, companion: true),
     'room_tv': () => room(SyncHealth.ok, companion: true, place: 'tv'),
+    'room_file_open': () => fileRoom(host: false),
+    'room_file': () => fileRoom(host: true, opened: true),
     'room_place': () => room(SyncHealth.ok, companion: true, place: ''),
   };
 }

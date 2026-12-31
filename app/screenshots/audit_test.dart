@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:watch_party/apps/streaming_apps.dart';
 import 'package:watch_party/party/party_screen.dart';
 import 'package:watch_party/party/room_full_view.dart';
 import 'package:watch_party/party/create_party_screen.dart';
@@ -154,6 +155,30 @@ void main() {
 
   final shots = <String, (Future<Widget> Function(), List<Step>)>{
     for (final e in base.entries) e.key: (e.value, const []),
+    'create_file': (
+      base['create_file_room']!,
+      [
+        (t) => _tap(t, find.byKey(const ValueKey(StreamingApp.file))),
+        tapText('Choose a video'),
+      ],
+    ),
+    'room_file_playing': (
+      base['room_file']!,
+      [
+        room(
+          state: PlaybackState(
+            mediaId: 'file:7634000-h',
+            mediaTitle: 'Goa trip',
+            playing: true,
+            position: 2538,
+            refTime: DateTime.now().millisecondsSinceEpoch,
+            rate: 1,
+            version: 9,
+          ),
+        ),
+      ],
+    ),
+    'room_file_fullscreen': (base['room_file']!, [tapTip('Full screen')]),
     'home_first': (
       () async => app(
         await testPrefs(),
