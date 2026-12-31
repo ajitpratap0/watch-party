@@ -195,6 +195,24 @@ describe("blocks", () => {
     h.ws.close();
   });
 
+  it("turns them away from every open room of the blocker, without naming one", async () => {
+    const code = await newParty(host);
+    const other = await newParty(eve);
+    const h = await enter(code, host);
+    const first = await enter(code, bob);
+    await expect.poll(() => count("presence WHERE user_id = ? AND party_id = ?", bob, code)).toBe(1);
+    // A second phone in another room takes over the one presence row.
+    const second = await enter(other, bob);
+    await expect.poll(() => count("presence WHERE user_id = ? AND party_id = ?", bob, other)).toBe(1);
+    expect((await block(host, bob)).status).toBe(201);
+    await membersBecome(h, [host]);
+    expect(await first.closed).toBe(4005);
+    second.send({ t: "ping", c: 1 });
+    await second.next("pong");
+    h.ws.close();
+    second.ws.close();
+  });
+
   it("does not disturb a room the blocker did not create", async () => {
     const code = await newParty(eve);
     const e = await enter(code, eve);

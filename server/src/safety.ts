@@ -21,9 +21,21 @@ export const REPORT_RETENTION_DAYS = 180;
 export const REPORT_RETENTION_MS = REPORT_RETENTION_DAYS * 86_400_000;
 export const REPORT_REASONS = ["harassment", "hate", "sexual", "child_safety", "violence", "spam", "other"] as const;
 
+/** Newest open rooms checked per block, well inside the Worker's subrequest limit. */
+const ROOMS_PER_BLOCK = 400;
+
 /** SQL condition: the creator of `party` has blocked the user bound at `param`. */
 export const blockedByCreator = (param: string) =>
   `EXISTS (SELECT 1 FROM block WHERE block.blocker_id = party.host_user_id AND block.blocked_id = ${param})`;
+
+/** Call `act` on each room, a few at a time. */
+export async function inRooms(env: Env, rooms: { id: string }[], act: (room: DurableObjectStub<PartyRoom>) => Promise<unknown>) {
+  for (let i = 0; i < rooms.length; i += 20) {
+    await Promise.all(
+      rooms.slice(i, i + 20).map(async ({ id }) => act(await getServerByName<Env, PartyRoom>(env.PartyRoom, id))),
+    );
+  }
+}
 
 const partyCode = (x: unknown) => (typeof x === "string" && x.length <= 32 ? x.toUpperCase() : null);
 
@@ -40,8 +52,8 @@ blocks.get("/", async (c) => {
 });
 
 /**
- * Block someone. Ends any friendship or request, and turns them away from
- * rooms the caller created, including the one named in `partyId`.
+ * Block someone. Ends any friendship or request, and turns them away from the
+ * open rooms the caller created. Safe to repeat after a failure.
  */
 blocks.put("/:userId", async (c) => {
   const me = c.get("user").id;
@@ -66,19 +78,16 @@ blocks.put("/:userId", async (c) => {
   if (!blocked) return c.json({ error: "block_limit" }, 409);
   const [a, b] = me < other ? [me, other] : [other, me];
   await db.prepare("DELETE FROM friendship WHERE user_a = ? AND user_b = ?").bind(a, b).run();
-  // Presence is written asynchronously, so also accept the room the caller names.
+  // Presence holds one room per person and can lag, so ask every open room.
+  // The named room and the one in presence come first.
   const rooms = await db.prepare(
     `SELECT id FROM party WHERE host_user_id = ?1 AND ended_at IS NULL
-       AND (id = ?2 OR id = (SELECT party_id FROM presence WHERE user_id = ?3))`,
+     ORDER BY id IS ?2 DESC, id IS (SELECT party_id FROM presence WHERE user_id = ?3) DESC, created_at DESC
+     LIMIT ?4`,
   )
-    .bind(me, partyCode(body?.partyId), other)
+    .bind(me, partyCode(body?.partyId), other, ROOMS_PER_BLOCK)
     .all<{ id: string }>();
-  await Promise.all(
-    rooms.results.map(async ({ id }) => {
-      const room = await getServerByName<Env, PartyRoom>(c.env.PartyRoom, id);
-      await room.turnAway(other);
-    }),
-  );
+  await inRooms(c.env, rooms.results, (room) => room.turnAway(other));
   return c.body(null, inserted.meta.changes ? 201 : 200);
 });
 
