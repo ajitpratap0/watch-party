@@ -108,7 +108,7 @@ ${table(
 <ul>
 <li><strong>Cloudflare</strong> runs our server and database and carries calls.</li>
 <li><strong>Google Firebase</strong> handles sign-in, notifications and the optional usage events.</li>
-<li><strong>Sentry</strong> (Functional Software, Inc.) receives the optional crash reports.</li>
+<li><strong>Sentry</strong> (Functional Software, Inc.) receives the optional crash reports. It can also receive reports of faults in our own server, which hold the error and its place in our code, not your name, account ID, chat or room code.</li>
 <li><strong>YouTube</strong> plays videos inside YouTube rooms. YouTube receives data directly from your phone, under the <a href="https://policies.google.com/privacy">Google Privacy Policy</a> and the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>.</li>
 </ul>
 <p>Netflix and other streaming services open in their own apps under their own policies. Cloudflare, Google and Sentry may process data outside your country. We share data with authorities only when the law requires it.</p>
