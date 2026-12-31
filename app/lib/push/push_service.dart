@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import '../links/invite_links.dart';
 
@@ -625,9 +626,9 @@ class _PushBannerState extends State<PushBanner> {
     _bannerVisible = () => bannerContext?.mounted == true;
     // Queued alerts may still carry names or room titles from older Workers.
     final title = p.type == 'party_started'
-        ? 'A watch party has started'
-        : 'You’re invited to a watch party';
-    final text = '$title\nOpen Yapcorn to join.';
+        ? appText.pushAWatchPartyHasStarted
+        : appText.pushYoureInvitedToAWatch;
+    final text = appText.pushTitleOpenYapcornToJoin(title);
     _banner = messenger.showSnackBar(
       SnackBar(
         content: Builder(
@@ -647,7 +648,7 @@ class _PushBannerState extends State<PushBanner> {
               children: [
                 Expanded(child: Text(text)),
                 SnackBarAction(
-                  label: 'Join',
+                  label: context.text.commonJoin,
                   onPressed: () {
                     if (_active && mounted && generation == _generation) {
                       widget.links.open(code);

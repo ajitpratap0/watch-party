@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../prefs/app_prefs.dart';
 import '../ui/glass.dart';
 
@@ -32,9 +33,7 @@ class AccountRoomGuard extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
-                  'Your account changed. Reopen the room to continue.',
-                ),
+                Text(context.text.accountRoomGuardYourAccountChangedReopenThe),
                 TextButton(
                   onPressed: () {
                     if (context.mounted &&
@@ -42,7 +41,7 @@ class AccountRoomGuard extends StatelessWidget {
                       Navigator.of(context).maybePop();
                     }
                   },
-                  child: const Text('Close'),
+                  child: Text(context.text.commonClose),
                 ),
               ],
             ),
@@ -58,13 +57,18 @@ class AccountEndedRoom extends StatelessWidget {
   const AccountEndedRoom({super.key});
 
   @override
-  Widget build(BuildContext context) => const Scaffold(
+  Widget build(BuildContext context) => Scaffold(
     body: Column(
       children: [
-        SafeArea(bottom: false, child: BackTitle('Watch party')),
+        SafeArea(
+          bottom: false,
+          child: BackTitle(context.text.commonWatchParty),
+        ),
         Expanded(
           child: Center(
-            child: Text('Your account changed. Reopen the room to join.'),
+            child: Text(
+              context.text.accountRoomGuardYourAccountChangedReopenTheRoom,
+            ),
           ),
         ),
       ],

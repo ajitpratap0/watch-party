@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb, listEquals, mapEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../l10n.dart';
 import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
 import '../prefs/app_prefs.dart';
@@ -32,13 +33,13 @@ import 'watching_together.dart';
 /// it has started (or none is pending).
 String? countdownLabel(int remainingMs) {
   if (remainingMs <= 0) return null;
-  if (remainingMs > 3000) return 'Get ready';
+  if (remainingMs > 3000) return appText.companionGetReady;
   return '${(remainingMs / 1000).ceil()}';
 }
 
 /// "4s", "1:05" for a span of whole seconds.
 String _span(int seconds) {
-  if (seconds < 60) return '${seconds}s';
+  if (seconds < 60) return appText.secondsShort(seconds);
   final m = seconds ~/ 60;
   final s = (seconds % 60).toString().padLeft(2, '0');
   return '$m:$s';
@@ -47,16 +48,18 @@ String _span(int seconds) {
 /// What to do about being [diffSeconds] off the host (+ = ahead).
 String offsetAdvice(double diffSeconds) {
   final n = diffSeconds.round();
-  if (n == 0) return 'You’re in sync with the host';
-  if (n > 0) return 'You’re ${_span(n)} ahead, pause for ${_span(n)}';
-  return 'You’re ${_span(-n)} behind, skip ahead ${_span(-n)}';
+  if (n == 0) return appText.companionYoureInSyncWithThe;
+  if (n > 0) return appText.companionYoureSpanAheadPauseFor(_span(n));
+  return appText.companionYoureSpanBehindSkipAhead(_span(-n));
 }
 
 /// A member chip's offset: "4s ahead", "2s behind", "in sync".
 String offsetChip(double diffSeconds) {
   final n = diffSeconds.round();
-  if (n == 0) return 'in sync';
-  return n > 0 ? '${_span(n)} ahead' : '${_span(-n)} behind';
+  if (n == 0) return appText.companionInSync;
+  return n > 0
+      ? appText.companionSpanAhead(_span(n))
+      : appText.companionSpanBehind(_span(-n));
 }
 
 /// How far a report is off the room clock at the moment it was made.
@@ -315,11 +318,7 @@ class _CompanionPanelState extends State<CompanionPanel>
     if (!sameTitle()) return;
     if (app == CompanionApp.unknown) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Update this app to open the title from here. Ask the host where to watch.',
-          ),
-        ),
+        SnackBar(content: Text(appText.companionUpdateThisAppToOpen)),
       );
       return;
     }
@@ -335,7 +334,7 @@ class _CompanionPanelState extends State<CompanionPanel>
     if (store != null && await widget.openUrl(store)) return;
     if (!mounted || !sameTitle()) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Couldn’t open ${app.name} on this device')),
+      SnackBar(content: Text(appText.commonCouldntOpenAppOnThis(app.name))),
     );
   }
 
@@ -573,14 +572,19 @@ class _CompanionPanelState extends State<CompanionPanel>
         now - state.refTime < (together ? 1000 : 1500);
     final big = together && remaining > 0
         ? '${(remaining / 1000).ceil()}'
-        : countdownLabel(remaining) ?? (justStarted ? 'Play!' : null);
+        : countdownLabel(remaining) ??
+              (justStarted ? context.text.companionPlay : null);
     final title = state.mediaTitle ?? app.name;
     final place = _prefs.watchPlace;
     final tv = place?.isBigScreen == true;
     // "your TV" or "your laptop": where this viewer presses play.
-    final screen = place == WatchPlace.laptop ? 'your laptop' : 'your TV';
+    final screen = place == WatchPlace.laptop
+        ? context.text.companionYourLaptop
+        : context.text.companionYourTv;
     final player = tv ? screen : app.name;
-    final playIn = tv ? 'on $screen' : 'in ${app.name}';
+    final playIn = tv
+        ? context.text.companionOnScreen(screen)
+        : context.text.companionInApp(app.name);
     final manual = _manual;
     final adjust = !netflix || manual || tv;
     final adjustment = _delta;
@@ -591,57 +595,67 @@ class _CompanionPanelState extends State<CompanionPanel>
         .where((m) => m.id == source.lastChangeBy)
         .firstOrNull;
     final status = state.playing && !calibrated
-        ? 'Matching clocks…'
+        ? context.text.commonMatchingClocks
         : state.playing
-        ? 'Playing'
+        ? context.text.companionPlaying
         : together
         ? watchStatus(source)
         : actor != null && actor.id != source.me?.id
-        ? '${actor.name} set the room time'
-        : 'Paused';
+        ? context.text.roomTimeSetBy(actor.name)
+        : context.text.commonPaused;
 
     String advice() {
       if (state.playing && !calibrated) {
-        return 'Waiting for the room clock before matching playback.';
+        return context.text.companionWaitingForTheRoomClock;
       }
       if (remaining > 0) {
         if (together) {
-          return 'Press play at ${watchDeadline(source)} local time.\n'
-              'Keep $player paused at ${formatClock(room)} until then.';
+          return context.text.companionPressPlayAtTimeLocal(
+            watchDeadline(source),
+            player,
+            formatClock(room),
+          );
         }
-        return 'Press play $playIn when the countdown ends.';
+        return context.text.companionPressPlayWhereWhenThe(playIn);
       }
-      if (justStarted) return 'Press play $playIn now.';
+      if (justStarted) return context.text.companionPressPlayWhereNow(playIn);
       if (adjust && _mine(room) > maxCompanionSeconds) {
-        return 'Choose a time up to 48:00:00.';
+        return context.text.companionChooseATimeUpTo;
       }
       if (adjust && _delta.round() != 0) return offsetAdvice(_delta);
       if (together && !state.playing && !adjust) {
         final mine = source.watchReadiness[source.me?.id];
         if (mine == 'ready') {
-          return 'Press play in Netflix when the countdown ends.';
+          return context.text.companionPressPlayInNetflixWhen;
         }
-        if (mine == 'wait') return 'Pause Netflix here when you’re ready.';
+        if (mine == 'wait') {
+          return context.text.companionPauseNetflixHereWhenYoure;
+        }
         final changed = actor != null && actor.id != source.me?.id
-            ? '${actor.name} set the room time. '
+            ? '${context.text.roomTimeSetBy(actor.name)}. '
             : '';
-        return '${changed}Pause Netflix here, then check in.';
+        return '$changed${context.text.roomPauseAndCheckIn}';
       }
       if (netflix && !adjust && session.isHost) {
         return state.playing
-            ? 'Everyone controls their own Netflix player.'
-            : 'Pause Netflix at ${formatClock(room)}, then count everyone in.';
+            ? context.text.companionEveryoneControlsTheirOwnNetflix
+            : context.text.companionPauseNetflixAtPositionThen(
+                formatClock(room),
+              );
       }
       if (session.isHost) {
         return tv && state.playing
-            ? 'Match “I’m at” to $screen if they differ.'
+            ? context.text.companionMatchImAtToScreen(screen)
             : tv
-            ? 'Match “I’m at” to $screen, then start the countdown.'
-            : 'Match your time, then count everyone in.';
+            ? context.text.companionMatchImAtToScreenThen(screen)
+            : context.text.companionMatchYourTimeThenCount;
       }
       return state.playing
-          ? 'Match $player to the host clock.'
-          : 'Pause $player at ${formatClock(room)}. Wait for the countdown.';
+          ? context.text.companionMatchPlayerToTheHost(player)
+          : context.text.companionPausePlayerAtPositionWait(
+              player,
+              formatClock(room),
+            );
     }
 
     final reports = [
@@ -660,34 +674,40 @@ class _CompanionPanelState extends State<CompanionPanel>
     final ready = _positionReady(source, state);
     final canShare = ready && _mine(room) <= maxCompanionSeconds;
     final reportLabel = session.positionReports.containsKey(session.me?.id)
-        ? 'Share again'
-        : 'I’m here';
+        ? context.text.companionShareAgain
+        : context.text.companionImHere;
 
     Widget reportChip(Member member, PositionReport report) {
       final ageMs = reportTime == null ? -1 : reportTime - report.at;
       final seconds = ageMs ~/ 1000;
       final String age;
       if (seconds < 1) {
-        age = 'just now';
+        age = context.text.commonJustNow;
       } else if (seconds < 60) {
-        age = '${seconds}s ago';
+        age = context.text.companionSecondsSAgo(seconds);
       } else if (seconds < 3600) {
-        age = '${seconds ~/ 60}m ${seconds % 60}s ago';
+        age = context.text.companionMinutesMSecondsSAgo(
+          seconds ~/ 60,
+          seconds % 60,
+        );
       } else {
-        age = '${seconds ~/ 3600}h ${(seconds % 3600) ~/ 60}m ago';
+        age = context.text.companionHoursHMinutesMAgo(
+          seconds ~/ 3600,
+          (seconds % 3600) ~/ 60,
+        );
       }
       final beforeReconnect = _reportsBeforeReconnect.contains(report);
       final old = ageMs < 0 || ageMs >= 30000 || beforeReconnect;
       final when = ageMs < 0
-          ? 'Report time unavailable'
+          ? context.text.companionReportTimeUnavailable
           : beforeReconnect
-          ? 'Before reconnect · $age'
+          ? context.text.companionBeforeReconnectAge(age)
           : old
-          ? 'Older report · $age'
-          : 'Reported $age';
+          ? context.text.companionOlderReportAge(age)
+          : context.text.companionReportedAge(age);
       final offset = reportOffset(report, session.clockForReport(report));
       final label =
-          '${member.id == session.me?.id ? 'You' : member.name} '
+          '${member.id == session.me?.id ? context.text.commonYou : member.name} '
           '${offsetChip(offset)}';
       return _ReportChip(
         name: member.name,
@@ -758,13 +778,15 @@ class _CompanionPanelState extends State<CompanionPanel>
       if (!tv && !openFirst)
         ActionTile(
           icon: Icons.open_in_new_rounded,
-          label: 'Open ${app.name}',
+          label: context.text.commonOpenApp(app.name),
           onTap: open,
         ),
       if (netflix && !tv)
         ActionTile(
           icon: _manual ? Icons.expand_less_rounded : Icons.schedule_rounded,
-          label: _manual ? 'Hide my time' : 'My time',
+          label: _manual
+              ? context.text.companionHideMyTime
+              : context.text.companionMyTime,
           onTap: () => setState(() => _manual = !_manual),
         ),
       if (netflix &&
@@ -772,7 +794,7 @@ class _CompanionPanelState extends State<CompanionPanel>
           (!together || remaining == 0 && !justStarted))
         ActionTile(
           icon: Icons.fast_forward_rounded,
-          label: 'Catch up',
+          label: context.text.companionCatchUp,
           onTap: !canAct
               ? null
               : () {
@@ -784,7 +806,7 @@ class _CompanionPanelState extends State<CompanionPanel>
       if (netflix && source.isHost)
         ActionTile(
           icon: Icons.movie_outlined,
-          label: 'Change title',
+          label: context.text.commonChangeTitle,
           onTap: source.ready && _pendingControl == null
               ? () {
                   if (mounted &&
@@ -830,10 +852,13 @@ class _CompanionPanelState extends State<CompanionPanel>
                       ),
                       Text(
                         !source.ready
-                            ? 'Reconnecting…'
+                            ? context.text.commonReconnecting
                             : tv
-                            ? 'Playing on $screen'
-                            : '$count watching on ${app.name}',
+                            ? context.text.companionPlayingOnScreen(screen)
+                            : context.text.companionCountWatchingOnApp(
+                                count,
+                                app.name,
+                              ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -848,14 +873,14 @@ class _CompanionPanelState extends State<CompanionPanel>
           ),
           if (place != null && !choosing)
             IconButton(
-              tooltip: 'Change where you’re watching',
+              tooltip: context.text.commonChangeWhereYoureWatching,
               onPressed: () => setState(() => _choosingPlace = true),
               color: quiet,
               icon: Icon(place.icon, size: 22),
             ),
           if (netflix)
             IconButton(
-              tooltip: 'Netflix options',
+              tooltip: context.text.companionNetflixOptions,
               onPressed: options,
               color: quiet,
               icon: const Icon(Icons.more_horiz_rounded),
@@ -869,9 +894,11 @@ class _CompanionPanelState extends State<CompanionPanel>
       reading = Text(
         big,
         semanticsLabel: justStarted
-            ? 'Play $playIn now'
+            ? context.text.companionPlayWhereNow(playIn)
             : together
-            ? 'Countdown started. Play at ${watchDeadline(source)} local time.'
+            ? context.text.companionCountdownStartedPlayAtTime(
+                watchDeadline(source),
+              )
             : null,
         key: const ValueKey('countdown'),
         style: SyncRoom.clock(
@@ -895,7 +922,7 @@ class _CompanionPanelState extends State<CompanionPanel>
           ),
           if (setTime)
             Tooltip(
-              message: 'Set starting time',
+              message: context.text.commonSetStartingTime,
               child: TextButton(
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -949,7 +976,7 @@ class _CompanionPanelState extends State<CompanionPanel>
           setState(() => _delta = target - live);
         }),
         if (_mine(room) > maxReportPosition)
-          const HelperText('Times can’t go past 48:00:00.'),
+          HelperText(context.text.companionTimesCantGoPast48),
       ],
     ];
     final controls = [
@@ -997,14 +1024,14 @@ class _CompanionPanelState extends State<CompanionPanel>
               onPressed: canControl
                   ? () => _pause(source, state, cancelCountdown: true)
                   : null,
-              child: const Text('Cancel countdown'),
+              child: Text(context.text.companionCancelCountdown),
             ),
           )
         else if (netflix && state.playing && !adjust)
           FilledButton.tonalIcon(
             onPressed: canControl ? () => _pause(source, state) : null,
             icon: const Icon(Icons.pause_rounded, size: 20),
-            label: const Text('Pause for everyone'),
+            label: Text(context.text.commonPauseForEveryone),
           )
         else
           Row(
@@ -1012,8 +1039,10 @@ class _CompanionPanelState extends State<CompanionPanel>
               Expanded(
                 child: PrimaryPill(
                   label: _mine(room).floor() == 0
-                      ? 'Start 3-2-1'
-                      : 'Start 3-2-1 from ${formatClock(_mine(room))}',
+                      ? context.text.companionStart321
+                      : context.text.companionStart321From(
+                          formatClock(_mine(room)),
+                        ),
                   icon: Icons.timer_outlined,
                   onPressed: !canEdit || !canShare
                       ? null
@@ -1024,7 +1053,7 @@ class _CompanionPanelState extends State<CompanionPanel>
                 const SizedBox(width: 10),
                 GlassIconButton(
                   icon: Icons.pause_rounded,
-                  tooltip: 'Pause for everyone',
+                  tooltip: context.text.commonPauseForEveryone,
                   size: 52,
                   onPressed: canControl ? () => _pause(source, state) : null,
                 ),
@@ -1035,7 +1064,7 @@ class _CompanionPanelState extends State<CompanionPanel>
         gap,
         if (paused || !netflix)
           PrimaryPill(
-            label: 'Open ${app.name}',
+            label: context.text.commonOpenApp(app.name),
             icon: Icons.open_in_new_rounded,
             onPressed: open,
           )
@@ -1043,7 +1072,7 @@ class _CompanionPanelState extends State<CompanionPanel>
           FilledButton.tonalIcon(
             onPressed: open,
             icon: const Icon(Icons.open_in_new_rounded, size: 20),
-            label: Text('Open ${app.name}'),
+            label: Text(context.text.commonOpenApp(app.name)),
           ),
       ],
     ];
@@ -1259,7 +1288,7 @@ class _Stepper extends StatelessWidget {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     final time = Tooltip(
-      message: 'Edit manual time',
+      message: context.text.companionEditManualTime,
       child: InkWell(
         onTap: onEdit,
         borderRadius: BorderRadius.circular(12),
@@ -1270,7 +1299,7 @@ class _Stepper extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Your time in $service',
+                context.text.companionYourTimeInService(service),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: s.onSurfaceVariant,
                 ),
@@ -1300,7 +1329,7 @@ class _Stepper extends StatelessWidget {
     final send = Semantics(
       container: true,
       label: reportLabel,
-      hint: 'Share your adjusted position in the streaming app',
+      hint: context.text.companionShareYourAdjustedPositionIn,
       button: true,
       enabled: onSend != null,
       onTap: onSend,
@@ -1328,7 +1357,10 @@ class _Stepper extends StatelessWidget {
                 send,
               ],
               const SizedBox(height: 10),
-              TimeSteps(onStep: onStep, semantics: 'your manual time'),
+              TimeSteps(
+                onStep: onStep,
+                semantics: context.text.companionYourManualTime,
+              ),
             ],
           );
         },

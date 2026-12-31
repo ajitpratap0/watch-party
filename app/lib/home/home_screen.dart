@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import '../auth/account_feedback.dart';
 import '../friends/friends_screen.dart' show showRoomHistory;
@@ -127,16 +128,16 @@ class _HomeScreenState extends State<HomeScreen> {
     final generation = prefs.accountGeneration;
     final first = widget.userName.trim().split(' ').first;
     final title = widget.isGuest || first.isEmpty
-        ? 'Ready to watch?'
+        ? context.text.homeReadyToWatch
         : rooms.isEmpty
-        ? 'Your first movie night'
-        : 'Movie night, $first?';
+        ? context.text.homeYourFirstMovieNight
+        : context.text.homeMovieNightName(first);
     final welcome = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         CinemaTitle(title),
         const SizedBox(height: 4),
-        Text('Have an invite? Paste the link or enter a code.', style: muted),
+        Text(context.text.homeHaveAnInvitePasteThe, style: muted),
         const SizedBox(height: 18),
         _RoomActions(
           onJoin: () => RoomFlow.askForCode(context, widget.api),
@@ -149,7 +150,7 @@ class _HomeScreenState extends State<HomeScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (rooms.isNotEmpty) ...[
-          _Heading('Recent rooms', 'Edit', () {
+          _Heading(context.text.commonRecentRooms, context.text.commonEdit, () {
             if (prefs.accountGeneration == generation && widget.active) {
               showRoomHistory(context);
             }
@@ -185,7 +186,11 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
         if (rooms.isNotEmpty) const SizedBox(height: 14),
-        _Heading('Your apps', 'Manage', widget.onManageApps),
+        _Heading(
+          context.text.homeYourApps,
+          context.text.homeManage,
+          widget.onManageApps,
+        ),
         _SavedApps(onManage: widget.onManageApps),
         if (widget.isGuest && widget.onLinkGoogle != null) ...[
           const SizedBox(height: SyncRoom.gutterLg),
@@ -195,17 +200,16 @@ class _HomeScreenState extends State<HomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Keep your guest account',
+                  context.text.homeKeepYourGuestAccount,
                   style: theme.textTheme.titleMedium,
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  'Link Google to keep your account. Recent room shortcuts stay on this phone.',
-                  style: muted,
-                ),
+                Text(context.text.homeLinkGoogleToKeepYour, style: muted),
                 const SizedBox(height: SyncRoom.gutterMd),
                 GlassPillButton(
-                  label: _linking ? 'Linking…' : 'Link Google',
+                  label: _linking
+                      ? context.text.homeLinking
+                      : context.text.commonLinkGoogle,
                   onPressed: _linking ? null : _linkGoogle,
                 ),
               ],
@@ -306,7 +310,7 @@ class _SavedApps extends StatelessWidget {
     if (linked.length == 1) {
       final s = theme.colorScheme;
       return Semantics(
-        hint: 'Manage saved apps',
+        hint: context.text.homeManageSavedApps,
         button: true,
         child: GlassCard(
           onTap: onManage,
@@ -327,7 +331,7 @@ class _SavedApps extends StatelessWidget {
                           style: theme.textTheme.titleMedium,
                         ),
                         Text(
-                          'Plays here in Yapcorn',
+                          context.text.commonPlaysHereInYapcorn,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: s.onSurfaceVariant,
                           ),
@@ -340,7 +344,7 @@ class _SavedApps extends StatelessWidget {
               ),
               const SizedBox(height: SyncRoom.gutterMd),
               Text(
-                'Watching in another app? Start a shared countdown and press Play together.',
+                context.text.homeWatchingInAnotherAppStart,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: s.onSurfaceVariant,
                 ),
@@ -438,8 +442,8 @@ class _RoomShortcut extends StatelessWidget {
       button: true,
       enabled: !busy,
       liveRegion: busy,
-      label: busy ? 'Joining $label' : label,
-      hint: busy ? null : 'Preview this recent room',
+      label: busy ? context.text.commonJoiningRoom(label) : label,
+      hint: busy ? null : context.text.homePreviewThisRecentRoom,
       onTap: busy ? null : onTap,
       excludeSemantics: true,
       child: Tooltip(
@@ -512,7 +516,7 @@ class _RoomActions extends StatelessWidget {
     final join = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 52),
       child: PrimaryPill(
-        label: 'Join with code',
+        label: context.text.homeJoinWithCode,
         icon: Icons.confirmation_number_rounded,
         onPressed: onJoin,
       ),
@@ -520,7 +524,7 @@ class _RoomActions extends StatelessWidget {
     final start = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 52),
       child: GlassPillButton(
-        label: 'Start party',
+        label: context.text.homeStartParty,
         icon: Icons.add_rounded,
         onPressed: onStart,
       ),

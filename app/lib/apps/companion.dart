@@ -9,11 +9,13 @@
 /// Mirrors server/src/companion.ts 1:1; keep in step.
 library;
 
+import '../l10n.dart';
+
 class CompanionApp {
   const CompanionApp({
     required this.prefix,
     required this.appId,
-    required this.name,
+    required this._name,
     required this.androidPackage,
     required this.homeUrl,
     this.titleUrl,
@@ -26,7 +28,8 @@ class CompanionApp {
 
   /// Matches `StreamingApp.id`.
   final String appId;
-  final String name;
+  final String _name;
+  String get name => appId == 'unknown' ? appText.roomUnknownApp : _name;
   final String androidPackage;
 
   /// App home, the last resort.
@@ -183,7 +186,7 @@ class CompanionApp {
   static const unknown = CompanionApp(
     prefix: '',
     appId: 'unknown',
-    name: 'the room’s app',
+    name: '',
     androidPackage: '',
     homeUrl: '',
   );

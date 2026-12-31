@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import '../friends/friend_models.dart';
 import '../friends/friends_repository.dart';
@@ -18,15 +19,13 @@ String inviteErrorMessage(ApiException e) {
     code = (jsonDecode(e.body) as Map<String, dynamic>)['error'] as String?;
   } catch (_) {}
   return switch (code) {
-    'push_unavailable' =>
-      'Notifications are unavailable. Share the room link or code.',
-    'rate_limited' =>
-      'You’ve sent a lot of invites. Try again in a few minutes.',
-    'not_friends' => 'Some of them aren’t on your friends list anymore.',
-    'party_ended' => 'This party has ended.',
-    'not_in_party' => 'Join the room to invite friends.',
-    'not_found' => 'This room doesn’t exist anymore.',
-    _ => 'Couldn’t send invites. Try again.',
+    'push_unavailable' => appText.inviteNotificationsAreUnavailableShareThe,
+    'rate_limited' => appText.inviteYouveSentALotOf,
+    'not_friends' => appText.inviteSomeOfThemArentOn,
+    'party_ended' => appText.inviteThisPartyHasEnded,
+    'not_in_party' => appText.inviteJoinTheRoomToInvite,
+    'not_found' => appText.inviteThisRoomDoesntExistAnymore,
+    _ => appText.inviteCouldntSendInvitesTryAgain,
   };
 }
 
@@ -102,18 +101,16 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
       _selected.clear();
       // The server accepts the request before delivering pushes in the
       // background. Acceptance cannot confirm notification delivery.
-      message = n == 1
-          ? 'Invite requested. Delivery isn’t confirmed.'
-          : 'Invites requested for $n friends. Delivery isn’t confirmed.';
+      message = appText.inviteRequested(n);
     } on ApiTimeoutException {
       failed = true;
-      message = 'Couldn’t confirm the invite. Check with your friend or share the room link.';
+      message = appText.inviteCouldntConfirmTheInviteCheck;
     } on ApiException catch (e) {
       failed = true;
       message = inviteErrorMessage(e);
     } catch (_) {
       failed = true;
-      message = 'Couldn’t reach Yapcorn. Try again.';
+      message = appText.commonCouldntReachYapcornTryAgain;
     }
     if (!_current) return;
     setState(() {
@@ -131,14 +128,14 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
     final friends = data?.friends ?? const <Friend>[];
     final Widget body;
     if (data == null && (_repo.loading || _repo.error == null)) {
-      body = const Padding(
+      body = Padding(
         padding: EdgeInsets.all(SyncRoom.gutterLg),
         child: Center(
           child: SizedBox.square(
             dimension: 20,
             child: CircularProgressIndicator(
               strokeWidth: 2,
-              semanticsLabel: 'Loading friends',
+              semanticsLabel: context.text.inviteLoadingFriends,
             ),
           ),
         ),
@@ -150,7 +147,7 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
           Semantics(
             liveRegion: true,
             child: HelperText(
-              'Couldn’t load friends. You can still share the link or code.',
+              context.text.inviteCouldntLoadFriendsYouCan,
               color: s.error,
             ),
           ),
@@ -165,13 +162,13 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
               setState(() {});
             },
             icon: const Icon(Icons.refresh),
-            label: const Text('Retry loading friends'),
+            label: Text(context.text.inviteRetryLoadingFriends),
           ),
         ],
       );
     } else if (friends.isEmpty) {
       body = HelperText(
-        'Add friends on the Friends tab to invite them here.',
+        context.text.inviteAddFriendsOnTheFriends,
         color: s.onSurfaceVariant,
       );
     } else {
@@ -187,9 +184,9 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
                 friend: f,
                 checked: _selected.contains(f.id),
                 note: _inThisRoom(f)
-                    ? 'In this room'
+                    ? context.text.inviteInThisRoom
                     : _invited.contains(f.id)
-                    ? 'Invite requested'
+                    ? context.text.inviteInviteRequested
                     : null,
                 onChanged:
                     _busy ||
@@ -218,7 +215,10 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
       children: [
         Semantics(
           header: true,
-          child: Text('Invite friends', style: theme.textTheme.titleMedium),
+          child: Text(
+            context.text.commonInviteFriends,
+            style: theme.textTheme.titleMedium,
+          ),
         ),
         const SizedBox(height: 4),
         body,
@@ -226,18 +226,14 @@ class _InviteFriendsPanelState extends State<InviteFriendsPanel> {
           Semantics(
             liveRegion: true,
             child: HelperText(
-              _busy ? 'Requesting invitations…' : _message!,
+              _busy ? context.text.inviteRequestingInvitations : _message!,
               color: !_busy && _failed ? s.error : s.primary,
             ),
           ),
         if (friends.isNotEmpty) ...[
           const SizedBox(height: SyncRoom.gutterSm),
           GlassPillButton(
-            label: n == 0
-                ? 'Send invite'
-                : n == 1
-                ? 'Send invite to 1 friend'
-                : 'Send invites to $n friends',
+            label: context.text.inviteSend(n),
             onPressed: n == 0 || _busy ? null : _send,
           ),
         ],

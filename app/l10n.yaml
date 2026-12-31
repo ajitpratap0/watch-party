@@ -1,0 +1,8 @@
+# All text people see. English is the template; see docs/translation.md.
+arb-dir: lib/l10n
+template-arb-file: app_en.arb
+output-localization-file: app_text.dart
+output-class: AppText
+nullable-getter: false
+use-escaping: true
+required-resource-attributes: false

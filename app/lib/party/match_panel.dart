@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../apps/companion.dart';
 import '../apps/streaming_apps.dart';
 import '../prefs/app_prefs.dart';
@@ -19,20 +20,27 @@ import 'tv_mode.dart';
 
 /// "First", "12s behind", "1:05 behind" or "Not set".
 String delayLabel(double? seconds) {
-  if (seconds == null) return 'Not set';
+  if (seconds == null) return appText.matchNotSet;
   final n = seconds.round();
-  if (n == 0) return 'First';
-  if (n < 60) return '${n}s behind';
-  return '${n ~/ 60}:${(n % 60).toString().padLeft(2, '0')} behind';
+  if (n == 0) return appText.matchFirst;
+  if (n < 60) return appText.commonSecondsSBehind(n);
+  return appText.matchMinutesSecondsBehind(
+    n ~/ 60,
+    (n % 60).toString().padLeft(2, '0'),
+  );
 }
 
 /// "Priya", "Priya and Rahul", "Priya, Rahul and 2 others".
 String _names(List<String> names) => switch (names.length) {
   0 => '',
   1 => names[0],
-  2 => '${names[0]} and ${names[1]}',
-  3 => '${names[0]}, ${names[1]} and ${names[2]}',
-  _ => '${names[0]}, ${names[1]} and ${names.length - 2} others',
+  2 => appText.matchFirstAndSecond(names[0], names[1]),
+  3 => appText.matchFirstSecondAndThird(names[0], names[1], names[2]),
+  _ => appText.matchFirstSecondAndCountOthers(
+    names[0],
+    names[1],
+    names.length - 2,
+  ),
 };
 
 class MatchPanel extends StatefulWidget {
@@ -140,7 +148,7 @@ class _MatchPanelState extends State<MatchPanel> {
     if (store != null && await widget.openUrl(store)) return;
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Couldn’t open ${app.name} on this device')),
+      SnackBar(content: Text(appText.commonCouldntOpenAppOnThis(app.name))),
     );
   }
 
@@ -200,8 +208,8 @@ class _MatchPanelState extends State<MatchPanel> {
                   ),
                   Text(
                     session.ready
-                        ? 'Live match · $count watching'
-                        : 'Reconnecting…',
+                        ? context.text.matchLiveMatchCountWatching(count)
+                        : context.text.commonReconnecting,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -214,7 +222,7 @@ class _MatchPanelState extends State<MatchPanel> {
           ),
           if (!choosing)
             IconButton(
-              tooltip: 'Change where you’re watching',
+              tooltip: context.text.commonChangeWhereYoureWatching,
               onPressed: () => setState(() => _choosingPlace = true),
               color: s.onSurfaceVariant,
               icon: Icon(place.icon, size: 22),
@@ -254,7 +262,7 @@ class _MatchPanelState extends State<MatchPanel> {
                           Center(
                             child: GlassPillButton(
                               icon: Icons.open_in_new_rounded,
-                              label: 'Open ${app.name}',
+                              label: context.text.commonOpenApp(app.name),
                               onPressed: session.ready
                                   ? () => _open(app)
                                   : null,
@@ -294,7 +302,7 @@ class _MatchPanelState extends State<MatchPanel> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Your screen',
+                appText.matchYourScreen,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: s.onSurfaceVariant,
                 ),
@@ -312,7 +320,7 @@ class _MatchPanelState extends State<MatchPanel> {
           if (mine != null)
             GlassPillButton(
               icon: _editing ? Icons.check_rounded : Icons.tune_rounded,
-              label: _editing ? 'Done' : 'Change',
+              label: _editing ? appText.commonDone : appText.matchChange,
               onPressed: () => setState(() => _editing = !_editing),
             ),
         ],
@@ -320,17 +328,17 @@ class _MatchPanelState extends State<MatchPanel> {
       const SizedBox(height: 4),
       Text(
         mine == null
-            ? 'Screens show a match seconds apart. Line up, or set your delay, so chat can’t spoil a wicket.'
+            ? appText.matchScreensShowAMatchSeconds
             : wait > 0
-            ? 'Chat and reactions from people ahead of you can wait up to $wait seconds.'
-            : 'Nobody here is ahead of you, so chat shows at once.',
+            ? appText.matchChatAndReactionsFromPeople(wait)
+            : appText.matchNobodyHereIsAheadOf,
         style: quiet,
       ),
       // Once it's set, the space belongs to the chat.
       if (editing) ...[
         const SizedBox(height: 14),
         PrimaryPill(
-          label: 'Line up screens',
+          label: appText.matchLineUpScreens,
           icon: Icons.sports_cricket_rounded,
           onPressed: session.ready && others.isNotEmpty
               ? () => _startLineUp(context)
@@ -339,11 +347,10 @@ class _MatchPanelState extends State<MatchPanel> {
         const SizedBox(height: 10),
         TimeSteps(
           onStep: session.ready ? _step : (_) {},
-          semantics: 'your delay',
+          semantics: appText.matchYourDelay,
         ),
       ],
-      if (others.isEmpty && editing)
-        const HelperText('You can line up once a friend joins.'),
+      if (others.isEmpty && editing) HelperText(appText.matchYouCanLineUpOnce),
       if (others.isNotEmpty) ...[
         const SizedBox(height: 14),
         Wrap(
@@ -364,7 +371,7 @@ class _MatchPanelState extends State<MatchPanel> {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                'Voice is live. ${_names(ahead)} may react before you see it.',
+                appText.matchVoiceIsLiveNamesMay(_names(ahead)),
                 style: theme.textTheme.bodyMedium,
               ),
             ),
@@ -389,7 +396,7 @@ class _MatchPanelState extends State<MatchPanel> {
         header: true,
         liveRegion: true,
         child: Text(
-          'Over ${line.over}, first ball',
+          appText.matchOverOverFirstBall(line.over),
           textAlign: TextAlign.center,
           style: theme.textTheme.headlineSmall,
         ),
@@ -399,7 +406,7 @@ class _MatchPanelState extends State<MatchPanel> {
         const SizedBox(height: 14),
         PrimaryPill(
           key: const ValueKey('line-up-tap'),
-          label: 'It’s bowled',
+          label: appText.matchItsBowled,
           large: true,
           onPressed: session.ready ? () => _tap(line) : null,
         ),
@@ -408,10 +415,10 @@ class _MatchPanelState extends State<MatchPanel> {
       const SizedBox(height: 4),
       Text(
         !tapped
-            ? 'Tap the moment it’s bowled on your own screen. Don’t go by what others say.'
+            ? appText.matchTapTheMomentItsBowled
             : waiting.isEmpty
-            ? 'Got it.'
-            : 'Got it. Still to tap: ${waiting.join(', ')}',
+            ? appText.matchGotIt
+            : appText.matchGotItStillToTap(waiting.join(', ')),
         textAlign: TextAlign.center,
         style: quiet,
       ),
@@ -419,7 +426,9 @@ class _MatchPanelState extends State<MatchPanel> {
         const SizedBox(height: 8),
         TextButton(
           onPressed: session.ready ? session.stopLineUp : null,
-          child: Text(tapped ? 'Finish without them' : 'Cancel'),
+          child: Text(
+            tapped ? appText.matchFinishWithoutThem : appText.commonCancel,
+          ),
         ),
       ],
     ];
@@ -518,7 +527,7 @@ class _LineUpBarState extends State<LineUpBar> {
               child: Semantics(
                 liveRegion: true,
                 child: Text(
-                  'Over ${line.over}, first ball',
+                  context.text.matchOverOverFirstBall(line.over),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall,
@@ -535,7 +544,7 @@ class _LineUpBarState extends State<LineUpBar> {
                       setState(() => _tapped = line.id);
                     }
                   : null,
-              child: const Text('It’s bowled'),
+              child: Text(context.text.matchItsBowled),
             ),
           ],
         ),
@@ -570,36 +579,32 @@ class _LineUpSheetState extends State<_LineUpSheet> {
     return SheetBody(
       children: [
         SheetHeader(
-          'Line up screens',
-          note:
-              'Everyone taps when they see the same ball. Pick an over that '
-              'hasn’t started on anyone’s screen.',
+          context.text.matchLineUpScreens,
+          note: context.text.matchEveryoneTapsWhenTheySee,
           onClose: () => Navigator.maybePop(context),
         ),
         const SizedBox(height: 18),
         Row(
           children: [
-            step(-1, Icons.remove_rounded, 'Earlier over'),
+            step(-1, Icons.remove_rounded, context.text.matchEarlierOver),
             Expanded(
               child: Semantics(
                 liveRegion: true,
                 child: Text(
-                  'Over $_over',
+                  context.text.matchOverOver(_over),
                   textAlign: TextAlign.center,
                   style: theme.textTheme.headlineMedium,
                 ),
               ),
             ),
-            step(1, Icons.add_rounded, 'Later over'),
+            step(1, Icons.add_rounded, context.text.matchLaterOver),
           ],
         ),
         const SizedBox(height: 14),
-        const HelperText(
-          'This is close, not exact. Feeds drift, so line up again after a break or if someone reloads.',
-        ),
+        HelperText(context.text.matchThisIsCloseNotExact),
         const SizedBox(height: 18),
         PrimaryPill(
-          label: 'Ask everyone to tap',
+          label: context.text.matchAskEveryoneToTap,
           onPressed: () => Navigator.pop(context, _over),
         ),
       ],

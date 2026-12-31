@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../l10n.dart';
 import '../build_config.dart';
 import '../friends/friend_models.dart';
 import '../sync/protocol.dart' show Member, RoomClosedException, RoomClosure;
@@ -30,8 +31,7 @@ class ApiException implements Exception {
 /// have reached the server, so callers must not retry it automatically.
 class ApiTimeoutException implements Exception {
   @override
-  String toString() =>
-      'The request timed out. Check your connection and try again.';
+  String toString() => appText.errorTheRequestTimedOutCheck;
 }
 
 class PartyInfo {

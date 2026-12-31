@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n.dart';
 import '../apps/app_region.dart';
 import '../apps/streaming_apps.dart';
 import 'pending_creation.dart';
@@ -16,12 +17,17 @@ class RecentRoom {
 
 /// Where this person watches titles that play outside Yapcorn.
 enum WatchPlace {
-  phone('This phone', Icons.smartphone_rounded),
-  tv('TV', Icons.tv_rounded),
-  laptop('Laptop', Icons.laptop_rounded);
+  phone(Icons.smartphone_rounded),
+  tv(Icons.tv_rounded),
+  laptop(Icons.laptop_rounded);
 
-  const WatchPlace(this.label, this.icon);
-  final String label;
+  const WatchPlace(this.icon);
+
+  String get label => switch (this) {
+    phone => appText.placePhone,
+    tv => appText.placeTv,
+    laptop => appText.placeLaptop,
+  };
   final IconData icon;
 
   /// The phone is only the room; another screen plays the title.
@@ -288,7 +294,13 @@ class AppPrefs extends ChangeNotifier {
   /// Same label on Home and Friends, without exposing a room's private code.
   String recentRoomLabel(RecentRoom room) {
     // Keep the former "New party" cue stable alongside both Home actions.
-    const reserved = {'New party', 'Start party', 'Join with code'};
+    final reserved = {
+      'New party',
+      'Start party',
+      'Join with code',
+      appText.homeStartParty,
+      appText.homeJoinWithCode,
+    };
     // Sorting makes collision resolution independent of recency and restart.
     final used = {...reserved, ..._recent.map((r) => r.title)};
     final rooms = [..._recent]..sort((a, b) => a.code.compareTo(b.code));

@@ -111,8 +111,8 @@ object RoomChat {
             manager.createNotificationChannel(
                 // High importance lets a message appear over the film. It stays
                 // silent, so chat never talks over the dialogue.
-                NotificationChannel(CHANNEL_ID, "Room chat", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Messages while you watch in another app"
+                NotificationChannel(CHANNEL_ID, context.getString(R.string.chat_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = context.getString(R.string.chat_channel_about)
                     setSound(null, null)
                     enableVibration(false)
                 },
@@ -154,11 +154,11 @@ object RoomChat {
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
             @Suppress("DEPRECATION")
-            return Notification.MessagingStyle("You").setConversationTitle(room).also { style ->
+            return Notification.MessagingStyle(context.getString(R.string.chat_you)).setConversationTitle(room).also { style ->
                 for (line in lines) style.addMessage(line.text, line.at, if (line.mine) null else line.name)
             }
         }
-        val style = Notification.MessagingStyle(Person.Builder().setName("You").build())
+        val style = Notification.MessagingStyle(Person.Builder().setName(context.getString(R.string.chat_you)).build())
             .setConversationTitle(room)
             .setGroupConversation(true)
         for (line in lines) {
@@ -174,7 +174,7 @@ object RoomChat {
         val pending = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutable())
         val input = RemoteInput.Builder(REPLY_KEY).setLabel(context.getString(R.string.chat_hint)).build()
         return Notification.Action.Builder(
-            Icon.createWithResource(context, R.drawable.ic_stat_chat), "Reply", pending,
+            Icon.createWithResource(context, R.drawable.ic_stat_chat), context.getString(R.string.chat_reply), pending,
         ).addRemoteInput(input).build()
     }
 

@@ -6,6 +6,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import '../auth/account_feedback.dart';
 import '../auth/auth_service.dart';
@@ -86,15 +87,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final ok = await confirmSafety(
       context,
-      title: 'Delete your account?',
-      body:
-          'Your name, friends, blocked people and the rooms you created are '
-          'deleted now, and those rooms end for everyone in them. '
-          'This can’t be undone.\n\n'
-          'Reports about you or by you are kept for a limited time, as the '
-          'Privacy Policy explains.'
-          '${user.isAnonymous ? '' : '\n\nGoogle will ask you to confirm it’s you.'}',
-      action: 'Delete account',
+      title: appText.profileDeleteYourAccount,
+      body: [
+        appText.deleteAccountBody,
+        if (!user.isAnonymous) appText.deleteAccountGoogle,
+      ].join('\n\n'),
+      action: appText.profileDeleteAccount,
     );
     if (!ok || !mounted) return;
     bool? removed;
@@ -111,7 +109,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            removed! ? 'Your account is deleted.' : 'Your Yapcorn data is deleted, but the sign-in record couldn’t be removed.',
+            removed!
+                ? appText.profileYourAccountIsDeleted
+                : appText.profileYourYapcornDataIsDeleted,
           ),
         ),
       );
@@ -143,8 +143,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           how: user == null
               ? ''
               : user.isAnonymous
-              ? 'Guest'
-              : (user.email ?? 'Google account'),
+              ? context.text.commonGuest
+              : (user.email ?? context.text.profileGoogleAccount),
           isGuest: user?.isAnonymous ?? false,
           busy: _busy,
           error: _error,
@@ -208,7 +208,7 @@ class ProfileView extends StatelessWidget {
         MediaQuery.sizeOf(context).width >= 340 &&
         MediaQuery.textScalerOf(context).scale(14) <= 18;
     final edit = GlassPillButton(
-      label: 'Edit',
+      label: context.text.commonEdit,
       icon: Icons.edit_rounded,
       onPressed: busy ? null : onEdit,
     );
@@ -217,7 +217,10 @@ class ProfileView extends StatelessWidget {
       body: AmbientBackdrop(
         child: Column(
           children: [
-            const SafeArea(bottom: false, child: BackTitle('Profile')),
+            SafeArea(
+              bottom: false,
+              child: BackTitle(context.text.profileProfile),
+            ),
             if (busy) const LinearProgressIndicator(),
             if (error != null)
               Semantics(
@@ -247,12 +250,14 @@ class ProfileView extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              name.isEmpty ? 'No name yet' : name,
+                              name.isEmpty
+                                  ? context.text.profileNoNameYet
+                                  : name,
                               style: theme.textTheme.headlineMedium,
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '$how\n$apps ${apps == 1 ? 'app' : 'apps'} saved',
+                              '$how\n${context.text.profileAppsSaved(apps)}',
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: scheme.onSurfaceVariant,
                               ),
@@ -274,7 +279,7 @@ class ProfileView extends StatelessWidget {
                     const SizedBox(height: SyncRoom.gutterLg),
                     FilledButton.icon(
                       icon: const Icon(Icons.link_rounded),
-                      label: const Text('Link Google'),
+                      label: Text(context.text.commonLinkGoogle),
                       onPressed: busy ? null : onLinkGoogle,
                     ),
                   ],
@@ -282,42 +287,45 @@ class ProfileView extends StatelessWidget {
                     const SizedBox(height: 12),
                     Text(
                       !AuthService.googleAvailable
-                          ? 'This beta uses guest accounts. Save your room links before signing out or switching devices.'
-                          : 'Link Google to keep your account when you switch devices. Recent rooms stay on this phone. Save your room links before switching.',
+                          ? context.text.profileThisBetaUsesGuestAccounts
+                          : context.text.profileLinkGoogleToKeepYour,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
                   ],
                   const SizedBox(height: SyncRoom.section),
-                  const SectionHeader('Watch party defaults'),
+                  SectionHeader(context.text.profileWatchPartyDefaults),
                   GroupCard(
                     indent: 70,
                     children: [
                       ToggleRow(
                         icon: Icons.mic_off_rounded,
-                        title: 'Join rooms muted',
-                        subtitle: 'Keep your mic off until you tap unmute',
+                        title: context.text.profileJoinRoomsMuted,
+                        subtitle: context.text.profileKeepYourMicOffUntil,
                         value: prefs.joinMuted,
                         onChanged: prefs.setJoinMuted,
                       ),
-                      const ListRow(
+                      ListRow(
                         leading: IconTile(Icons.sync_rounded),
-                        title: 'Automatic sync',
-                        subtitle:
-                            'Playback catches up automatically when it drifts by more than ${DriftPolicy.defaultSeekThreshold}s.',
+                        title: context.text.profileAutomaticSync,
+                        subtitle: context.text
+                            .profilePlaybackCatchesUpAutomaticallyWhen(
+                              DriftPolicy.defaultSeekThreshold,
+                            ),
                       ),
                     ],
                   ),
                   const SizedBox(height: SyncRoom.section),
-                  const SectionHeader('Notifications'),
+                  SectionHeader(context.text.profileNotifications),
                   if (androidBeta)
-                    const GroupCard(
+                    GroupCard(
                       children: [
                         ListRow(
                           leading: IconTile(Icons.notifications_off_rounded),
-                          title: 'Invite notifications are off in this beta',
-                          subtitle: 'Use a room link or code to join.',
+                          title:
+                              context.text.profileInviteNotificationsAreOffIn,
+                          subtitle: context.text.profileUseARoomLinkOr,
                         ),
                       ],
                     )
@@ -331,15 +339,17 @@ class ProfileView extends StatelessWidget {
                         liveRegion: true,
                         child: Column(
                           children: [
-                            const Text(
-                              'Couldn’t confirm sharing is off. Previous settings may return after restart.',
+                            Text(
+                              context.text.profileCouldntConfirmSharingIsOff,
                             ),
                             TextButton(
                               onPressed: () => telemetry.change(
                                 analytics: false,
                                 diagnostics: false,
                               ),
-                              child: const Text('Retry turning off sharing'),
+                              child: Text(
+                                context.text.profileRetryTurningOffSharing,
+                              ),
                             ),
                           ],
                         ),
@@ -354,12 +364,12 @@ class ProfileView extends StatelessWidget {
                       ),
                   ],
                   const SizedBox(height: SyncRoom.section),
-                  const SectionHeader('Privacy and safety'),
+                  SectionHeader(context.text.profilePrivacyAndSafety),
                   GroupCard(
                     children: [
                       ListRow(
                         leading: const IconTile(Icons.block_rounded),
-                        title: 'Blocked people',
+                        title: context.text.commonBlockedPeople,
                         trailing: Icon(
                           Icons.chevron_right_rounded,
                           color: scheme.onSurfaceVariant,
@@ -373,14 +383,14 @@ class ProfileView extends StatelessWidget {
                     children: [
                       ListRow(
                         leading: const IconTile(Icons.logout_rounded),
-                        title: 'Sign out',
+                        title: context.text.profileSignOut,
                         onTap: busy ? null : onSignOut,
                       ),
                     ],
                   ),
                   const SizedBox(height: SyncRoom.gutterMd),
                   DangerButton(
-                    label: 'Delete account',
+                    label: context.text.profileDeleteAccount,
                     onPressed: busy ? null : onDelete,
                   ),
                 ],
@@ -462,34 +472,32 @@ class _NotificationSettingsState extends State<_NotificationSettings>
   }
 
   String get _label {
-    if (_checking) return 'Checking notification permission…';
+    if (_checking) return appText.profileCheckingNotificationPermission;
     return switch (_status) {
-      AuthorizationStatus.authorized => 'Allowed on this phone',
-      AuthorizationStatus.provisional => 'Allowed quietly on this phone',
-      AuthorizationStatus.denied ||
-      AuthorizationStatus.deniedPermanently => 'Not allowed on this phone',
-      AuthorizationStatus.notDetermined => 'Permission not decided',
-      null => 'Notification status unavailable',
+      AuthorizationStatus.authorized => appText.profileAllowedOnThisPhone,
+      AuthorizationStatus.provisional =>
+        appText.profileAllowedQuietlyOnThisPhone,
+      AuthorizationStatus.denied || AuthorizationStatus.deniedPermanently =>
+        appText.profileNotAllowedOnThisPhone,
+      AuthorizationStatus.notDetermined => appText.profilePermissionNotDecided,
+      null => appText.profileNotificationStatusUnavailable,
     };
   }
 
   Future<void> _settingsHelp() => showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Notification settings'),
+      title: Text(context.text.profileNotificationSettings),
       scrollable: true,
       content: Text(
         defaultTargetPlatform == TargetPlatform.android
-            ? 'Open your phone’s Settings → Apps → Yapcorn → Notifications. '
-                  'Your phone may call this App notifications. '
-                  'Return here to refresh the permission status.'
-            : 'Open Settings → Notifications → Yapcorn to change permission. '
-                  'Return here to refresh the permission status.',
+            ? context.text.profileOpenYourPhonesSettingsApps
+            : context.text.profileOpenSettingsNotificationsYapcornTo,
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Done'),
+          child: Text(context.text.commonDone),
         ),
       ],
     ),
@@ -513,7 +521,10 @@ class _NotificationSettingsState extends State<_NotificationSettings>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Room invites', style: theme.textTheme.titleMedium),
+                Text(
+                  context.text.profileRoomInvites,
+                  style: theme.textTheme.titleMedium,
+                ),
                 const SizedBox(height: 2),
                 Semantics(
                   liveRegion: true,
@@ -521,8 +532,7 @@ class _NotificationSettingsState extends State<_NotificationSettings>
                 ),
                 const SizedBox(height: SyncRoom.gutterSm),
                 Text(
-                  'Permission does not confirm delivery of an invite. '
-                  'Invite codes and links still work.',
+                  context.text.profilePermissionDoesNotConfirmDelivery,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -531,10 +541,13 @@ class _NotificationSettingsState extends State<_NotificationSettings>
                   Wrap(
                     children: [
                       if (hasSettingsPath)
-                        _TextLink('Notification settings', _settingsHelp),
+                        _TextLink(
+                          context.text.profileNotificationSettings,
+                          _settingsHelp,
+                        ),
                       if (_push != null)
                         _TextLink(
-                          'Refresh status',
+                          context.text.profileRefreshStatus,
                           _checking ? null : _refresh,
                         ),
                     ],
@@ -617,14 +630,14 @@ class _NameDialogState extends State<_NameDialog> {
                 240) ...[
               ExcludeSemantics(
                 child: Text(
-                  'Your name',
+                  context.text.profileYourName,
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
               ),
               const SizedBox(height: SyncRoom.gutterMd),
             ],
             Semantics(
-              label: 'Your name',
+              label: context.text.profileYourName,
               child: TextField(
                 controller: _controller,
                 autofocus: true,
@@ -639,8 +652,8 @@ class _NameDialogState extends State<_NameDialog> {
                 },
                 decoration: InputDecoration(
                   fillColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-                  hintText: 'Name your crew sees',
-                  errorText: _missing ? 'Enter a name' : null,
+                  hintText: context.text.profileNameYourCrewSees,
+                  errorText: _missing ? context.text.profileEnterAName : null,
                   errorMaxLines: 2,
                 ),
               ),
@@ -655,9 +668,12 @@ class _NameDialogState extends State<_NameDialog> {
                   onPressed: () {
                     if (_current) Navigator.of(context).pop();
                   },
-                  child: const Text('Cancel'),
+                  child: Text(context.text.commonCancel),
                 ),
-                FilledButton(onPressed: _save, child: const Text('Save')),
+                FilledButton(
+                  onPressed: _save,
+                  child: Text(context.text.profileSave),
+                ),
               ],
             ),
           ],

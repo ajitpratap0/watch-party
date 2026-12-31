@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../l10n.dart';
 import '../links/invite_links.dart' show inviteBase;
 
 /// Shown before anyone can sign in, and so before they can chat or join.
@@ -21,7 +22,7 @@ class TermsNotice extends StatelessWidget {
     }
     if (!opened && messenger.mounted) {
       messenger.showSnackBar(
-        const SnackBar(content: Text('Couldn’t open the page.')),
+        SnackBar(content: Text(appText.termsNoticeCouldntOpenThePage)),
       );
     }
   }
@@ -30,16 +31,12 @@ class TermsNotice extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(
-        'By continuing, you confirm you’re 18 or over and agree to the '
-        'Terms and Privacy Policy.',
-        style: style,
-      ),
+      Text(context.text.termsNoticeByContinuingYouConfirmYoure, style: style),
       Wrap(
         children: [
-          for (final (label, path) in const [
-            ('Read the Terms', '/terms'),
-            ('Read the Privacy Policy', '/privacy'),
+          for (final (label, path) in [
+            (context.text.termsNoticeReadTheTerms, '/terms'),
+            (context.text.termsNoticeReadThePrivacyPolicy, '/privacy'),
           ])
             TextButton(
               style: TextButton.styleFrom(

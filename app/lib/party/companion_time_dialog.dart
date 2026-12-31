@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../theme/syncroom.dart';
 import 'companion_time.dart';
 
@@ -31,11 +32,14 @@ class _CompanionTimeDialogState extends State<CompanionTimeDialog> {
           children: [
             Semantics(
               header: true,
-              child: Text('Your time', style: theme.textTheme.headlineSmall),
+              child: Text(
+                context.text.catchUpYourTime,
+                style: theme.textTheme.headlineSmall,
+              ),
             ),
             const SizedBox(height: 8),
             Text(
-              'Type it as 4218, 42:18 or 1:02:03. Only you see this until you share it.',
+              context.text.catchUpTypeItAs421842,
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -47,8 +51,8 @@ class _CompanionTimeDialogState extends State<CompanionTimeDialog> {
               textInputAction: TextInputAction.done,
               enableSuggestions: false,
               autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Elapsed time',
+              decoration: InputDecoration(
+                labelText: context.text.catchUpElapsedTime,
                 hintText: '42:18',
               ),
               onChanged: (text) => setState(() => _input = text),
@@ -59,10 +63,12 @@ class _CompanionTimeDialogState extends State<CompanionTimeDialog> {
               liveRegion: true,
               child: Text(
                 seconds != null
-                    ? 'Preview ${formatClock(seconds.toDouble())}'
+                    ? context.text.catchUpPreviewPosition(
+                        formatClock(seconds.toDouble()),
+                      )
                     : invalid
-                    ? 'Use minutes and seconds from 00 to 59. Maximum 48:00:00.'
-                    : 'Maximum 48:00:00',
+                    ? context.text.catchUpUseMinutesAndSecondsFrom
+                    : context.text.catchUpMaximum480000,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: invalid
                       ? theme.colorScheme.error
@@ -83,7 +89,7 @@ class _CompanionTimeDialogState extends State<CompanionTimeDialog> {
                       Navigator.of(context).pop();
                     }
                   },
-                  child: const Text('Cancel'),
+                  child: Text(context.text.commonCancel),
                 ),
                 FilledButton(
                   onPressed: seconds == null
@@ -94,7 +100,7 @@ class _CompanionTimeDialogState extends State<CompanionTimeDialog> {
                             widget.onConfirm(seconds);
                           }
                         },
-                  child: const Text('Use time'),
+                  child: Text(context.text.catchUpUseTime),
                 ),
               ],
             ),

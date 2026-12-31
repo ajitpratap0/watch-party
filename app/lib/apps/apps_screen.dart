@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../prefs/app_prefs.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
@@ -36,7 +37,7 @@ class _AppsScreenState extends State<AppsScreen> {
     final saved = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SectionHeader('Saved on this phone'),
+        SectionHeader(context.text.appsSavedOnThisPhone),
         GroupCard(
           children: [
             for (final app in linked)
@@ -52,7 +53,7 @@ class _AppsScreenState extends State<AppsScreen> {
           children: [
             ListRow(
               leading: const IconTile(Icons.public_rounded),
-              title: 'Show apps for',
+              title: context.text.appsShowAppsFor,
               subtitle: region.label,
               trailing: Icon(
                 Icons.chevron_right_rounded,
@@ -64,8 +65,8 @@ class _AppsScreenState extends State<AppsScreen> {
         ),
         const SizedBox(height: SyncRoom.section),
         for (final (title, apps) in [
-          ('More apps to save', available),
-          ('Popular in other countries', elsewhere),
+          (context.text.appsMoreAppsToSave, available),
+          (context.text.appsPopularInOtherCountries, elsewhere),
         ])
           if (apps.isNotEmpty) ...[
             SectionHeader(title),
@@ -80,7 +81,7 @@ class _AppsScreenState extends State<AppsScreen> {
           ],
         const SizedBox(height: SyncRoom.gutterMd),
         Text(
-          'Save a shortcut on this phone without connecting a streaming account. Each person needs their own subscription where required.',
+          context.text.appsSaveAShortcutOnThis,
           style: note?.copyWith(fontSize: 13, height: 1.4),
         ),
       ],
@@ -94,10 +95,7 @@ class _AppsScreenState extends State<AppsScreen> {
         return ListView(
           padding: EdgeInsets.fromLTRB(margin, 4, margin, SyncRoom.gutterXl),
           children: [
-            Text(
-              'YouTube plays here. For other services, use the shared countdown and press Play in your own app.',
-              style: note,
-            ),
+            Text(context.text.appsYoutubePlaysHereForOther, style: note),
             const SizedBox(height: SyncRoom.section),
             if (wide)
               Row(
@@ -115,7 +113,7 @@ class _AppsScreenState extends State<AppsScreen> {
             ],
             const SizedBox(height: SyncRoom.gutterLg),
             Text(
-              'Yapcorn never asks for your streaming passwords.',
+              context.text.appsYapcornNeverAsksForYour,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: s.onSurfaceVariant,
               ),
@@ -139,13 +137,13 @@ class _AppRow extends StatelessWidget {
     final s = theme.colorScheme;
     final stacked = MediaQuery.textScalerOf(context).scale(14) > 21;
     final subtitle = app.playsInApp
-        ? 'Plays inside Yapcorn'
+        ? context.text.appsPlaysInsideYapcorn
         : saved
-        ? 'Play in your own app'
-        : 'Save a shortcut';
+        ? context.text.appsPlayInYourOwnApp
+        : context.text.appsSaveAShortcut;
     final action = saved
-        ? 'Remove ${app.name} from saved apps'
-        : 'Save ${app.name} on this phone';
+        ? context.text.appsRemoveAppFromSavedApps(app.name)
+        : context.text.appsSaveAppOnThisPhone(app.name);
     final row = Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 6, 10),
       child: Row(
@@ -210,9 +208,9 @@ Future<void> showAppRegionSheet(BuildContext context) {
     useSafeArea: true,
     builder: (context) => SheetBody(
       children: [
-        const SheetHeader(
-          'Show apps for',
-          note: 'Apps used there are listed first. You can still pick any app.',
+        SheetHeader(
+          context.text.appsShowAppsFor,
+          note: context.text.appsAppsUsedThereAreListed,
         ),
         const SizedBox(height: 16),
         GroupCard(

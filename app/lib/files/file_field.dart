@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../theme/syncroom.dart';
 import '../ui/glass.dart';
 import 'file_player.dart';
@@ -67,15 +68,17 @@ class _FileFieldState extends State<FileField> {
             ListRow(
               leading: const IconTile(Icons.video_file_outlined),
               title: _checking
-                  ? 'Checking the video…'
+                  ? context.text.fileCheckingTheVideo
                   : video == null
-                  ? 'Choose a video'
+                  ? context.text.fileChooseAVideo
                   : video.name.isEmpty
-                  ? 'Your video'
+                  ? context.text.fileYourVideo
                   : video.name,
               subtitle: video == null
-                  ? 'From this phone'
-                  : '${formatClock(video.length.inMilliseconds / 1000)} · Tap to change',
+                  ? context.text.fileFromThisPhone
+                  : context.text.fileLengthTapToChange(
+                      formatClock(video.length.inMilliseconds / 1000),
+                    ),
               trailing: _checking
                   ? const SizedBox.square(
                       dimension: 20,
@@ -94,17 +97,14 @@ class _FileFieldState extends State<FileField> {
               color: Theme.of(context).colorScheme.error,
             ),
           ),
-        const HelperText(
-          'Friends open their own copy of the same video. Files stay on each '
-          'phone; the room shares only the name, length and timing.',
-        ),
+        HelperText(context.text.fileFriendsOpenTheirOwnCopy),
         if (video != null) ...[
           const SizedBox(height: 18),
           GlassField(
             controller: widget.title,
             enabled: widget.enabled,
-            label: 'What are you watching?',
-            hint: 'e.g. Our holiday film',
+            label: context.text.commonWhatAreYouWatching,
+            hint: context.text.fileEGOurHolidayFilm,
             icon: Icons.movie_outlined,
             textInputAction: TextInputAction.next,
             textCapitalization: TextCapitalization.sentences,

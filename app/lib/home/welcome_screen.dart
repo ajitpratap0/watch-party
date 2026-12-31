@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import '../auth/account_feedback.dart';
 import '../auth/auth_service.dart';
@@ -42,8 +43,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       setState(() {
         _failed = _SignIn.guest;
         _error = name.isEmpty
-            ? 'Enter a name first'
-            : 'Use a name with 40 characters or fewer';
+            ? appText.welcomeEnterANameFirst
+            : appText.welcomeUseANameWith40;
       });
       _nameFocus.requestFocus();
       _revealError();
@@ -102,12 +103,16 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         CinemaTitle(
-          large ? 'Watch together' : 'A movie night,\nwherever you are.',
+          large
+              ? context.text.commonWatchTogether
+              : context.text.welcomeAMovieNightWhereverYou,
           welcome: true,
         ),
         const SizedBox(height: 10),
         Text(
-          large ? 'Guests can join with a code or invite.' : 'Watch YouTube here or count down to Play in your streaming apps. Guests can join with a code or invite.',
+          large
+              ? context.text.welcomeGuestsCanJoinWithA
+              : context.text.welcomeWatchYoutubeHereOrCount,
           style: muted,
         ),
         const SizedBox(height: 14),
@@ -118,17 +123,14 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         if (AuthService.googleAvailable)
           PrimaryPill(
             icon: Icons.account_circle_outlined,
-            label: 'Continue with Google',
+            label: context.text.welcomeContinueWithGoogle,
             busy: _busy == _SignIn.google,
             onPressed: _busy != null
                 ? null
                 : () => _run(_SignIn.google, widget.auth.signInWithGoogle),
           )
         else
-          Text(
-            'Continue as a guest in this beta. Google sign-in is unavailable.',
-            style: muted,
-          ),
+          Text(context.text.welcomeContinueAsAGuestIn, style: muted),
         if (_failed == _SignIn.google) _feedbackText(s.error),
         const SizedBox(height: 16),
         LayoutBuilder(
@@ -141,7 +143,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Text(
-                    'or join as a guest',
+                    context.text.welcomeOrJoinAsAGuest,
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: s.onSurfaceVariant,
@@ -169,8 +171,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               });
             }
           },
-          decoration: const InputDecoration(
-            labelText: 'Guest name',
+          decoration: InputDecoration(
+            labelText: context.text.welcomeGuestName,
             prefixIcon: Icon(Icons.person_rounded, size: 20),
           ),
         ),
@@ -178,15 +180,18 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         const SizedBox(height: 12),
         OutlinedButton.icon(
           icon: _busy == _SignIn.guest
-              ? const SizedBox.square(
+              ? SizedBox.square(
                   dimension: 18,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    semanticsLabel: 'Starting guest session',
+                    semanticsLabel: context.text.welcomeStartingGuestSession,
                   ),
                 )
               : const Icon(Icons.arrow_forward_rounded),
-          label: const Text('Continue as guest', textAlign: TextAlign.center),
+          label: Text(
+            context.text.welcomeContinueAsGuest,
+            textAlign: TextAlign.center,
+          ),
           style: OutlinedButton.styleFrom(
             minimumSize: const Size(0, 52),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -195,7 +200,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         ),
         const SizedBox(height: 16),
         Text(
-          'Guests can host and join. Recent rooms stay on this phone and may be lost if you sign out or reinstall.',
+          context.text.welcomeGuestsCanHostAndJoin,
           textAlign: TextAlign.center,
           style: theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant),
         ),

@@ -2,6 +2,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
+import '../l10n.dart';
 import 'local_video.dart';
 
 /// Why a file can't be watched here, in words for the person.
@@ -55,7 +56,7 @@ class FileAccess {
     try {
       file = await picker.pick();
     } on PlatformException {
-      throw const FilePlayerException('This phone has no file picker to open.');
+      throw FilePlayerException(appText.fileThisPhoneHasNoFile);
     }
     if (file == null) return null;
     onPicked?.call();
@@ -67,7 +68,7 @@ class FileAccess {
         name: file.name,
         length: trial.length,
       );
-      if (!video.usable) throw const FilePlayerException(_cannotPlay);
+      if (!video.usable) throw FilePlayerException(_cannotPlay);
       return video;
     } finally {
       await trial.close();
@@ -92,7 +93,7 @@ class FileAccessScope extends InheritedWidget {
   bool updateShouldNotify(FileAccessScope oldWidget) => false;
 }
 
-const _cannotPlay = 'This phone can’t play that file. Try an MP4 copy.';
+String get _cannotPlay => appText.fileThisPhoneCantPlayThat;
 
 class PhoneFilePlayer implements FilePlayer {
   PhoneFilePlayer(Uri uri)
@@ -114,10 +115,10 @@ class PhoneFilePlayer implements FilePlayer {
     try {
       await _video.initialize().timeout(const Duration(seconds: 20));
     } catch (_) {
-      throw const FilePlayerException(_cannotPlay);
+      throw FilePlayerException(_cannotPlay);
     }
     // Sound alone means the picture's format isn't supported.
-    if (_video.value.size.isEmpty) throw const FilePlayerException(_cannotPlay);
+    if (_video.value.size.isEmpty) throw FilePlayerException(_cannotPlay);
     try {
       final tracks = await _video.getAudioTracks();
       _silent = tracks.isNotEmpty && !tracks.any((track) => track.isSelected);

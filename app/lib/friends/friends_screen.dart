@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../api/api_client.dart';
 import '../party/account_room_guard.dart';
 import '../party/room_flow.dart';
@@ -37,12 +38,12 @@ void showRoomHistory(BuildContext context) {
             shrinkWrap: true,
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
             children: [
-              const SheetHeader(
-                'Recent rooms',
-                note: 'Forgetting a room only removes it from this phone.',
+              SheetHeader(
+                context.text.commonRecentRooms,
+                note: context.text.friendsForgettingARoomOnlyRemoves,
               ),
               const SizedBox(height: SyncRoom.gutterSm),
-              if (rooms.isEmpty) const Text('No recent rooms on this phone.'),
+              if (rooms.isEmpty) Text(context.text.friendsNoRecentRoomsOnThis),
               for (final room in rooms)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -51,7 +52,9 @@ void showRoomHistory(BuildContext context) {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   trailing: IconButton(
-                    tooltip: 'Forget ${prefs.recentRoomLabel(room)}',
+                    tooltip: context.text.friendsForgetRoom(
+                      prefs.recentRoomLabel(room),
+                    ),
                     onPressed: () =>
                         _forgetShortcut(context, prefs, room, generation),
                     icon: const Icon(Icons.delete_outline_rounded),
@@ -87,20 +90,16 @@ Future<void> _forgetShortcut(
 
         return AlertDialog(
           scrollable: true,
-          title: Text('Forget $label?'),
-          content: const Text(
-            'Remove this shortcut from Home and Friends on this phone. '
-            'The room stays available to people with its code. '
-            'Joining it again adds it back.',
-          ),
+          title: Text(context.text.friendsForgetRoomQuestion(label)),
+          content: Text(context.text.friendsRemoveThisShortcutFromHome),
           actions: [
             TextButton(
               onPressed: () => finish(false),
-              child: const Text('Keep'),
+              child: Text(context.text.friendsKeep),
             ),
             TextButton(
               onPressed: () => finish(true),
-              child: const Text('Forget'),
+              child: Text(context.text.friendsForget),
             ),
           ],
         );
@@ -137,10 +136,15 @@ class FriendsScreen extends StatefulWidget {
   /// How often the list refreshes while it is on screen.
   static const pollEvery = Duration(seconds: 30);
 
-  static String inviteText(String from, {String? code}) =>
-      '${from.trim().isEmpty ? 'I' : from.trim()} '
-      'want${from.trim().isEmpty ? '' : 's'} to watch with you on Yapcorn. '
-      '${code == null ? 'Tap Join with code and enter the room code I send you.' : 'In Yapcorn, open Friends → Add friend and enter my friend code: $code'}';
+  static String inviteText(String from, {String? code}) {
+    final name = from.trim();
+    return switch ((name.isEmpty, code)) {
+      (true, null) => appText.friendInviteRoomNoName,
+      (false, null) => appText.friendInviteRoom(name),
+      (true, final code?) => appText.friendInviteCodeNoName(code),
+      (false, final code?) => appText.friendInviteCode(name, code),
+    };
+  }
 
   @override
   State<FriendsScreen> createState() => _FriendsScreenState();
@@ -308,7 +312,7 @@ class _FriendsScreenState extends State<FriendsScreen>
           alignment: AlignmentDirectional.centerStart,
           child: _FriendPillButton(
             icon: Icons.person_add_rounded,
-            label: 'Add friend',
+            label: context.text.friendsAddFriend,
             onPressed: _addFriend,
           ),
         ),
@@ -323,7 +327,7 @@ class _FriendsScreenState extends State<FriendsScreen>
               Expanded(child: Text(_repo.error!, style: note)),
               TextButton(
                 onPressed: () => _repo.refresh(force: true),
-                child: const Text('Retry'),
+                child: Text(context.text.friendsRetry),
               ),
             ],
           ),
@@ -332,30 +336,32 @@ class _FriendsScreenState extends State<FriendsScreen>
       if (data != null && data.incoming.isNotEmpty) ...[
         const SizedBox(height: SyncRoom.section),
         SectionHeader(
-          'Friend requests',
-          trailing: _Count('${data.incoming.length} new'),
+          context.text.friendsFriendRequests,
+          trailing: _Count(context.text.friendsCountNew(data.incoming.length)),
         ),
         GroupCard(
           children: [
             for (final r in data.incoming)
               _PersonRow(
                 name: r.name,
-                subtitle: 'Sent a friend request',
+                subtitle: context.text.friendsSentAFriendRequest,
                 actions: [
                   _FriendPillButton(
-                    label: 'Decline',
-                    semanticsLabel: 'Decline friend request from ${r.name}',
+                    label: context.text.friendsDecline,
+                    semanticsLabel: context.text
+                        .friendsDeclineFriendRequestFromName(r.name),
                     onPressed: () => _run(_repo.remove(r.id)),
                   ),
                   _SmallFilled(
-                    label: 'Accept',
-                    semanticsLabel: 'Accept friend request from ${r.name}',
+                    label: context.text.friendsAccept,
+                    semanticsLabel: context.text
+                        .friendsAcceptFriendRequestFromName(r.name),
                     onPressed: () => _run(_repo.accept(r.id)),
                   ),
                   _QuietIcon(
                     icon: Icons.shield_outlined,
-                    label: 'Block or report ${r.name}',
-                    tooltip: 'Block or report',
+                    label: context.text.friendsBlockOrReportName(r.name),
+                    tooltip: context.text.friendsBlockOrReport,
                     onPressed: () => _safety(r.id, r.name),
                   ),
                 ],
@@ -367,10 +373,13 @@ class _FriendsScreenState extends State<FriendsScreen>
     final crew = [
       if (data != null || _repo.error == null)
         SectionHeader(
-          'Friends',
+          context.text.tabFriends,
           trailing: data == null || watching.isEmpty
               ? null
-              : _Count('${watching.length} watching', live: true),
+              : _Count(
+                  context.text.commonCountWatching(watching.length),
+                  live: true,
+                ),
         ),
       if (data == null && _repo.error == null)
         const Padding(
@@ -404,17 +413,18 @@ class _FriendsScreenState extends State<FriendsScreen>
         ),
       if (data != null && data.outgoing.isNotEmpty) ...[
         const SizedBox(height: SyncRoom.section),
-        const SectionHeader('Sent requests'),
+        SectionHeader(context.text.friendsSentRequests),
         GroupCard(
           children: [
             for (final r in data.outgoing)
               _PersonRow(
                 name: r.name,
-                subtitle: 'Waiting for them to accept',
+                subtitle: context.text.friendsWaitingForThemToAccept,
                 actions: [
                   _FriendPillButton(
-                    label: 'Cancel',
-                    semanticsLabel: 'Cancel friend request to ${r.name}',
+                    label: context.text.commonCancel,
+                    semanticsLabel: context.text
+                        .friendsCancelFriendRequestToName(r.name),
                     onPressed: () => _run(_repo.remove(r.id)),
                   ),
                 ],
@@ -424,13 +434,9 @@ class _FriendsScreenState extends State<FriendsScreen>
       ],
     ];
     final history = [
-      const SectionHeader('Rooms you’ve watched in'),
+      SectionHeader(context.text.friendsRoomsYouveWatchedIn),
       if (rooms.isEmpty)
-        Text(
-          'Rooms you start or join show up here, so you can hop back '
-          'in with one tap.',
-          style: note,
-        )
+        Text(context.text.friendsRoomsYouStartOrJoin, style: note)
       else
         GroupCard(
           indent: 16,
@@ -438,21 +444,29 @@ class _FriendsScreenState extends State<FriendsScreen>
             for (final r in rooms)
               _PersonRow(
                 name: prefs.recentRoomLabel(r),
-                subtitle: 'Room ${r.code}',
+                subtitle: context.text.commonRoomCode(r.code),
                 person: false,
                 actions: [
                   _SmallFilled(
-                    label: 'Join',
-                    semanticsLabel: 'Join ${prefs.recentRoomLabel(r)}',
+                    label: context.text.commonJoin,
+                    semanticsLabel: context.text.friendsJoinRoom(
+                      prefs.recentRoomLabel(r),
+                    ),
                     busy: _joining == r.code,
-                    busyLabel: 'Joining ${prefs.recentRoomLabel(r)}',
+                    busyLabel: context.text.commonJoiningRoom(
+                      prefs.recentRoomLabel(r),
+                    ),
                     announceBusy: _joiningFriendId == null,
                     onPressed: () => _join(r.code, generation),
                   ),
                   _QuietIcon(
                     icon: Icons.delete_outline_rounded,
-                    label: 'Forget ${prefs.recentRoomLabel(r)}',
-                    tooltip: 'Forget ${prefs.recentRoomLabel(r)}',
+                    label: context.text.friendsForgetRoom(
+                      prefs.recentRoomLabel(r),
+                    ),
+                    tooltip: context.text.friendsForgetRoom(
+                      prefs.recentRoomLabel(r),
+                    ),
                     onPressed: () => _confirmForget(r, generation),
                   ),
                 ],
@@ -466,10 +480,13 @@ class _FriendsScreenState extends State<FriendsScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Invite a friend', style: theme.textTheme.titleMedium),
+              Text(
+                context.text.friendsInviteAFriend,
+                style: theme.textTheme.titleMedium,
+              ),
               const SizedBox(height: 4),
               Text(
-                'They tap Add friend here and enter your code. Room invitations are separate.',
+                context.text.friendsTheyTapAddFriendHere,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: s.onSurfaceVariant,
                 ),
@@ -477,7 +494,7 @@ class _FriendsScreenState extends State<FriendsScreen>
               const SizedBox(height: 14),
               _FriendPillButton(
                 icon: Icons.content_copy_rounded,
-                label: 'Copy friend invite',
+                label: context.text.friendsCopyFriendInvite,
                 onPressed: () {
                   Clipboard.setData(
                     ClipboardData(
@@ -487,7 +504,7 @@ class _FriendsScreenState extends State<FriendsScreen>
                       ),
                     ),
                   );
-                  _toast('Friend invite copied');
+                  _toast(context.text.friendsFriendInviteCopied);
                 },
               ),
             ],
@@ -567,22 +584,19 @@ class _FriendsScreenState extends State<FriendsScreen>
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: Text('Remove ${f.name}?'),
-        content: const Text(
-          'You’ll stop seeing each other’s rooms. You can add them again '
-          'with their code.',
-        ),
+        title: Text(context.text.commonRemoveName(f.name)),
+        content: Text(context.text.friendsYoullStopSeeingEachOthers),
         actions: [
           TextButton(
             onPressed: () {
               Navigator.pop(context, false);
               unawaited(_safety(f.id, f.name));
             },
-            child: const Text('Block or report'),
+            child: Text(context.text.friendsBlockOrReport),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep'),
+            child: Text(context.text.friendsKeep),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -590,7 +604,7 @@ class _FriendsScreenState extends State<FriendsScreen>
               foregroundColor: Theme.of(context).colorScheme.onError,
             ),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Remove'),
+            child: Text(context.text.commonRemove),
           ),
         ],
       ),
@@ -603,19 +617,20 @@ class _FriendsScreenState extends State<FriendsScreen>
 String presenceLabel(FriendPresence p, {DateTime? now}) {
   final at = now ?? DateTime.now();
   return switch (p) {
-    Watching(:final partyTitle) => 'Watching $partyTitle',
-    Offline(lastSeenAt: null) => 'Not watching',
-    Offline(:final lastSeenAt?) =>
-      'Last seen ${_ago(at.difference(lastSeenAt))}',
+    Watching(:final partyTitle) => appText.friendsWatchingRoom(partyTitle),
+    Offline(lastSeenAt: null) => appText.friendsNotWatching,
+    Offline(:final lastSeenAt?) => appText.friendsLastSeenAgo(
+      _ago(at.difference(lastSeenAt)),
+    ),
   };
 }
 
 String _ago(Duration d) {
-  if (d.inMinutes < 1) return 'just now';
-  if (d.inHours < 1) return '${d.inMinutes}m ago';
-  if (d.inDays < 1) return '${d.inHours}h ago';
-  if (d.inDays < 30) return '${d.inDays}d ago';
-  return 'a while ago';
+  if (d.inMinutes < 1) return appText.commonJustNow;
+  if (d.inHours < 1) return appText.friendsMinutesMAgo(d.inMinutes);
+  if (d.inDays < 1) return appText.friendsHoursHAgo(d.inHours);
+  if (d.inDays < 30) return appText.friendsDaysDAgo(d.inDays);
+  return appText.friendsAWhileAgo;
 }
 
 class _CodeCard extends StatelessWidget {
@@ -640,7 +655,7 @@ class _CodeCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Your friend code',
+                  context.text.friendsYourFriendCode,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: s.onSurfaceVariant,
                   ),
@@ -657,7 +672,7 @@ class _CodeCard extends StatelessWidget {
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Copy code',
+                      tooltip: context.text.friendsCopyCode,
                       visualDensity: VisualDensity.standard,
                       constraints: const BoxConstraints(
                         minWidth: 48,
@@ -671,7 +686,9 @@ class _CodeCard extends StatelessWidget {
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: code));
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Friend code copied')),
+                          SnackBar(
+                            content: Text(context.text.friendsFriendCodeCopied),
+                          ),
                         );
                       },
                     ),
@@ -682,7 +699,7 @@ class _CodeCard extends StatelessWidget {
           ),
           _FriendPillButton(
             icon: Icons.person_add_rounded,
-            label: 'Add friend',
+            label: context.text.friendsAddFriend,
             onPressed: onAdd,
           ),
         ],
@@ -716,25 +733,29 @@ class _FriendRow extends StatelessWidget {
       actions: [
         if (onJoin != null)
           _SmallFilled(
-            label: 'Join',
+            label: context.text.commonJoin,
             semanticsLabel: switch (friend.presence) {
-              Watching(:final partyTitle) =>
-                'Join ${friend.name} in $partyTitle',
+              Watching(:final partyTitle) => context.text.friendsJoinNameInRoom(
+                friend.name,
+                partyTitle,
+              ),
               Offline() => null,
             },
             onPressed: onJoin!,
             busy: joining,
             busyLabel: switch (friend.presence) {
-              Watching(:final partyTitle) => 'Joining $partyTitle',
-              Offline() => 'Joining room',
+              Watching(:final partyTitle) => context.text.commonJoiningRoom(
+                partyTitle,
+              ),
+              Offline() => context.text.friendsJoiningRoom,
             },
             announceBusy: announceBusy,
           ),
         if (onRemove != null)
           _QuietIcon(
             icon: Icons.person_remove_outlined,
-            label: 'Remove ${friend.name} from friends',
-            tooltip: 'Remove friend',
+            label: context.text.friendsRemoveNameFromFriends(friend.name),
+            tooltip: context.text.friendsRemoveFriend,
             onPressed: onRemove,
           ),
       ],
@@ -910,13 +931,13 @@ class _NoFriends extends StatelessWidget {
           ),
           const SizedBox(height: SyncRoom.gutterMd),
           Text(
-            'No friends yet',
+            context.text.friendsNoFriendsYet,
             textAlign: TextAlign.center,
             style: theme.textTheme.titleLarge,
           ),
           const SizedBox(height: 4),
           Text(
-            'Share your code, or add a friend with theirs, to see what they’re watching and jump in.',
+            context.text.friendsShareYourCodeOrAdd,
             textAlign: TextAlign.center,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
@@ -1109,16 +1130,15 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SheetHeader(
-                'Add a friend',
+                context.text.friendsAddAFriend,
                 note: mine == null
-                    ? 'Enter the 7-character friend code they shared with you.'
-                    : 'Enter the 7-character friend code they shared with you. '
-                          'Yours is $mine.',
+                    ? context.text.friendsEnterThe7CharacterFriend
+                    : context.text.friendsEnterThe7CharacterFriendCode(mine),
               ),
               const SizedBox(height: SyncRoom.gutterLg),
               GlassField(
                 controller: _code,
-                label: 'Friend code',
+                label: context.text.friendsFriendCode,
                 hint: '',
                 onChanged: (_) {
                   _edit++;
@@ -1137,7 +1157,11 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
                   child: HelperText(_error!, color: s.error),
                 ),
               const SizedBox(height: SyncRoom.gutterLg),
-              PrimaryPill(label: 'Send request', busy: _busy, onPressed: _go),
+              PrimaryPill(
+                label: context.text.friendsSendRequest,
+                busy: _busy,
+                onPressed: _go,
+              ),
             ],
           ),
         ),

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../apps/streaming_apps.dart';
 import '../theme/syncroom.dart';
 import 'kernel.dart';
@@ -343,7 +344,7 @@ class BackTitle extends StatelessWidget {
         if (showBack)
           IconButton(
             icon: Icon(icon),
-            tooltip: 'Back',
+            tooltip: context.text.commonBack,
             onPressed: onBack ?? () => Navigator.of(context).maybePop(),
           )
         else
@@ -694,8 +695,8 @@ class FieldLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // "(optional)" is an aside, so it steps back.
-    final at = text.indexOf(' (optional)');
+    // "(optional)" is an aside, so it steps back in every language.
+    final at = text.indexOf(RegExp(r' \([^()]*\)$'));
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Text.rich(
@@ -936,7 +937,7 @@ class SheetHeader extends StatelessWidget {
             Transform.translate(
               offset: const Offset(6, 0),
               child: IconButton(
-                tooltip: 'Close',
+                tooltip: context.text.commonClose,
                 onPressed: onClose ?? () => Navigator.of(context).maybePop(),
                 icon: Container(
                   width: 36,

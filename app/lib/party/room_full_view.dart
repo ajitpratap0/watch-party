@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../sync/protocol.dart' show maxMembers;
 import '../ui/glass.dart';
 import '../ui/kernel.dart';
@@ -44,14 +45,17 @@ class RoomFullView extends StatelessWidget {
                               header: true,
                               liveRegion: true,
                               child: Text(
-                                'This party is full',
+                                context.text.roomFullThisPartyIsFull,
                                 textAlign: TextAlign.center,
                                 style: theme.textTheme.headlineMedium,
                               ),
                             ),
                             const SizedBox(height: 10),
                             Text(
-                              'There are no seats left in “$title”. Rooms hold $maxMembers people. Reopen the invite when someone leaves.',
+                              context.text.roomFullThereAreNoSeatsLeft(
+                                title,
+                                maxMembers,
+                              ),
                               textAlign: TextAlign.center,
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: s.onSurfaceVariant,
@@ -64,7 +68,7 @@ class RoomFullView extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   PrimaryPill(
-                    label: 'Back',
+                    label: context.text.commonBack,
                     onPressed: onBack ?? () => Navigator.of(context).maybePop(),
                   ),
                 ],

@@ -208,10 +208,10 @@ class MediaSync(private val context: Context, messenger: BinaryMessenger) :
         manager.createNotificationChannel(
             // High so it appears over the film with its button; silent so it
             // never talks over it.
-            NotificationChannel(CHANNEL, "Out of sync", NotificationManager.IMPORTANCE_HIGH).apply {
+            NotificationChannel(CHANNEL, context.getString(R.string.sync_channel), NotificationManager.IMPORTANCE_HIGH).apply {
                 setSound(null, null)
                 enableVibration(false)
-                description = "When your streaming app drifts away from the room"
+                description = context.getString(R.string.sync_channel_about)
             },
         )
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -229,7 +229,7 @@ class MediaSync(private val context: Context, messenger: BinaryMessenger) :
             val jump = PendingIntent.getBroadcast(
                 context, 0, Intent(context, MediaSyncReceiver::class.java), flags,
             )
-            builder.addAction(Notification.Action.Builder(null, "Jump to the room", jump).build())
+            builder.addAction(Notification.Action.Builder(null, context.getString(R.string.sync_jump), jump).build())
         }
         manager.notify(WARNING_ID, builder.build())
     }

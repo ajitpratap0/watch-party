@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import '../prefs/app_prefs.dart';
 import '../ui/glass.dart';
 import 'account_room_guard.dart';
@@ -27,7 +28,7 @@ Future<void> showWatchingTogether(
         builder: (sheet, _) => SheetBody(
           children: [
             SheetHeader(
-              'Watching together',
+              context.text.readinessWatchingTogether,
               onClose: () {
                 if (sheet.mounted && ModalRoute.of(sheet)?.isCurrent == true) {
                   Navigator.of(sheet).maybePop();
@@ -36,7 +37,7 @@ Future<void> showWatchingTogether(
             ),
             const SizedBox(height: 4),
             if (!session.ready)
-              const Text('Reconnecting…')
+              Text(context.text.commonReconnecting)
             else
               for (final person in session.members)
                 ListRow(
@@ -44,15 +45,17 @@ Future<void> showWatchingTogether(
                   leading: InitialsAvatar(name: person.name, size: 44),
                   title: person.name,
                   subtitle: [
-                    if (person.id == session.me?.id) 'You',
-                    person.id == session.hostId ? 'Host' : 'Guest',
+                    if (person.id == session.me?.id) context.text.commonYou,
+                    person.id == session.hostId
+                        ? context.text.readinessHost
+                        : context.text.commonGuest,
                     if (session.watchTogether &&
                         session.clockReady &&
                         !session.state.playing)
                       switch (session.watchReadiness[person.id]) {
-                        'ready' => 'Ready',
-                        'wait' => 'Needs time',
-                        _ => 'Not checked in',
+                        'ready' => context.text.readinessReady,
+                        'wait' => context.text.readinessNeedsTime,
+                        _ => context.text.readinessNotCheckedIn,
                       },
                   ].join(' · '),
                 ),
