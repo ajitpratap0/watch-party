@@ -1,7 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ensureFriendCode, MAX_FRIENDS, MAX_PENDING_OUT, normalizeFriendCode } from "../src/friends";
-import { presenceJoin, presenceLeave } from "../src/presence";
+import { MAX_VISIT_MS, presenceJoin, presenceLeave } from "../src/presence";
 
 const BASE = "http://localhost";
 const PROJECT = "demo-watch-party";
@@ -254,6 +254,16 @@ describe("friends API", () => {
     ws.close(1000, "bye");
     await eventually(async () => (await list(alice)).friends[0]?.presence.state === "offline");
     expect((await list(alice)).friends[0].presence.lastSeenAt).toBeGreaterThan(0);
+  });
+
+  it("stops showing a visit that never ended as watching", async () => {
+    await befriend(alice, "alice", bob);
+    const { id } = await (await post("/api/parties", bob, {})).json<{ id: string }>();
+    const presence = async () => (await list(alice)).friends[0].presence.state;
+    await presenceJoin(env.DB, "bob", id, Date.now() - MAX_VISIT_MS + 60_000);
+    expect(await presence()).toBe("watching");
+    await env.DB.prepare("UPDATE presence SET since = ? WHERE user_id = 'bob'").bind(Date.now() - MAX_VISIT_MS).run();
+    expect(await presence()).toBe("offline");
   });
 
   it("a stale leave does not clear a newer party", async () => {
