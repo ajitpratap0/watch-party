@@ -1064,6 +1064,7 @@
   "inviteInThisRoom": "In this room",
   "inviteInviteRequested": "Invite requested",
   "inviteJoinTheRoomToInvite": "Join the room to invite friends.",
+  "inviteLinksOpeningYourInvite": "Opening your invite…",
   "inviteLinksYapcornInvitation": "Yapcorn invitation",
   "inviteLoadingFriends": "Loading friends",
   "inviteMessage": "Join my watch party on Yapcorn: {link}",
@@ -1713,6 +1714,14 @@
       }
     }
   },
+  "roomNameIsHostYourPickHasntLoaded": "{name} is the host now, so what you picked hasn’t loaded. Ask them to pass you the remote.",
+  "@roomNameIsHostYourPickHasntLoaded": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "roomNameLeft": "{name} left",
   "@roomNameLeft": {
     "placeholders": {
@@ -1848,8 +1857,10 @@
       }
     }
   },
+  "shellAddYourName": "Add your name",
   "shellAppsTitle": "Your streaming apps",
   "shellCrewTitle": "Your crew",
+  "shellFriendsSeeYouAsGuest": "Friends see you as Guest",
   "shellProfileSettings": "Profile & settings",
   "spanMinutes": "{count, plural, =1{1 minute} other{{count} minutes}}",
   "@spanMinutes": {

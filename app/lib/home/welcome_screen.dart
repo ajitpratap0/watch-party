@@ -50,9 +50,15 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       _revealError();
       return;
     }
+    final auth = widget.auth;
+    final api = widget.api;
     await _run(_SignIn.guest, () async {
-      await widget.auth.signInAsGuest(name);
-      await widget.api.setName(name);
+      await auth.signInAsGuest(name);
+      // Home has usually replaced this page by now and can't show an error.
+      await keepTrying(
+        () => api.setName(name),
+        wanted: () => !mounted && auth.user?.displayName == name,
+      );
     });
   }
 

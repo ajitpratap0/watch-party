@@ -142,6 +142,60 @@ void main() {
     });
   }
 
+  testWidgets('a slow invite says it is opening until its preview shows', (
+    tester,
+  ) async {
+    final response = Completer<http.Response>();
+    final (links, _) = await mount(tester, (_) => response.future);
+    final opening = find.text('Opening your invite…');
+    expect(opening, findsNothing);
+    links.open('ABCDEFGH');
+    await tester.pump();
+    expect(opening.hitTestable(), findsOneWidget);
+    response.complete(party('ABCDEFGH'));
+    await tester.pumpAndSettle();
+    expect(find.byType(JoinPartyScreen), findsOneWidget);
+    expect(
+      find.text('Opening your invite…', skipOffstage: false),
+      findsNothing,
+    );
+  });
+
+  testWidgets('an invite that could not load can be tried again', (
+    tester,
+  ) async {
+    var requests = 0;
+    final (links, _) = await mount(tester, (_) async {
+      if (++requests == 1) throw StateError('offline');
+      return party('ABCDEFGH');
+    });
+    links.open('ABCDEFGH');
+    await tester.pumpAndSettle();
+    expect(find.text('Opening your invite…'), findsNothing);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(requests, 2);
+    expect(
+      tester.widget<JoinPartyScreen>(find.byType(JoinPartyScreen)).party.id,
+      'ABCDEFGH',
+    );
+  });
+
+  for (final status in [404, 410]) {
+    testWidgets('a room that is gone ($status) offers no retry', (
+      tester,
+    ) async {
+      final (links, _) = await mount(
+        tester,
+        (_) async => http.Response('gone', status),
+      );
+      links.open('ABCDEFGH');
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+    });
+  }
+
   testWidgets('observing initial navigation preserves a signed-out invite', (
     tester,
   ) async {

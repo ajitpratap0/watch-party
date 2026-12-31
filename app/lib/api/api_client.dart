@@ -278,7 +278,9 @@ class ApiClient {
   /// Whether the server has voice set up (Cloudflare Realtime credentials).
   Future<bool> voiceEnabled() async {
     final res = await _send('GET', '/api/voice');
-    if (res.statusCode != 200) return false;
+    // A server from before voice existed has no such route.
+    if (res.statusCode == 404) return false;
+    if (res.statusCode != 200) throw ApiException(res.statusCode, res.body);
     return (jsonDecode(res.body) as Map<String, dynamic>)['enabled'] == true;
   }
 
