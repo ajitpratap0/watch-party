@@ -1712,6 +1712,14 @@
       }
     }
   },
+  "roomNameIsHostYourPickHasntLoaded": "{name} is the host now, so what you picked hasn’t loaded. Ask them to pass you the remote.",
+  "@roomNameIsHostYourPickHasntLoaded": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "roomNameLeft": "{name} left",
   "@roomNameLeft": {
     "placeholders": {

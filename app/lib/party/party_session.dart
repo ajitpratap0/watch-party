@@ -394,6 +394,10 @@ class PartySession extends ChangeNotifier {
   bool get isHost => me != null && me!.id == hostId;
   int serverNow() => client.serverNow();
 
+  /// Server time for lines this phone adds to the chat. Until the clock is
+  /// measured, the latest time heard is closer than this phone's own.
+  int get roomTime => clockReady ? serverNow() : (_heardAt ?? serverNow());
+
   /// True once a ping/pong has measured this device's clock offset. Until
   /// then [serverNow] is just the local clock and positions can't be trusted.
   bool get clockReady => client.clock.hasEstimate;

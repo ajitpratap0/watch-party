@@ -434,11 +434,13 @@ class _PartyScreenState extends State<_ActiveRoom> {
       );
       if (session.ready) _pendingVideo = null;
     }
+    _explainPendingVideo();
+    if (session.roomFull || session.closure != null) unawaited(_stopPlayer());
     // Joins and leaves show as small lines in the chat.
     final ids = {for (final m in session.members) m.id};
     final before = _memberIds;
     if (before != null && session.me != null) {
-      final now = DateTime.now().millisecondsSinceEpoch;
+      final now = session.roomTime;
       for (final m in session.members) {
         if (!before.contains(m.id) && m.id != session.me!.id) {
           _events.add(RoomEvent(now, appText.roomNameJoinedTheRoom(m.name)));
@@ -460,6 +462,45 @@ class _PartyScreenState extends State<_ActiveRoom> {
   }
 
   final _names = <String, String>{};
+
+  /// A friend who came in first can hold the remote. Say why the video picked
+  /// on the create screen isn't on. It still loads if they pass the remote.
+  void _explainPendingVideo() {
+    final host = session.hostId;
+    if (_pendingExplained ||
+        _pendingVideo == null ||
+        !session.ready ||
+        host == null ||
+        session.isHost) {
+      return;
+    }
+    _pendingExplained = true;
+    final name = session.members.where((m) => m.id == host).firstOrNull?.name;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          appText.roomNameIsHostYourPickHasntLoaded(
+            name ?? appText.roomSomeone,
+          ),
+        ),
+        duration: const Duration(seconds: 8),
+      ),
+    );
+  }
+
+  bool _pendingExplained = false;
+  bool _playerStopped = false;
+
+  /// The page that replaces a closed room hides the player but doesn't stop it.
+  Future<void> _stopPlayer() async {
+    if (_playerStopped) return;
+    _playerStopped = true;
+    try {
+      await player.stopVideo();
+    } catch (_) {
+      // Leaving the page closes the player anyway.
+    }
+  }
 
   RoomEvent? _chatGap;
 
