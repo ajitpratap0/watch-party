@@ -80,7 +80,7 @@ ${table(
     ["Technical request logs, which can include your IP address and phone type", "To keep the service working and secure", "Up to 7 days"],
     ["Reports you send: who and what you reported, the room, your reason and any message text or details", "To review abuse and keep people safe", `${REPORT_RETENTION_DAYS} days`],
     ["<strong>Off unless you turn it on</strong> in Profile → Optional sharing: usage events, with a random installation number", "To see which features are used", "As set by Google Firebase"],
-    ["<strong>Off unless you turn it on</strong> in Profile → Optional sharing: crash reports with the error type, place in the code, phone model, Android and app version, app sessions, how long creating and finding a room takes, and a random installation number", "To fix problems. Chat, names, email addresses, room codes and error messages are removed on your phone before a report is sent.", "30 days for crash reports and timings. App sessions as set by Sentry."],
+    ["<strong>Off unless you turn it on</strong> in Profile → Optional sharing: crash reports with the error type, place in the code, phone model, processor and memory, Android and app version, whether the app was open, app sessions, how long creating and finding a room takes, and a random installation number", "To fix problems. Chat, names, email addresses, room codes and error messages are removed on your phone before a report is sent.", "30 days for crash reports and timings. App sessions as set by Sentry."],
   ],
 )}
 <p>The app does not ask for your location, contacts, photo library or streaming-service passwords.</p>

@@ -43,6 +43,11 @@ Set them only when the statements are true of the deployed app. Reporting,
 blocking and account deletion must be live first, because the pages promise
 them.
 
+One Sentry fact is still open. Its first test reports held a city and country
+worked out from the IP address. A rule now deletes that. Confirm with a new
+report that the location is gone before publishing the privacy page. If it
+isn't, add approximate location to the page and the data safety form.
+
 ### Where each privacy statement comes from
 
 | Statement | Source |
