@@ -39,6 +39,7 @@ class _BodyControlledClient extends http.BaseClient {
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   const native = MethodChannel('FlutterWebRTC.Method');
+  const callChannel = MethodChannel('app.watchparty/voice_call');
   final messenger = binding.defaultBinaryMessenger;
   late CloudflareVoice voice;
   var peers = 0;
@@ -459,6 +460,7 @@ void main() {
   });
   tearDown(() async {
     await voice.dispose();
+    messenger.setMockMethodCallHandler(callChannel, null);
     messenger.setMockMethodCallHandler(native, null);
     for (var i = 1; i <= peers; i++) {
       messenger.setMockMethodCallHandler(
@@ -1078,6 +1080,86 @@ void main() {
       expect(nativeCalls.where((c) => c.method == 'trackDispose').length, 1);
     },
   );
+
+  group('Android call mode', () {
+    /// The steps whose order decides which mode is left behind.
+    List<String> steps() => [
+      for (final c in nativeCalls)
+        if (c.method == 'callMode')
+          'callMode ${c.arguments}'
+        else if (const {
+          'getUserMedia',
+          'peerConnectionDispose',
+        }.contains(c.method))
+          c.method,
+    ];
+    const call = [
+      'getUserMedia',
+      'callMode true',
+      'peerConnectionDispose',
+      'callMode false',
+    ];
+    setUp(() {
+      messenger.setMockMethodCallHandler(callChannel, (c) async {
+        nativeCalls.add(c);
+        return null;
+      });
+    });
+
+    test('starts after capture and ends after disposal', () async {
+      await voice.join();
+      await event('connected');
+      expect(steps(), call.take(2));
+      await voice.leave();
+      expect(steps(), call);
+    });
+
+    test('ends and starts again around a reconnect', () async {
+      await voice.join();
+      await event('connected');
+      await event('failed');
+      await pumpEventQueue();
+      expect(steps(), [...call, ...call.take(2)]);
+    });
+
+    test('ends when publishing fails', () async {
+      supportsPublish = true;
+      publishStatus = 503;
+      await expectLater(voice.join(), throwsA(isA<ApiException>()));
+      expect(steps(), call);
+    });
+
+    test('never starts without the microphone', () async {
+      denyMicrophone = true;
+      await expectLater(voice.join(), throwsA(anything));
+      expect(steps(), ['getUserMedia', 'peerConnectionDispose']);
+    });
+
+    test('leaving an older room keeps it for the newer call', () async {
+      final next = CloudflareVoice(
+        api: voice.api,
+        code: 'NEXT',
+        announce: (_) {},
+      );
+      await voice.join();
+      await next.join();
+      nativeCalls.clear();
+      await voice.leave();
+      expect(steps(), ['peerConnectionDispose']);
+      await next.leave();
+      expect(steps().last, 'callMode false');
+      await next.dispose();
+    });
+
+    test('voice still joins when Android refuses it', () async {
+      messenger.setMockMethodCallHandler(
+        callChannel,
+        (_) async => throw PlatformException(code: 'error'),
+      );
+      await voice.join();
+      expect(voice.status.value, VoiceStatus.live);
+    });
+  });
 
   // Android gives its audio routing back when the last peer is disposed. Doing
   // that after the next peer exists, or its capture began, would mute the call.

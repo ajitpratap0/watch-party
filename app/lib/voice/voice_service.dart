@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../api/api_client.dart';
@@ -197,7 +198,8 @@ class CloudflareVoice implements VoiceService {
 
   // The WebView owns playback focus. A second GAIN request on first mic
   // capture pauses the host video and propagates the pause to the room.
-  // Retain WebRTC's communication routing and speaker/Bluetooth policy.
+  // Retain WebRTC's communication routing and speaker/Bluetooth policy. The
+  // plugin only applies the mode along with focus, so [_startCallMode] sets it.
   static final androidAudioConfiguration = AndroidAudioConfiguration(
     manageAudioFocus: false,
     androidAudioMode: AndroidAudioMode.inCommunication,
@@ -506,6 +508,7 @@ class CloudflareVoice implements VoiceService {
       final track = _mic!.getAudioTracks().first;
       track.enabled = !muted.value;
       onCapture?.call();
+      _startCallMode();
       final tx = await pc.addTransceiver(
         track: track,
         kind: RTCRtpMediaType.RTCRtpMediaTypeAudio,
@@ -923,6 +926,35 @@ class CloudflareVoice implements VoiceService {
     }
   }
 
+  /// The voice that put Android in call mode, across rooms.
+  static CloudflareVoice? _callModeOwner;
+
+  /// Only after capture: the plugin has saved the earlier mode by then, and
+  /// would otherwise restore call mode when voice ends.
+  void _startCallMode() {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    _callModeOwner = this;
+    _setCallMode(true);
+  }
+
+  /// Only after the plugin has restored its saved mode, so this has the last
+  /// word. A newer room's call keeps the mode.
+  void _endCallMode() {
+    if (!identical(_callModeOwner, this)) return;
+    _callModeOwner = null;
+    _setCallMode(false);
+  }
+
+  static void _setCallMode(bool on) {
+    unawaited(
+      const MethodChannel('app.watchparty/voice_call')
+          .invokeMethod<void>('callMode', on)
+          .catchError((Object e) {
+            debugPrint('voice: call mode failed (${e.runtimeType})');
+          }),
+    );
+  }
+
   void _stopCapture() {
     final mic = _mic;
     if (mic == null) return;
@@ -974,6 +1006,7 @@ class CloudflareVoice implements VoiceService {
     } catch (e) {
       debugPrint('voice: peer disposal failed (${e.runtimeType})');
     }
+    _endCallMode();
   }
 
   @override
