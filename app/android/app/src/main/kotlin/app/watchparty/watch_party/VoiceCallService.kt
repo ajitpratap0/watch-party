@@ -9,7 +9,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -172,6 +175,7 @@ data class VoiceNotice(val title: String, val text: String, val muted: Boolean)
 class VoiceCallBridge(private val context: Context, messenger: BinaryMessenger) : MethodChannel.MethodCallHandler {
     private val channel = MethodChannel(messenger, "app.watchparty/voice_call")
     private var inCallMode = false
+    private var silence: AudioTrack? = null
 
     init {
         channel.setMethodCallHandler(this)
@@ -214,6 +218,48 @@ class VoiceCallBridge(private val context: Context, messenger: BinaryMessenger) 
         inCallMode = on
         context.getSystemService(AudioManager::class.java)?.mode =
             if (on) AudioManager.MODE_IN_COMMUNICATION else AudioManager.MODE_NORMAL
+        silence?.release()
+        silence = if (on) playSilence() else null
+    }
+
+    /**
+     * Android 12 and newer end call mode after six seconds without call audio.
+     * WebRTC releases the microphone on mute and plays nothing until a friend
+     * joins voice, so a muted viewer on their own needs this.
+     */
+    private fun playSilence(): AudioTrack? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        // One second of mono 16-bit zeros, looped by the system.
+        val rate = 8000
+        var track: AudioTrack? = null
+        return try {
+            track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(rate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(rate * 2)
+                .build()
+            track.write(ByteArray(rate * 2), 0, rate * 2)
+            track.setLoopPoints(0, rate, -1)
+            track.play()
+            track
+        } catch (e: RuntimeException) {
+            // Voice still works; call mode can then end while muted.
+            Log.w("VoiceCallService", "no silent call audio (${e.javaClass.simpleName})")
+            track?.release()
+            null
+        }
     }
 
     /** The engine owns the call, so its end also ends the service. */
