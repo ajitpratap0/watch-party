@@ -465,6 +465,9 @@ On Android, [BackgroundVoice](../app/lib/voice/background_voice.dart) starts a
 at capture, so voice and the room socket continue in another app. Its
 notification offers Mute and Leave voice. A call lost in the background
 retries up to six times, then ends. Swiping the app away also ends it.
+The same bridge keeps Android in call mode from capture until the WebRTC
+plugin has released its audio. The plugin sets that mode only when it also
+takes audio focus, which would pause the film.
 
 While voice holds the app open, [BackgroundChat](../app/lib/party/background_chat.dart)
 sends new messages to an [Android conversation notification](../app/android/app/src/main/kotlin/app/watchparty/watch_party/RoomChatNotifier.kt)

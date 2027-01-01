@@ -9,8 +9,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -168,6 +171,7 @@ data class VoiceNotice(val title: String, val text: String, val muted: Boolean)
 /** Connects one Flutter engine to [VoiceCallService]. */
 class VoiceCallBridge(private val context: Context, messenger: BinaryMessenger) : MethodChannel.MethodCallHandler {
     private val channel = MethodChannel(messenger, "app.watchparty/voice_call")
+    private var inCallMode = false
 
     init {
         channel.setMethodCallHandler(this)
@@ -193,13 +197,30 @@ class VoiceCallBridge(private val context: Context, messenger: BinaryMessenger) 
                 VoiceCallService.stop(context)
                 result.success(null)
             }
+            "callMode" -> {
+                setCallMode(call.arguments == true)
+                result.success(null)
+            }
             else -> result.notImplemented()
         }
+    }
+
+    /**
+     * Tells Android a call is on, without asking for audio focus, which would
+     * pause the film. Android itself ends it if this process dies.
+     */
+    private fun setCallMode(on: Boolean) {
+        if (!on && !inCallMode) return
+        inCallMode = on
+        context.getSystemService(AudioManager::class.java)?.mode =
+            if (on) AudioManager.MODE_IN_COMMUNICATION else AudioManager.MODE_NORMAL
     }
 
     /** The engine owns the call, so its end also ends the service. */
     fun dispose() {
         channel.setMethodCallHandler(null)
+        // WebRTC restores the mode it saved as the engine ends; go after it.
+        Handler(Looper.getMainLooper()).post { setCallMode(false) }
         VoiceCallService.detach(this)
         VoiceCallService.stop(context)
     }
