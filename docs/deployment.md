@@ -78,7 +78,8 @@ npm run deploy
 ```
 
 [`server/package.json`](../server/package.json) defines this as
-`wrangler d1 migrations apply watch-party --remote && wrangler deploy`. It
+`wrangler d1 migrations apply watch-party --remote && wrangler deploy`, with
+the address for [server error reports](#server-error-reports). It
 changes the configured production database. Confirm that target before running
 it. The local migration command in [development](development.md) uses a
 separate local database.
@@ -625,6 +626,10 @@ and [Sentry for Flutter](https://docs.sentry.io/platforms/dart/guides/flutter/).
 With `SENTRY_DSN` set as a Worker variable, unexpected server errors go to
 Sentry (`server/src/report.ts`). Without it nothing is sent. The address can
 submit reports but not read them.
+
+`npm run deploy` sets it. It isn't in `wrangler.jsonc`, because tests and local
+servers read that file and would report their errors too. A plain
+`wrangler deploy` turns reports off.
 
 A report holds the error type, code locations and a fixed label such as
 `room onMessage` or the matched route. Error messages can quote chat, names or

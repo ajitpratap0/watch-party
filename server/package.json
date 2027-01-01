@@ -4,7 +4,7 @@
   "description": "",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler d1 migrations apply watch-party --remote && wrangler deploy",
+    "deploy": "wrangler d1 migrations apply watch-party --remote && wrangler deploy --var SENTRY_DSN:https://5d3e0a2f170ca9b23308459caed69d59@o4511049507012608.ingest.de.sentry.io/4512696601935952",
     "types": "wrangler types",
     "typecheck": "tsc -p .",
     "test": "vitest run",
