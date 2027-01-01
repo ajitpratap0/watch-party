@@ -435,6 +435,18 @@ void main() {
       await leave(tester);
     });
 
+    testWidgets('choosing it does not add a second choice', (tester) async {
+      await mount(tester);
+      final choice = find.byKey(
+        const ValueKey(StreamingApp.file),
+        skipOffstage: false,
+      );
+      await tester.tap(choice);
+      await tester.pump();
+      expect(choice, findsOneWidget);
+      await leave(tester);
+    });
+
     testWidgets('launching without a video asks for one', (tester) async {
       await mount(tester);
       await tester.tap(find.byKey(const ValueKey(StreamingApp.file)));
