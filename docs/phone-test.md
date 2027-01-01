@@ -109,7 +109,7 @@ for older attempts to expire. Record denials separately from join times.
 | ☐ | Mute and unmute | Other people see the state change |
 | ☐ | Switch Wi-Fi to mobile data while speaking | Audible speech returns within 5 s |
 | ☐ | Join voice, open Netflix and play for 10 minutes | Both sides keep hearing each other, and the film keeps playing. The voice notification stays. |
-| ☐ | On Android, run `adb shell dumpsys audio` before, during and after voice, including after a failed join, a reconnect and a swipe away | The mode is `MODE_IN_COMMUNICATION` only during voice and `MODE_NORMAL` otherwise. The film keeps playing. |
+| ☐ | On Android, run `adb shell dumpsys audio` before, during and after voice, including after a failed join, a reconnect and a swipe away. During voice, also mute for two minutes alone in the call, partly in another app, and unmute. | The mode is `MODE_IN_COMMUNICATION` throughout voice, muted or not, and `MODE_NORMAL` otherwise. The communication device stays the speaker without headphones. Muting clears the microphone indicator. The film keeps playing. |
 | ☐ | From Netflix, use Mute and Leave voice in the notification | The other phone sees each change. Leaving clears the microphone indicator. |
 | ☐ | Switch Wi-Fi to mobile data while in Netflix | Voice reconnects without opening the app |
 | ☐ | Swipe the app away while in voice | The notification and microphone indicator disappear |
