@@ -514,12 +514,16 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
 
     final prefs = PrefsScope.of(context);
     final all = prefs.region.allApps;
+    final offersFile = FileAccessScope.of(context).picker.supported;
     final shown = _allApps
         ? all
         : [
             ...prefs.suggestedApps,
-            // A restored or pre-selected app must stay visible.
-            if (!prefs.suggestedApps.contains(_app)) _app,
+            // A restored or pre-selected app must stay visible. Your own
+            // video has its own choice above the list.
+            if (!prefs.suggestedApps.contains(_app) &&
+                !(offersFile && _app == StreamingApp.file))
+              _app,
           ];
     if (!_showPicker) {
       return Column(
@@ -553,7 +557,7 @@ class _CreatePartyScreenState extends State<CreatePartyScreen> {
         _heading(appText.createWhereWillYouWatch),
         const SizedBox(height: 12),
         choice(StreamingApp.youtube, wide: true),
-        if (FileAccessScope.of(context).picker.supported) ...[
+        if (offersFile) ...[
           const SizedBox(height: 10),
           choice(StreamingApp.file, wide: true),
         ],
